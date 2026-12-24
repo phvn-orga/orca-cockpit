@@ -30,7 +30,9 @@ export async function readReports($: $, prefix: string): Promise<boolean> {
   try {
     const now = await $.clock.now()
     if (reads !== null && now - reads.at < FRESH_MS) return false
-    const listed = reportsOf(leadingJson(await call($, 'list_artifacts', { query: prefix, limit: 100 })), prefix)
+    const answer = leadingJson(await call($, 'list_artifacts', { query: prefix, limit: 100 }))
+    if (!Array.isArray(answer?.artifacts)) return false
+    const listed = reportsOf(answer, prefix)
     const known = reads?.reports ?? []
     const reports = await Promise.all(
       listed.map(r => {
@@ -42,7 +44,7 @@ export async function readReports($: $, prefix: string): Promise<boolean> {
     reads = { at: now, reports }
     return true
   } catch {
-    // Not signed in, or the server not connected yet: the last reading stands, and the next turn's end tries again.
+    // Not signed in, the server not connected yet, or one call of many failed: the last reading stands, and the next turn's end tries again.
     return false
   } finally {
     isReading = false
@@ -52,10 +54,16 @@ export async function readReports($: $, prefix: string): Promise<boolean> {
 async function readReport($: $, { slug, week, url }: Listed): Promise<ReadReport> {
   // One without a list of articles, or without a database, still shows.
   const [file, read] = await Promise.all([
-    call($, 'read_file', { slug, path: 'articles.json' }).then(wrapped, () => ''),
-    call($, 'db_list', { slug, collection: 'reads', limit: 1000 }).then(wrapped, () => ''),
+    call($, 'read_file', { slug, path: 'articles.json' }).then(wrapped, noneIf(/serves no file at that path/)),
+    call($, 'db_list', { slug, collection: 'reads', limit: 1000 }).then(wrapped, noneIf(/not_declared/)),
   ])
   return { week, url, ...contentsOf(file, idsOf(read)) }
+}
+
+/** Nothing, where the server says that the report has no such thing; any other failure is one. */
+const noneIf = (absent: RegExp) => (error: unknown): string => {
+  if (absent.test(String(error))) return ''
+  throw error
 }
 
 /** The text of a tool's answer; throws when the server reports a failure. */

@@ -69,6 +69,46 @@ test('a server that does not answer yet leaves the reports out, and is asked aga
   expect((await w.state()).reads?.reports.length).toBe(1)
 })
 
+for (const failing of ['list_artifacts', 'read_file', 'db_list']) {
+  test(`a failure of ${failing} leaves the last reading as it was, and the next turn's end tries again`, OPTIONS, async ($, on) => {
+    const works = server(() => ['a'])
+    const w = world(on, { artifacts: works })
+    const end = () => $.turn.complete({ answer: '', durationMs: 5, isAborted: false, turnId: 't', reason: 'answer' })
+    await $.session.start(START)
+    const { reads } = await w.state()
+    expect(reads?.reports[0]?.articles.map(a => a.isRead)).toEqual([true, false])
+    await w.clock.advance(15 * 60_000)
+    w.now.artifacts = (tool, args) => {
+      if (tool === failing) throw new Error('timed out')
+      return works(tool, args)
+    }
+    await end()
+    expect((await w.state()).reads).toEqual(reads)
+    w.now.artifacts = works
+    await end()
+    expect((await w.state()).reads?.at).toBeGreaterThan(reads?.at ?? 0)
+  })
+}
+
+test('a list that does not read is no empty list', OPTIONS, async ($, on) => {
+  const w = world(on, { artifacts: () => 'Too many requests' })
+  await $.session.start(START)
+  expect((await w.state()).reads).toBeNull()
+})
+
+test('a report without a list of articles or without a database still shows', OPTIONS, async ($, on) => {
+  const works = server(() => [])
+  const w = world(on, {
+    artifacts: (tool, args) => {
+      if (tool === 'read_file') return { refusal: 'this tool serves no file at that path; list_files gives the paths' }
+      if (tool === 'db_list') return { refusal: '{"error":{"code":"not_declared","message":"this artifact has no database","status":404}}' }
+      return works(tool, args)
+    },
+  })
+  await $.session.start(START)
+  expect((await w.state()).reads?.reports.map(r => [r.week, r.articles])).toEqual([['2027-W02', []]])
+})
+
 test("the latest weeks come first, one report by week, another person's left out", () => {
   const artifacts = [listed('Reading 2027-W01'), listed('Reading 2027-W03', 'shared'), listed('Reading 2027-W02'), listed('Reading 2027-W02')]
   expect(reportsOf({ artifacts }, 'Reading ').map(r => r.week)).toEqual(['2027-W02', '2027-W01'])
