@@ -292,7 +292,7 @@ export default function activate(orca: OrcaWorkerApi, sources: typeof SOURCES = 
     file: addressPath(homedir()),
     onState(sessionId, posted) {
       const before = entries.get(sessionId)?.state
-      entries = withState(entries, sessionId, posted, Date.now())
+      entries = withState(entries, sessionId, posted, Date.now(), roster)
       const next = withQuotas(quotas, posted.quotas)
       if (next !== quotas) {
         quotas = next

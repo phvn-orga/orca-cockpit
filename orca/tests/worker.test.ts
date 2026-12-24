@@ -241,6 +241,19 @@ onWorker('a workspace gone to while every workspace is read stays the one in foc
   assert.deepEqual([w.followed.work, (await w.live()).session!.sessionId], ['w2', 'b'])
 })
 
+onWorker('a session silent for days, still open, goes on waiting for the person', async w => {
+  await w.post('a', { topics: [topic({ state: 'awaiting' })] })
+  assert.equal(w.status(), '1 needs you')
+  const now = Date.now
+  Date.now = () => now() + 3 * 24 * 3600_000
+  try {
+    await w.post('b', {})
+  } finally {
+    Date.now = now
+  }
+  assert.equal(w.status(), '1 needs you')
+})
+
 onWorker("an agent's change has its workspace alone read again", async w => {
   const asked = () => w.host.callsOf('agents.list').map(p => (p as { workspaceId: string }).workspaceId)
   // The start reads more than once: this waits until nothing more is asked.
