@@ -6,7 +6,7 @@ colors:
   fg: "var(--orca-foreground)"
   mut: "var(--orca-muted-foreground)"
   line: "var(--orca-border)"
-  pop: "var(--orca-popover)"
+  pop: "var(--orca-popover) in a light theme, var(--orca-foreground) 10 % over the background in a dark one"
   primary: "var(--orca-primary)"
   primary-fg: "var(--orca-primary-foreground)"
 typography:
@@ -45,17 +45,19 @@ Every colour derives from the variables Orca hands the frame and updates live. A
 
 | Token | From | For |
 |---|---|---|
-| `--bg` `--fg` `--mut` `--line` `--pop` | background, foreground, muted-foreground, border, popover | ground, text, secondary text, hairlines, what floats |
+| `--bg` `--fg` `--mut` `--line` `--pop` | background, foreground, muted-foreground, border, popover | ground, text, secondary text, hairlines, what floats. In a dark theme `--pop` is `--fg` 10 % over `--bg`: a black theme gives its popover the background's own colour |
 | `--mut2` | `--mut` 45 %, the rest `--fg` | secondary text on any tinted ground |
 | `--line2` | `--fg` 20 % | the edge of a card, a control, an open band |
-| `--head` `--body` | `--fg` 9 % and 3 % over `--bg` | an open or titled band; what it unfolds |
-| `--hov` `--fill` `--sel` | accent 62 %, `--fg` 9 %, `--ac` 14 % | hover; the empty part of a meter; the session on screen |
+| `--head` `--body` | `--fg` 9 % and 3 % (5 % in a dark theme) over `--bg` | an open or titled band; what it unfolds |
+| `--hov` `--fill` `--sel` | accent 62 %, `--fg` 9 %, `--ac` 14 % | hover (`--fill` on what floats, where the accent can be the ground itself); the empty part of a meter; the session on screen |
 | `--foc` | ring 70 %, the rest `--fg` | focus |
 | `--ac` | the first of ring and primary that has a hue, else the blue Orca marks unread with | the accent: unread dots, small meters |
 | `--good` `--warn` `--warni` `--bad` | Orca's own success and warning values, and destructive, each mixed with the theme | states; `--warn` for text, `--warni` for marks |
 | `--s1` to `--s5` | `--ac`, turned around the hue circle at a fixed lightness | series: context, metrics, labels, projects |
 
 **The Tint Rule.** A part on `--head`, `--body` or `--hov` sets `--mut: var(--mut2)`. Without it, secondary text falls under 4.5:1 in several themes.
+
+**The Fold Rule.** What is open takes `--head`, and what it unfolds sits on `--body` (`.det`, `.box`, `.eps`, `.more`, `.prts`), or in a block on `--bg` when it is already inside a detail. The bands of a view, whose rows stay on `--bg`, are the exception.
 
 **The Amber Rule.** Amber marks (an icon, a dot, a word, a meter). It is never the ground of a band, a card or a block. A tag is tinted by its own state, amber included.
 
@@ -92,7 +94,7 @@ Icons are Lucide, the set Orca draws with, 13 to 15px, stroke 1.75.
 - **Tabs** (`.ptabs`): 40px, a 2px line under the open one. Each shows a count or a dot, and says in its name and tooltip what the dot means. The arrows move between them. A tab's content changes without animation.
 - **Band** (`.gh`): name, count in a box (`.n`), what it sums up to at the right, chevron. 34px on `--head` in Session, 30px on `--body` in Tasks. The whole band folds. The sum shows what the fold hides: leave it out when the open content already says it, except a count that waits for the person.
 - **Card** (`.eng`, `.g`): a `--line2` edge around bands and rows. Never a card in a card.
-- **Row** (`.row`, `.tp`, `.tsk`, `.wo`): icon, name, state or value at the right, chevron when it unfolds, `external-link` when it leaves the panel. At least 36px (30px in a ranking), a hairline above. Open, it takes `--head`, and its detail follows on `--body` in the same frame.
+- **Row** (`.row`, `.tp`, `.tsk`, `.wo`): icon, name, state or value at the right, chevron when it unfolds, `external-link` when it leaves the panel. At least 36px (30px in a ranking), a hairline above. Open, it takes `--head`, and its detail follows on `--body` in the same frame. A program of the ranking (`.pr`) opens on its parts, has no chevron, and keeps its place while it is open.
 - **Block** (`.ask`, `.wt`, `.held`): a bordered box on `--bg` inside a detail, for the one thing to read there: a question, what a topic waits on, a model switch held back. A question names what to decide in small text and asks in bold. `Reply` is its last row and becomes the field.
 - **Card editor** (`.cmp`): one card to add a task and to edit one. Title, description, chips for project, date, labels and priority, then Cancel and one primary button. Editing adds Delete at the left. The sentence is read while it is typed, and the chips show what was understood.
 - **Menu** (`.pop`, `.op`): opens under what called it, over it when there is no room, never outside the panel; a long one scrolls. The focus enters it, Escape gives it back. Options are 30px: icon, name, hint at the right.
@@ -125,7 +127,7 @@ A redraw updates the page in place, so that these transitions survive it. A tab'
 
 ## Do's and Don'ts
 
-- **Do** start a new part from a band or a row that exists, and check it at 340px, in a light, a dark and a high contrast theme.
+- **Do** start a new part from a band or a row that exists, and check it at 340px, in a light, a dark, a black and a high contrast theme.
 - **Do** give every button a name that says what it acts on (`Edit: <task>`).
 - **Do** keep a key on what survives a redraw (`data-f`), unique in the panel: focus and transitions depend on it.
 - **Don't** write a colour, a radius or a duration that a token holds.

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>orca-cockpit mockup</title>
-<meta name="claude:search" content="Interactive mockup of the orca-cockpit side panel for Orca, in four tabs. Session, topics, subagents, checks, tasks, machine, weekly reads, quotas and coach settings, with thirteen Orca themes. Data is invented.">
+<meta name="claude:search" content="Interactive mockup of the orca-cockpit side panel for Orca, in four tabs. Session, topics, subagents, checks, tasks, machine, weekly reads, quotas and coach settings, with fourteen Orca themes. Data is invented.">
 <meta name="viewport" content="width=device-width">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400..700&display=swap">
 <style>
@@ -71,13 +71,17 @@ button{background:none;border:0;padding:0;cursor:pointer;text-align:inherit}
  --s1:oklch(from var(--ac) clamp(.46,l,.52) clamp(.1,c,.17) h);--s2:oklch(from var(--ac) .52 clamp(.09,c,.12) calc(h + 285));--s3:oklch(from var(--ac) .62 clamp(.09,c,.17) calc(h + 50));--s4:oklch(from var(--ac) .66 clamp(.12,c,.15) calc(h + 180));--s5:oklch(from var(--ac) .5 clamp(.1,c,.17) calc(h + 110));
  color-scheme:light;color:var(--fg);font:400 13px/1.45 var(--orca-font-sans)}
 .orca.dark{color-scheme:dark;
+ /* Orca's popover is the background itself in a black theme, or next to it: what floats is lifted off the background instead. */
+ --pop:color-mix(in srgb,var(--fg) 10%,var(--bg));--body:color-mix(in srgb,var(--fg) 5%,var(--bg));
  --good:color-mix(in srgb,#86efac 86%,var(--bg));--warn:color-mix(in srgb,#eab308 88%,var(--fg));--warni:var(--warn);--bad:color-mix(in srgb,var(--orca-destructive) 82%,var(--fg));
  --s1:oklch(from var(--ac) clamp(.7,l,.76) clamp(.1,c,.15) h);--s2:oklch(from var(--ac) .78 clamp(.09,c,.12) calc(h + 285));--s3:oklch(from var(--ac) .74 clamp(.09,c,.13) calc(h + 50));--s4:oklch(from var(--ac) .8 clamp(.09,c,.12) calc(h + 180));--s5:oklch(from var(--ac) .74 clamp(.1,c,.14) calc(h + 110))}
 .orca ::selection{background:color-mix(in srgb,var(--ac) 35%,transparent)}
 .orca input,.orca textarea{caret-color:var(--ac)}
 .orca :focus-visible{outline:2px solid var(--foc);outline-offset:-1px;border-radius:var(--r)}
 /* On a tinted ground the theme's secondary text is brought closer to its text. */
-.need,.pop,.tl,.held,.selc.o,.gh,:is(.ag,.wo,.qs,button.row):hover{--mut:var(--mut2)}
+.need,.pop,.tl,.held,.selc.o,.gh,.more,:is(.ag,.wo,.qs,button.row,button.pr):hover{--mut:var(--mut2)}
+/* On what floats, the theme's accent can be the very ground: hover is a tint of the text there. */
+.pop,.selc.o,.acts,.toast{--hov:var(--fill)}
 svg.i{flex:none;display:block}
 .panel{overflow-wrap:break-word;position:relative;flex:1;min-height:0;display:flex;flex-direction:column;background:var(--bg)}
 .scroll{flex:1;overflow-y:auto;scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--mut) 34%,transparent) transparent;padding-bottom:16px}
@@ -248,6 +252,7 @@ button.row:hover{background:var(--hov)}
 button.pr:hover{background:var(--hov)}
 .pr>:last-child{text-align:right;font-weight:600}
 .pr.sub{font-size:12px;color:var(--mut);min-height:26px}.pr.sub>:last-child{font-weight:450}
+.empty b.nm{display:inline}.prts{--mut:var(--mut2);border:solid var(--line2);border-width:1px 0;padding:3px 0;background:var(--body)}.prts:last-child{border-bottom:0}
 .pr.mine{background:var(--sel)}.pr.mine>svg{color:var(--ac)}.pr.mine>.el{font-weight:650}
 .rk{margin:6px 10px 4px;padding-top:6px;border-top:1px dashed var(--line2);font-size:12px;color:var(--mut)}
 
@@ -324,12 +329,12 @@ button.pr:hover{background:var(--hov)}
 .pl{border:0;border-radius:0;padding:9px 0 0}.pl .row{border-top:1px solid var(--line)}.pl .row:last-child{border-radius:0}
 .plh,.plb{padding-left:var(--px);padding-right:var(--px)}
 .srt{padding:8px var(--px)}
-.oth{padding:0;gap:0}.oth .pl{border-top:1px solid var(--line)}
+.oth{padding:0;gap:0}.oth .pl+.pl{border-top:1px solid var(--line)}
 /* Rows and their detail */
 .gb>*,.gb .tp,.gb .row,.gb .tsk,.gb .pr{border-radius:0}
 .gb .tp,.gb .row,.gb .tsk,.gb .pr,.gb .fin{padding-left:var(--px);padding-right:var(--px)}
 .gb .tp,.gb .tsk{padding-top:9px;padding-bottom:9px}.gb .row{min-height:36px}
-.gb>*+.tp,.gb>*+.row,.gb>*+.tsk,.gb>*+.fin,.fin+div>*+*{border-top:1px solid var(--line)}
+.gb>*+.tp,.gb>*+.row,.gb>*+.tsk,.gb>*+.fin,.more>*+:not(.pr,.prts){border-top:1px solid var(--line)}
 .gb .fin{height:34px}
 .gb>*+.tsk>.acts,.tsk>.acts{top:-14px}
 .det,.pd{--mut:var(--mut2)}
@@ -351,7 +356,10 @@ button.pr:hover{background:var(--hov)}
 .ft{padding:4px 4px 6px}.qs{padding:6px 8px}.qd{margin:6px 8px;padding:4px 12px 10px;border:1px solid var(--line2);border-radius:var(--orca-radius);background:var(--body);--mut:var(--mut2)}
 
 /* A row and what it unfolds stay in one frame */
-.orca .tp[aria-expanded=true],.orca .gb .row[aria-expanded=true]{--mut:var(--mut2);background:var(--head)}
+.orca :is(.tp,.gb .row,.gb>.fin,.gb .pr,.pick)[aria-expanded=true]{--mut:var(--mut2);background:var(--head)}
+/* What a line such as "3 more" unfolds: rows, on the ground of a detail. */
+.more{border-top:1px solid var(--line2);background:var(--body)}
+.orca .det .fin+.st{margin-top:4px;padding:6px 10px;border:1px solid var(--line2);border-radius:var(--r);background:var(--bg)}
 .orca .gb .det{margin:0;border-width:1px 0 0;border-radius:0;box-shadow:none;padding:12px 14px}
 
 /* Tabs: one subject on screen at a time */
@@ -446,7 +454,7 @@ button.pr:hover{background:var(--hov)}
 .ask .rbt,.ask .rpl{width:100%;margin:0;border:0;border-top:1px solid var(--line);border-radius:0}.ask .rbt{height:34px}.ask .sent{margin:0;padding:8px 10px;border-top:1px solid var(--line)}
 
 /* The work of a workspace, and the tasks handed to an agent */
-button.wo{width:100%;text-align:left}.eps{padding:4px 6px}.eps .op>svg,.eps .op>.sp{flex:none}.eps .op>.e{margin-left:8px}.eps .op:hover{--mut:var(--mut2)}
+button.wo{width:100%;text-align:left}.eps{padding:4px 6px;--mut:var(--mut2);background:var(--body)}.eps .op>svg,.eps .op>.sp{flex:none}.eps .op>.e{margin-left:8px}.eps .op:hover{--mut:var(--mut2)}
 .tto{display:inline-flex;align-items:center;gap:4px;min-width:0;max-width:100%;font-size:12px;color:var(--mut);border-radius:var(--rs);transition:color var(--mo)}.tto:hover{color:var(--fg)}.tto svg{flex:none}
 .orca .eng>button.wo{display:flex;min-height:50px;padding-top:7px;padding-bottom:7px}.orca .eng>button.wo>span{flex:none}.orca .eng>button.wo>span:first-of-type{flex:1 1 0;min-width:0}.orca .eng>button.wo>svg{flex:none;margin:0}
 .eps .op{display:grid;grid-template-columns:15px minmax(0,1fr) auto}.eps .op>*{margin:0!important;justify-self:start}.eps .op>.e{justify-self:end}
@@ -498,6 +506,7 @@ const P={'monitor':'<rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8
 'grip-vertical':'<circle cx="9" cy="12" r="1"/><circle cx="9" cy="5" r="1"/><circle cx="9" cy="19" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="15" cy="5" r="1"/><circle cx="15" cy="19" r="1"/>',
 'maximize-2':'<path d="M15 3h6v6"/><path d="m21 3-7 7"/><path d="m3 21 7-7"/><path d="M9 21H3v-6"/>',
 'minimize-2':'<path d="m14 10 7-7"/><path d="M20 10h-6V4"/><path d="m3 21 7-7"/><path d="M4 14h6v6"/>',
+pause:'<rect x="14" y="3" width="5" height="18" rx="1"/><rect x="5" y="3" width="5" height="18" rx="1"/>',
 'lock':'<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
 'repeat':'<path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/>',
 'sun':'<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>',
@@ -532,6 +541,7 @@ const P={'monitor':'<rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8
 'calendar-off':'<path d="M4.2 4.2A2 2 0 0 0 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 1.82-1.18"/><path d="M21 15.5V6a2 2 0 0 0-2-2H9.5"/><path d="M16 2v4"/><path d="M3 10h7"/><path d="M21 10h-5.5"/><path d="m2 2 20 20"/>'};
 const THEMES=[["Orca Dark","dark",{}],
 ["Orca Light","light",{}],
+["Orca OLED","dark",{"background":"#000000","foreground":"#e6e6e6","card":"#000000","popover":"#000000","popover-foreground":"#e6e6e6","primary":"#e6e6e6","primary-foreground":"#000000","secondary":"#141414","secondary-foreground":"#e6e6e6","muted":"#0f0f0f","muted-foreground":"#a3a3a3","accent":"#1a1a1a","accent-foreground":"#f5f5f5","border":"#1f1f1f","input":"#2a2a2a","ring":"#8c8c8c","sidebar":"#000000"}],
 ["Dark Modern","dark",{"background":"#1f1f1f","foreground":"#cccccc","card":"#181818","popover":"#202020","popover-foreground":"#cccccc","primary":"#0078d4","primary-foreground":"#ffffff","secondary":"#1f1f1f","secondary-foreground":"#cccccc","muted":"#313131","muted-foreground":"#9d9d9d","border":"#2b2b2b","input":"#3c3c3c","ring":"#0078d4","sidebar":"#181818"}],
 ["Light Modern","light",{"background":"#ffffff","foreground":"#3b3b3b","card":"#f8f8f8","popover":"#f8f8f8","popover-foreground":"#3b3b3b","primary":"#005fb8","primary-foreground":"#ffffff","secondary":"#e5e5e5","secondary-foreground":"#3b3b3b","muted":"#ffffff","muted-foreground":"#3b3b3b","accent":"#f2f2f2","border":"#e5e5e5","input":"#cecece","ring":"#005fb8","sidebar":"#f8f8f8"}],
 ["GitHub Dark","dark",{"background":"#0d1117","foreground":"#e6edf3","card":"#010409","popover":"#161b22","popover-foreground":"#e6edf3","primary":"#238636","primary-foreground":"#ffffff","secondary":"#282e33","secondary-foreground":"#c9d1d9","muted":"#0d1117","muted-foreground":"#7d8590","accent":"#171b22","accent-foreground":"#e6edf3","border":"#30363d","input":"#30363d","ring":"#1f6feb","sidebar":"#010409"}],
@@ -639,7 +649,7 @@ function rule(src){
 const due=t=>t.d!=null&&t.d<=0;
 function blocks(t,R=S.rules){if(!due(t))return null;if(t.at!=null&&NOW<t.at&&(t.d==0||t.rep))return null;
  const ex=R.except.find(r=>rule(r).hit?.(t));if(ex)return{ex};const b=R.block.find(r=>rule(r).hit?.(t));return b?{b}:null}
-const isB=t=>!S.paused&&!!blocks(t)?.b;
+const held=t=>!!blocks(t)?.b,isB=t=>!S.paused&&held(t);
 
 
 /* ---------- writing a rule: words light up as they are understood, and the next ones are offered ---------- */
@@ -731,10 +741,10 @@ function detail(k,a){const pin=S.pin[k],mod=pin||a.model,K=k+':';
  const open=[],fin=[];a.topics.forEach((t,i)=>(t[1]=='done'?fin:open).push([t,i]));
  const row=([t,i])=>{const[tc,ti,tl]=TS[t[1]],you=t[3].filter(Array.isArray),rest=t[3].filter(n=>!Array.isArray(n));return X(K+'tp-'+i,`${ic(ti,15)}<span><span class="l1"><b>${t[0]}</b><em class="${t[1]}">${t[1]=='waiting'?'Waiting':tl}</em></span></span>${chev}`,`<div class="det">${t[1]=='waiting'?waitBox(a,t[5],t[6]):''}${you.length?`<div class="ask">${you.map(n=>`<div class="q"><small>${n[0]}</small><b>${n[1]}</b></div>`).join('')}${replyBox(K+'tp-'+i,t[0])}</div>`:''}${rest.length?`<ol class="st">${rest.map((n,j)=>`<li><span class="num">${j+1}</span>${n}</li>`).join('')}</ol>`:''}${t[1]=='done'||you.length?'':replyBox(K+'tp-'+i,t[0])}<div class="kv">Suggested for the rest<b>${t[2]}</b></div>${t[4].length?X(K+'dn-'+i,`Done<span class="n">${t[4].length}</span>${chev}`,`<ul class="st mu">${t[4].map(n=>`<li>${JI.ok}${n}</li>`).join('')}</ul>`,'fin'):''}</div>`,'tp',`style="--c:var(${tc})"`)};
  const aw=a.topics.filter(t=>t[1]=='awaiting').length,await_=aw?`<span style="color:var(--warn)">${aw} awaiting you</span>`:'';
- const tops=`${open.map(row).join('')}${fin.length?X(K+'fin',`Done<span class="n">${fin.length}</span>${chev}`,`<div>${fin.map(row).join('')}</div>`,'fin'):''}`;
+ const tops=`${open.map(row).join('')}${fin.length?X(K+'fin',`Done<span class="n">${fin.length}</span>${chev}`,`<div class="more">${fin.map(row).join('')}</div>`,'fin'):''}`;
  const subs=a.subs.length?`${a.subs.map((s,i)=>X(K+'sb-'+i,`<i class="sp" style="color:var(--good)"></i><span class="el">${s[0]}</span><span class="v">${s[1].split(' ')[0]} · ${s[2]}${chev}</span>`,`<div class="det"><p>${s[5]}</p><p class="mu">Running for ${s[3]}, ${s[4]} tokens</p></div>`)).join('')}`:'';
  const[m0,...ot]=a.places;
- const pl=`${place(m0,K,0,1)}${ot.length?X(K+'ot',`Also worked in<span class="n">${ot.length}</span><span class="el" style="font-weight:450">${ot.map(p=>p.n).join(', ')}</span>${chev}`,`<div class="oth">${ot.map((p,i)=>place(p,K,i+1)).join('')}</div>`,'fin'):''}`;
+ const pl=`${place(m0,K,0,1)}${ot.length?X(K+'ot',`Also worked in<span class="n">${ot.length}</span><span class="el" style="font-weight:450">${ot.map(p=>p.n).join(', ')}</span>${chev}`,`<div class="more oth">${ot.map((p,i)=>place(p,K,i+1)).join('')}</div>`,'fin'):''}`;
  const cs=S.cache,wm={off:0,'30m':30,'4h':240,'24h':1440,always:-1}[S.warm],till=wm<0?'until you turn it off':`until ${mm((NOW-2+wm)%1440)}${wm>=1440?' tomorrow':''}`,left=`<b class="cd">${Math.floor(cs/60)}:${String(cs%60).padStart(2,'0')}</b>`;
  const cache=X(K+'cache',`${ic('flame',15)}<span>Prompt cache</span><span class="v">${wm?`<b>Warm ${wm<0?'with no limit':till}</b>`:`Expires in ${left}`}${chev}</span>`,`<div class="det"><div class="kv">Expires in<span>${left} of 1h</span></div><div class="mtr" style="--c:var(--good);margin:4px 0 12px"><i style="width:${cs/36}%"></i></div><p class="mu" style="margin-bottom:5px">Keep it warm after your last message for</p>${seg([['off','Off'],['30m','30 min'],['4h','4 h'],['24h','24 h'],['always','Always']],S.warm,'warm','Keep the cache warm for')}<p style="margin-top:8px">${wm?`Kept warm ${till}. Each message you send moves this forward.`:'Not kept warm.'}</p></div>`);
  const use=X(K+'use',`${ic('gauge',15)}<span>Usage</span><span class="v"><b>${a.cost}</b>${a.total} tokens${chev}</span>`,`<div class="det"><div class="fa">${a.use.map(u=>`<div>${u[0]}<b>${u[1]}</b></div>`).join('')}</div><p class="mu" style="margin-top:8px">Since the session started, at API prices. Cache reads count again at each request.</p></div>`);
@@ -768,7 +778,7 @@ tasks(){if(S.scn=='first')return`<div class="empty"><b>Connect Todoist</b>Put yo
  const n0=l=>l.filter(x=>!x.done).length,bk=S.tasks.filter(x=>isB(x)&&!x.done);
  const ck=(x,s)=>`<button class="ck${x.done?' on':''}" data-done="${x.id}" data-f="d-${x.id}" aria-label="Complete ${esc(x.t)}${x.p?', priority '+x.p:''}">${ic('check',s,2.8)}</button>`;
  const act=(x,a,i,l,pop)=>`<button class="ib" ${pop?`data-pop="${a}:${x.id}" aria-expanded="${S.pop?.a==a+'-'+x.id}"`:`data-a="${a}" data-k="${x.id}"`} data-f="${a}-${x.id}" aria-label="${l}: ${esc(x.t)}" ${tip(l)}>${ic(i,14)}</button>`;
- const tk=x=>S.ed?.id==x.id?edit(S.ed):`<div class="tsk${x.done?' gone':''}${S.pop?.a?.endsWith('-'+x.id)?' act':''}" style="--p:${PRI[x.p][0]}">${ck(x,11)}<div><div class="ti">${esc(x.t)}</div>${x.n?`<div class="ds el">${esc(x.n)}</div>`:''}${isB(x)&&!x.done||x.l.length||x.to?`<div class="meta">${isB(x)&&!x.done?`<span class="due" style="--c:var(--warn)">${ic('lock',12)}Blocks prompts</span>`:''}${x.to?`<button class="tto" data-goto="${x.to}" data-f="tto-${x.id}" aria-label="Sent to ${x.to}. Show it">${ic('bot',12)}<span class="el">${x.to}</span></button>`:''}${x.l.map(l=>tag(l,LAB[l]?.[0])).join('')}</div>`:''}</div><span class="when"${x.d<0&&x.d!=null?' style="--c:var(--bad)"':''}>${x.rep?ic('repeat',11):''}${x.d==0&&x.at==null?'':when(x)}</span>${x.done?'':`<div class="acts">${act(x,'edit','pencil','Edit')}${act(x,'date','calendar','Reschedule',1)}${act(x,'agent','bot','Hand to an agent',1)}${act(x,'ext','external-link','Open in Todoist')}</div>`}</div>`;
+ const tk=x=>S.ed?.id==x.id?edit(S.ed):`<div class="tsk${x.done?' gone':''}${S.pop?.a?.endsWith('-'+x.id)?' act':''}" style="--p:${PRI[x.p][0]}">${ck(x,11)}<div><div class="ti">${esc(x.t)}</div>${x.n?`<div class="ds el">${esc(x.n)}</div>`:''}${held(x)&&!x.done||x.l.length||x.to?`<div class="meta">${!held(x)||x.done?'':S.paused?`<span class="due">${ic('pause',12)}Paused until 19:42</span>`:`<span class="due" style="--c:var(--warn)">${ic('lock',12)}Blocks prompts</span>`}${x.to?`<button class="tto" data-goto="${x.to}" data-f="tto-${x.id}" aria-label="Sent to ${x.to}. Show it">${ic('bot',12)}<span class="el">${x.to}</span></button>`:''}${x.l.map(l=>tag(l,LAB[l]?.[0])).join('')}</div>`:''}</div><span class="when"${x.d<0&&x.d!=null?' style="--c:var(--bad)"':''}>${x.rep?ic('repeat',11):''}${x.d==0&&x.at==null?'':when(x)}</span>${x.done?'':`<div class="acts">${act(x,'edit','pencil','Edit')}${act(x,'date','calendar','Reschedule',1)}${act(x,'agent','bot','Hand to an agent',1)}${act(x,'ext','external-link','Open in Todoist')}</div>`}</div>`;
  const grp=(k,n,l,c)=>l.length?G(k,c?`<span style="color:var(${c})">${n}</span>`:n,n0(l),'',l.map(tk).join('')):'';
  const today=grp('t-late','Late',late,'--bad')+grp('t-now','Today',now)+grp('t-later','Later today',later)+grp('t-up','Upcoming',up)||'<div class="empty">Nothing left for today.</div>';
  const labs=[...new Set(bl.flatMap(x=>x.l))],bf=labs.includes(S.bf)?S.bf:'',shown=bf?bl.filter(x=>x.l.includes(bf)):bl;
@@ -781,11 +791,11 @@ machine(){const M=METS();
  const det=m=>`<div class="md-d" data-body="${m.k}" style="--c:var(${m.c})"><div class="cht" data-ch="${m.k}" role="img" aria-label="${m.n} over the last ten minutes"></div>${m.cores?`<div class="crs" role="img" aria-label="Load of each core">${m.cores.map((c,i)=>`<i style="--h:${c}%" ${tip(`Core ${i+1}: ${c}%`)}></i>`).join('')}</div>`:''}${m.b?`<div class="brs">${m.b.map(([n,t,p])=>`<div><span>${n}<b>${t}</b></span><div class="mtr"${p>90?' style="--c:var(--warni)"':''}><i style="width:${p}%"></i></div></div>`).join('')}</div>`:''}${m.f.length?`<div class="fa">${m.f.map(x=>`<div>${x[0]}<b>${x[1]}</b></div>`).join('')}</div>`:''}</div>`;
  let g='';for(let i=0;i<M.length;i+=2){const r=M.slice(i,i+2);g+=r.map(m=>tile(m,r.length==1)).join('');const o=r.find(m=>m.k==S.tile);if(o)g+=det(o)}
  const j=S.by=='cpu'?2:3,l=(S.scn=='first'?PROC.filter(p=>p[1]=='app'):[...PROC]).sort((a,b)=>b[j]-a[j]),mx=l[0][j],val=p=>S.by=='cpu'?p.toFixed(1)+'%':p>=1000?(p/1024).toFixed(1)+' GiB':p+' MiB';
- const mine=cur()?.[1].title,line=p=>X('p-'+p[0],`${ic(p[1]=='agent'?'bot':'app-window',14)}<span class="el">${p[0]==mine?'This session':p[0]}</span><span class="mtr" style="--c:var(${S.by=='cpu'?'--s1':'--s2'})"><i style="width:${p[j]/mx*100}%"></i></span><span>${val(p[j])}</span>`,`<div>${p[4].map(q=>`<div class="pr sub"><span></span><span class="el">${q[0]}</span><span></span><span>${val(q[j-1])}</span></div>`).join('')}</div>`,p[0]==mine?'pr mine':'pr');
+ const mine=cur()?.[1].title,line=p=>X('p-'+p[0],`${ic(p[1]=='agent'?'bot':'app-window',14)}<span class="el">${p[0]==mine?'This session':p[0]}</span><span class="mtr" style="--c:var(${S.by=='cpu'?'--s1':'--s2'})"><i style="width:${p[j]/mx*100}%"></i></span><span>${val(p[j])}</span>`,`<div class="prts">${p[4].map(q=>`<div class="pr sub"><span></span><span class="el">${q[0]}</span><span></span><span>${val(q[j-1])}</span></div>`).join('')}</div>`,p[0]==mine?'pr mine':'pr');
  const at=l.findIndex(p=>p[0]==mine),TOP=l.length-4-(at>=4?1:0)>1?4:l.length,rest=l.length-TOP-(at>=TOP?1:0);
- const pr=l.slice(0,TOP).map(line).join('')+(rest>0?X('procs-more',`${rest} more${chev}`,`<div>${l.slice(TOP).map((p,i)=>i+TOP==at?'':line(p)).join('')}</div>`,'fin'):'')+(at>=TOP?`<div class="rk">${at+1}${['','st','nd','rd'][at+1]||'th'} of ${l.length}</div>${line(l[at])}`:'');
+ const pr=l.slice(0,TOP).map(line).join('')+(rest>0?X('procs-more',`${rest} more${chev}`,`<div class="more">${l.slice(TOP).map((p,i)=>i+TOP==at?'':line(p)).join('')}</div>`,'fin'):'')+(at>=TOP?`<div class="rk">${at+1}${['','st','nd','rd'][at+1]||'th'} of ${l.length}</div>${line(l[at])}`:'');
  return`<div class="tls">${g}</div>${G('procs','What uses it',null,S.x['g-procs']?'':`${l[0][0]==mine?'This session':l[0][0]} ${val(l[0][j])}`,`<div class="srt">${seg([['cpu','CPU'],['mem','Memory']],S.by,'by','Sort by')}</div>${pr}`)}`},
-reads(){if(S.scn=='first')return'<div class="empty"><b>No report yet</b>Your weekly reports show here once one is published on your account.</div>';
+reads(){if(S.scn=='first')return'<div class="empty"><b>No report read yet</b>They show once a session has read them. Type <code>/config</code> in Claude Code and fill in <b class="nm">Weekly reading reports</b> with how their titles start.</div>';
  return S.wk!=null?report1(WEEKS[S.wk]):`<div class="wks">${WEEKS.map((w,i)=>{const n=unread(w),N=w.a.length;return`<button class="wkr${n?'':' rd'}" data-wk="${i}" data-f="wk-${w.w}" aria-label="Week ${w.w}, ${n?`${n} of ${N} unread`:'all read'}: ${w.h}. Open"><i></i><span><small>Week ${w.w}${i?'':', this week'}</small><b>${w.h}</b></span><em>${n?`${n} unread`:'All read'}</em>${ic('chevron-right',14)}</button>`}).join('')}</div>`}
 };
 const chips=(d,to)=>`${[['project','inbox',d.j=='Inbox'?'Inbox':d.j+(d.s?' / '+d.s:''),d.j!='Inbox',PRJ[d.j]?.[0]],['date','calendar',d.d!=null?when(d):'Date',d.d!=null],['label','tag',d.l.length?d.l.join(', '):'Labels',d.l.length],['prio','flag',d.p?'P'+d.p:'Priority',d.p,PRI[d.p][0]]].map(([k,i,n,on,c])=>`<button class="chip${on?' on':''}"${c?` style="--c:${c}"`:''} data-pop="${k}:${to}" data-f="${k}-${to}" aria-expanded="${S.pop?.a==k+'-'+to}">${ic(i,13)}<span class="el">${esc(n)}</span></button>`).join('')}`;

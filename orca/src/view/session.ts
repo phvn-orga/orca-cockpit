@@ -309,7 +309,7 @@ function workspace(v: SessionView, ui: SessionUi, now: number) {
         ui.isOpen('places-more'),
         'places-more',
         `Also worked in${count(others.length)}<span class="el" style="font-weight:450">${esc(others.map(p => p.name).join(', '))}</span>${chevron}`,
-        `<div class="oth">${others.map(p => place(p, v, ui.isOpen, now)).join('')}</div>`,
+        `<div class="more oth">${others.map(p => place(p, v, ui.isOpen, now)).join('')}</div>`,
         'fin',
       )
     : ''
@@ -408,7 +408,7 @@ function topics(v: SessionView, ui: SessionUi, now: number) {
     'Topics',
     open.length,
     awaiting ? `<span style="color:var(--warn)">${awaiting} awaiting you</span>` : '',
-    draw(open) + (done.length ? fold(ui.isOpen('topics-done'), 'topics-done', `Done${count(done.length)}${chevron}`, `<div>${draw(done)}</div>`, 'fin') : ''),
+    draw(open) + (done.length ? fold(ui.isOpen('topics-done'), 'topics-done', `Done${count(done.length)}${chevron}`, `<div class="more">${draw(done)}</div>`, 'fin') : ''),
   )
 }
 

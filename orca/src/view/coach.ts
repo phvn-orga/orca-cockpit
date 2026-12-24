@@ -202,17 +202,21 @@ export const offersMenu = ({ offers, chosen }: NonNullable<Sheet['offered']>) =>
 
 // ---- The row ----
 
+/** `Paused until 19:42`, null when it is not. */
+export const pauseOf = (coach: SessionCoach, now: number) => {
+  const until = coach.pausedUntil
+  if (until === null || !isPaused(coach, now)) return null
+  return `Paused until ${clock(until)}${localClock(until).day === localClock(now).day ? '' : ' tomorrow'}`
+}
+
 /** The coach's row. `coach` is null without a live session that says how it stands. */
 export const coachRow = (coach: SessionCoach | null, blocking: number, now: number) => {
   const row = (text: string, buttons: string, color = '') => `<div class="co" data-s="coach"><b>Coach</b><em${color ? ` style="--c:${color}"` : ''}>${text}</em>${buttons}</div>`
   if (!coach) return row('Waiting for a Claude Code session', '')
   const settings = `<button class="ib" data-a="settings" data-f="set" aria-label="Coach settings" ${tip('Coach settings')}>${icon('settings', 15)}</button>`
   const pause = (label: string, action: string) => `<button class="b q" data-a="${action}" data-f="pause">${label}</button>`
-  const until = coach.pausedUntil
-  if (until !== null && isPaused(coach, now)) {
-    const isTomorrow = localClock(until).day !== localClock(now).day
-    return row(`Paused until ${clock(until)}${isTomorrow ? ' tomorrow' : ''}`, pause('Resume', 'resume') + settings)
-  }
+  const paused = pauseOf(coach, now)
+  if (paused) return row(paused, pause('Resume', 'resume') + settings)
   if (coach.isFree) return row('Off for this conversation', pause('Resume', 'resume') + settings)
   return row(blocking ? `${blocking} blocking` : 'Nothing blocks', pause('Pause 1h', 'pause') + settings, blocking ? 'var(--warn)' : '')
 }

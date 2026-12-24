@@ -10,7 +10,7 @@ import { sendMenu } from '../src/view/send'
 import { ACCOUNT, NOW, TODAY, task } from './tasks-fixture'
 
 const coach: SessionCoach = { blocking: [], readAt: null, pausedUntil: null, isFree: false, block: 'timed', except: '' }
-const data = (tasks: Task[], over: Partial<TasksData> = {}): TasksData => ({ account: ACCOUNT, bands: bandsOf(tasks, NOW), blocking: [], sent: [], coach, more: 0, status: 'ok', readAt: NOW, now: NOW, ...over })
+const data = (tasks: Task[], over: Partial<TasksData> = {}): TasksData => ({ account: ACCOUNT, bands: bandsOf(tasks, NOW), blocking: [], paused: [], sent: [], coach, more: 0, status: 'ok', readAt: NOW, now: NOW, ...over })
 const ui = (over: Partial<TasksUi> = {}): TasksUi => ({ view: 'today', folded: new Set(), label: null, adding: null, editing: null, menu: null, done: new Set(), ...over })
 const menu = (over: Partial<Menu> = {}): Menu => ({ kind: 'date', to: { card: 'new' }, month: '2026-09-01', text: '', targets: null, agentType: null, ...over })
 const fields = { projectId: 'inbox', sectionId: '', labels: [] as string[], priority: 1, date: '', time: '', recurrence: '' }
@@ -58,6 +58,12 @@ test('a row says what stops prompts, who has the task, and its priority in its n
   const done = todayView(data([TASKS[0]!], { blocking: [TASKS[0]!] }), ui({ done: new Set(['late']) }))
   assert.ok(!/Blocks prompts|class="acts"/.test(done))
   assert.match(done, /class="tsk gone"/)
+})
+
+test('while the coach is paused, the tasks it would hold say until when', () => {
+  const html = todayView(data(TASKS, { paused: [TASKS[0]!], coach: { ...coach, pausedUntil: NOW + 3_600_000 } }), ui())
+  assert.equal(html.match(/Paused until 19:42</g)?.length, 2)
+  assert.ok(!html.includes('Blocks prompts'))
 })
 
 test('the coach row leaves with the coach, and waits for a session', () => {

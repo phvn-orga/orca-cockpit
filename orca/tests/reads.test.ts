@@ -24,6 +24,12 @@ test('opens an article at its place in the report', () => {
   assert.equal(articleUrl({ ...report!, url: 'https://example.com/r#top' }, 'a 1'), 'https://example.com/r#a%201')
 })
 
+test('without a reading, says how to get one; without a report, that there is none', () => {
+  const draw = (reads: typeof live.reads) => readsTab({ ...live, reads }, closed, Date.now())
+  assert.match(draw(null), /<code>\/config<\/code>.*Weekly reading reports/)
+  assert.match(draw({ at: 0, reports: [] }), /No report yet/)
+})
+
 test('goes back to the list when the open week is gone', () => {
   const html = readsTab(live, { week: '2020-W01', opened: new Set() }, Date.now())
   assert.ok(html.includes('Small databases that outgrow their server'))

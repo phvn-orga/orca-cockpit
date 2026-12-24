@@ -8,7 +8,7 @@ import type { Account, Draft, Fields } from './compose'
 import { $, byName, toggleFold } from './dom'
 import type { Change, Due, Task } from './model'
 import type { SendTo } from './protocol'
-import { bandsOf, blockingIn, daysBetween, dueParts, dueText, localClock, pressingOf } from './today'
+import { bandsOf, blockingIn, daysBetween, dueParts, dueText, localClock, pausedIn, pressingOf } from './today'
 import type { Need, PanelContext, TabPart } from './ui'
 import { OFFERS_AT, coachSheet, isSameRules, offersAt, offersMenu, rulesOf, settingOf, withOffer } from './view/coach'
 import type { SettingKey, Sheet } from './view/coach'
@@ -61,6 +61,7 @@ export function createTasksPanel(ctx: PanelContext): TabPart {
       account: account(),
       bands: bandsOf(list, ctx.now()),
       blocking: blockingIn(list, state?.coach ?? null, ctx.now()),
+      paused: pausedIn(list, state?.coach ?? null, ctx.now()),
       sent: ctx.live().sent,
       coach: state ? (state.coach ?? undefined) : null,
       more: ctx.todo().moreTasks,
