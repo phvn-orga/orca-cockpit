@@ -88,6 +88,8 @@ export function world(on: On, given: Partial<World['now']> = {}): World {
   const commands: string[] = []
   let answerPoll: ((text: string) => void) | null = null
   let breakPoll: (() => void) | null = null
+  /** The worker was greeted and nothing was sent to it yet: the mod is still checking its proof. */
+  let isGreeting = false
   const called = (name: string) => void calls.push(name)
 
   on('env.get', (_, e) => ({ value: { ORCA_WORKSPACE_ID: now.workspace, HOME: '/home/me', USERPROFILE: '/home/me' }[e.name] }))
@@ -106,9 +108,11 @@ export function world(on: On, given: Partial<World['now']> = {}): World {
     const nonce = /\/v1\/hello\?nonce=([0-9a-f]{32})$/.exec(e.url)?.[1]
     if (nonce !== undefined) {
       hellos.push({ method, url: e.url, headers, redirect, state: body as never })
+      isGreeting = now.isWorker
       const proof = await proofOf(now.isWorker ? ADDRESS.token : 'another', nonce)
       return { value: { status: 200, ok: true, headers: {}, text: JSON.stringify({ proof }) } } as never
     }
+    isGreeting = false
     // `$.http.stream` is asked here too, whole: the poll, held open.
     if (method === 'GET') {
       requests.push({ method, url: e.url, headers, redirect, state: undefined as never })
@@ -167,11 +171,15 @@ export function world(on: On, given: Partial<World['now']> = {}): World {
 
   const posts = () => requests.filter(r => r.method === 'POST').map(r => r.state)
   const settled = async () => {
-    // A change is posted after a delay, and one read beside the post after another.
-    for (let i = 0; i < 3; i++) {
-      await clock.advance(2_000)
-      // Digests are computed off the clock: one settling may end before them.
-      for (let j = 0; j < 5; j++) await clock.settle()
+    // What is due now first, then a change posted after a delay, and one read beside the post after another.
+    for (const ms of [0, 2_000, 2_000, 2_000]) {
+      await clock.advance(ms)
+      await clock.settle()
+      // A proof is computed off the clock: as many are computed here meanwhile, more while the mod still checks its own.
+      for (let j = 0; j < 3 || (isGreeting && j < 500); j++) {
+        await proofOf(ADDRESS.token, 'ab')
+        await clock.settle()
+      }
     }
   }
   return {
