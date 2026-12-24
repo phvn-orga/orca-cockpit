@@ -96,7 +96,7 @@ Icons are Lucide, the set Orca draws with, 13 to 15px, stroke 1.75.
 - **Card** (`.eng`, `.g`): a `--line2` edge around bands and rows. Never a card in a card.
 - **Row** (`.row`, `.tp`, `.tsk`, `.wo`): icon, name, state or value at the right, chevron when it unfolds, `external-link` when it leaves the panel. At least 36px (30px in a ranking), a hairline above. Open, it takes `--head`, and its detail follows on `--body` in the same frame. A program of the ranking (`.pr`) opens on its parts, has no chevron, and keeps its place while it is open.
 - **Block** (`.ask`, `.wt`, `.held`): a bordered box on `--bg` inside a detail, for the one thing to read there: a question, what a topic waits on, a model switch held back. A question names what to decide in small text and asks in bold. `Reply` is its last row and becomes the field.
-- **Card editor** (`.cmp`): one card to add a task and to edit one. Title, description, chips for project, date, labels and priority, then Cancel and one primary button. Editing adds Delete at the left. The sentence is read while it is typed, and the chips show what was understood.
+- **Card editor** (`.cmp`): one card to add a task and to edit one. Title, description, chips for project, date, labels and priority, then Cancel and one primary button. Editing adds Delete at the left. The sentence is read while it is typed, and the chips show what was understood. A card that holds changes stays where it is when another opens; one where nothing was typed gives way.
 - **Menu** (`.pop`, `.op`): opens under what called it, over it when there is no room, never outside the panel; a long one scrolls. The focus enters it, Escape gives it back. Options are 30px: icon, name, hint at the right.
 - **Actions of a row** (`.acts`): appear over its right end on hover and on focus.
 - **Tag** (`.t`) states, **chip** (`.chip`) is pressed. **Buttons**: one primary per card at most, the rest outlined (`.b`) or bare (`.b.q`, `.ib`).
@@ -111,6 +111,8 @@ The state takes the place of the value, in the same row, in words and in `--mut`
 - Old: keep the figure and add its age.
 - Source missing or signed out: name it and the command that fixes it.
 - Session ended: its data stays, in `--mut`.
+- Asked for, not done yet: show the choice as made, with the spinner and when it applies (`Pauses after this turn`), until the session's state shows it or refuses it. Never a delay of the panel's own.
+- Refused after the fact: what was typed comes back where it was typed, with the reason beside it until the person acts.
 
 The mockup draws the first one and the age of the quotas. The others follow this rule.
 

@@ -262,7 +262,6 @@ button.ag:hover { background: var(--hov); }
 .sent > .sp { margin-top: 4px; }
 .sent.bad svg { color: var(--bad); }
 .sent q { display: block; margin-top: 4px; color: var(--fg); user-select: text; }
-.sent q:is(::before, ::after) { content: none; }
 .ask :is(.rbt, .rpl) { width: 100%; margin: 0; border: 0; border-top: 1px solid var(--line); border-radius: 0; }
 .ask .rbt { height: 34px; }
 .ask .rbt:focus-visible { outline-offset: -2px; }
@@ -295,6 +294,7 @@ button.wt:hover { background: var(--hov); }
 .pl .row > span:nth-child(2) { color: var(--mut); width: 78px; flex: none; }
 .pl .row .v { margin-left: 0; flex: 1; color: var(--fg); }
 .pl .row .v > :last-child:not(:first-child) { margin-left: auto; }
+.pl .row :is(b, .t) { flex: none; }
 .pl .row b { font-size: 12px; }
 .pl .det .st span:last-child { margin-left: auto; color: var(--mut); white-space: nowrap; }
 .pl .det .b { margin-top: 8px; }
@@ -307,8 +307,8 @@ button.wt:hover { background: var(--hov); }
 .sec[data-k=tasks] .gh { height: 30px; background: var(--body); border-bottom: 1px solid var(--line); }
 .sec[data-k=tasks] .g + .g .gh, .sec[data-k=tasks] .gb + * { border-top: 1px solid var(--line); }
 .co { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 6px 0 12px; border-bottom: 1px solid var(--line); font-size: 12px; }
-.co b { font-weight: 600; }
-.co em span { display: flex; align-items: center; gap: 7px; }
+.co b { flex: none; font-weight: 600; }
+.co em span { display: flex; align-items: center; gap: 7px; white-space: nowrap; }
 .co em { margin-right: auto; font-style: normal; color: var(--c, var(--mut)); font-weight: 550; }
 .addr { display: flex; align-items: stretch; border-bottom: 1px solid var(--line); }
 .addr .cmp { flex: 1; }

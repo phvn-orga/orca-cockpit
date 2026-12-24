@@ -262,7 +262,7 @@ const pullRequest = (p: Place) => {
   const [label, color, ic] = prOf(p.pr)
   return (
     `<button class="row" ${opens(p.pr.url)} data-f="pr-${esc(p.path)}" aria-label="Open pull request #${p.pr.number}, ${label}">${icon(ic, 14)}<span>Pull request</span>` +
-    `<span class="v"><b>#${p.pr.number}</b>${tag(label, color)}<span class="mu el">into ${esc(p.pr.base)}${p.pr.hasMoved ? ', new commits since' : ''}</span><span class="mu">${icon('external-link', 13)}</span></span></button>`
+    `<span class="v"><b>#${p.pr.number}</b>${tag(label, color)}${p.pr.hasMoved ? `<span class="mu el" ${tip(`The branch has other commits since pull request #${p.pr.number}`)}>moved on</span>` : `<span class="mu el">into ${esc(p.pr.base)}</span>`}<span class="mu">${icon('external-link', 13)}</span></span></button>`
   )
 }
 

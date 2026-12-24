@@ -86,7 +86,7 @@ test('never shows as clean a place git said nothing of', () => {
 test('tells a pull request its branch moved on from', () => {
   const pr = { number: 9, state: 'merged', isDraft: false, base: 'main', url: 'https://example.com/9', hasMoved: true } as const
   const drawn = (isOpen: boolean) => draw(withState({}, { places: [place('web', { isCurrent: true, pr })] }), ui({}, { 'g-places': isOpen }))
-  assert.ok(drawn(true).includes('into main, new commits since'))
+  assert.ok(drawn(true).includes('moved on<'))
   // Folded, the band names the work that goes on, not what was merged.
   assert.ok(drawn(false).includes('pay-in-three-parts') && !drawn(false).includes('#9'))
 })
@@ -101,10 +101,10 @@ test('dates the picks of another day', () => {
 test('shows a choice as awaited, in place of what the session still runs', () => {
   const pinned = { autoModel: autoModel(now, { pin: 'haiku' }) }
   const drawn = (value: string, over: Partial<SessionState> = {}) => draw(withState({ ...pinned, ...over }), ui({ asked: { s1: { pin: { value, refusedAt: null } }, s2: { pin: { value: 'fable', refusedAt: null } } } }, { 's1:model': true }))
-  assert.match(drawn('sonnet'), /data-v="sonnet"[^>]*aria-pressed="true".*Sonnet when the turn ends/)
+  assert.match(drawn('sonnet'), /data-v="sonnet"[^>]*aria-pressed="true".*Sonnet after this turn/)
   assert.match(drawn('', { turn: { isRunning: false, startedAt: null, tool: null } }), /Back to auto in a moment/)
   assert.ok(!drawn('').includes('aria-pressed="true"'))
-  assert.ok(!draw(withState(pinned), ui({}, { 's1:model': true })).includes('when the turn ends'))
+  assert.ok(!draw(withState(pinned), ui({}, { 's1:model': true })).includes('after this turn'))
 })
 
 test('leaves out what is not known', () => {

@@ -58,7 +58,7 @@ export const chevron = `<span class="cv">${icon('chevron-down', 14)}</span>`
 export const spinner = (color = '') => `<i class="sp"${color ? ` style="color:${color}"` : ''}></i>`
 export const tip = (text: string) => `data-tip="${esc(text)}"`
 /** When what was asked of a session applies: its commands wait for the turn to end. */
-export const whenAsked = (state: Pick<SessionState, 'turn'> | null) => (state?.turn?.isRunning ? 'when the turn ends' : 'in a moment')
+export const whenAsked = (state: Pick<SessionState, 'turn'> | null) => (state?.turn?.isRunning ? 'after this turn' : 'in a moment')
 /** A small label; `html` is markup. */
 export const tag = (html: string, color = '') => `<span class="t"${color ? ` style="--c:${color}"` : ''}>${html}</span>`
 export const count = (n: number) => `<span class="n">${n}</span>`

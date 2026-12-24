@@ -3,9 +3,9 @@
 //   node orca/tests/harness.mjs [port]     then http://127.0.0.1:4870/
 //
 // The address takes `theme` (dark, light, oled), `scene` (busy, quiet, first,
-// bare, paused, ended), `width` in px (the whole window without it), `tab`, `todoist` (the
-// status of its reading, such as `refused`), and `lost` (how many first requests of the
-// state fail). It serves the `orca` folder, turning
+// bare, paused, ended), `width` in px (the whole window without it), `tab`,
+// `todoist` (the status of its reading, such as `refused`), and `lost` (how many
+// first requests of the state fail). It serves the `orca` folder, turning
 // TypeScript into JavaScript as Orca does, and stands for Orca's frame API:
 // `asked` keeps the requests of the panel, `post` sends it an event.
 
