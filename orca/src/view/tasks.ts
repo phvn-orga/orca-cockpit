@@ -12,6 +12,7 @@ import { addDays, dueParts, dueText, localClock, monthName, nextMonday, shortDay
 import type { Bands } from '../today'
 import { chevron, count, dot, empty, group, opens, tag, tip } from '../ui'
 import { coachRow, pauseOf, rulesOf, verdictFor } from './coach'
+import type { Pausing } from './coach'
 
 export type MenuKind = 'project' | 'date' | 'label' | 'priority' | 'agent'
 export type Menu = {
@@ -50,6 +51,8 @@ export type TasksData = {
   sent: readonly SentTask[]
   /** Null without a live session that says how its coach stands; undefined when that session has no coach. */
   coach: SessionCoach | null | undefined
+  /** The pause, or its end, the session was asked for and is still to do. */
+  pausing: Pausing | undefined
   /** Undated tasks the worker left out. */
   more: number
   status: TodoStatus
@@ -166,7 +169,7 @@ export const todayView = (data: TasksData, ui: TasksUi) => {
     tasks.length ? group(!ui.folded.has(`g-${key}`), key, name, tasks.filter(t => !ui.done.has(t.id)).length, '', tasks.map(t => row(t, data, ui)).join('')) : ''
   const list = band('late', '<span style="color:var(--bad)">Late</span>', bands.late) + band('now', 'Today', bands.now) + band('later', 'Later today', bands.later) + band('upcoming', 'Upcoming', bands.upcoming)
   const backlog = bands.undated.length && !ui.adding ? `<button class="tobl" data-a="view" data-v="backlog" data-f="bkl">Backlog${count(bands.undated.length)}${icon('chevron-right', 14)}</button>` : ''
-  return `${data.coach === undefined ? '' : coachRow(data.coach, data.blocking.filter(t => !ui.done.has(t.id)).length, data.now)}<div class="addr">${adder(data, ui)}${backlog}</div>${staleness(data)}${list || '<div class="empty">Nothing left for today.</div>'}`
+  return `${data.coach === undefined ? '' : coachRow(data.coach, data.blocking.filter(t => !ui.done.has(t.id)).length, data.now, data.pausing)}<div class="addr">${adder(data, ui)}${backlog}</div>${staleness(data)}${list || '<div class="empty">Nothing left for today.</div>'}`
 }
 
 /** The undated tasks, by project and section in Todoist's order. */

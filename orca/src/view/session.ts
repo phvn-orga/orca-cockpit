@@ -2,6 +2,7 @@
 // says of its agent and what the worker reads of its places. A part with no
 // data is left out. HTML text only.
 
+import type { Asked } from '../asked'
 import type { ContextCategory, ModelName, SessionAgent, SessionCache, SessionDecision, SessionHeld, SessionTopic, WorkSize } from '../api'
 import { MODELS } from '../api'
 import { capital, clock, compact, countdown, dayClock, esc, modelName, pastClock, plural, size, spent } from '../format'
@@ -11,13 +12,13 @@ import type { AgentState, ForgeStatus, JobState, Live, Place, PlaceChecks, Place
 import { replyKey, unread } from '../replies'
 import type { Replies, SentReply } from '../replies'
 import { spark } from '../spark'
-import { chevron, choice, count, dot, empty, fold, group, meter, opens, spinner, tag, tip } from '../ui'
+import { chevron, choice, count, dot, empty, fold, group, meter, opens, spinner, tag, tip, whenAsked } from '../ui'
 import type { IsOpen } from '../ui'
 
 export type SessionUi = Replies & {
   isOpen: IsOpen
-  /** What the person just chose, shown until the session answers. */
-  asked: { warm?: string; pin?: string }
+  /** What the person asked of each session, by its id, and its state does not show yet. */
+  asked: Record<string, Asked>
   /** The session's recent CPU readings, oldest first. */
   cpu: number[]
 }
@@ -175,7 +176,8 @@ function model(v: SessionView, ui: SessionUi, now: number) {
       ? 'You named this model in the prompt, for this turn only.'
       : (pick?.reason ?? '')
   const history = auto.history.slice(-PICKS_SHOWN).reverse()
-  const pin = ui.asked.pin ?? auto.pin ?? ''
+  const asked = ui.asked[v.sessionId]?.pin
+  const pin = asked?.value ?? auto.pin ?? ''
   const off = v.isEnded ? ' disabled' : ''
   const box =
     `<div class="box">${why ? `<p>${esc(why)}</p>` : ''}${held && runs ? heldBox(held, runs) : ''}` +
@@ -184,6 +186,7 @@ function model(v: SessionView, ui: SessionUi, now: number) {
     (pick?.size ? `<div class="kv">Work size judged${sizeOf(pick.size)}</div>` : '') +
     (history.length ? `<h4>Last picks</h4><div${history.some(d => pastClock(d.at, now) !== clock(d.at)) ? ' class="days"' : ''}>${history.map(d => past(d, ui.isOpen, `${v.sessionId}:pick:`, now)).join('')}</div>` : '') +
     `<h4>Pin a model</h4>${choice(MODELS.map(m => [m, modelName(m)]), pin, 'pin', 'Pin a model', v.isEnded)}` +
+    (asked ? `<p class="wai" role="status">${spinner()}${pin ? modelName(pin) : 'Back to auto'} ${whenAsked(v.state)}</p>` : '') +
     `<div class="acts2">${pin ? `<button class="b" data-a="unpin" data-f="unpin"${off}>Back to auto</button>` : ''}<button class="b" data-a="again" data-f="again"${off}>${icon('repeat', 13)}Ask the classifier again</button></div></div>`
   return fold(isOpen, key, `${head}${chevron}`, box, 'md')
 }
@@ -437,10 +440,13 @@ function subagents(v: SessionView, ui: SessionUi, now: number) {
 const WARM: [value: string, label: string, ms: number | null][] = [['30m', '30 min', 30 * 60_000], ['4h', '4 h', 4 * 3_600_000], ['24h', '24 h', 24 * 3_600_000], ['always', 'Always', null]]
 const TTL = { '5m': 5 * 60_000, '1h': 3_600_000 }
 
+/** How long the cache is kept, as the choices name it; null for a length that is none of them. */
+export const warmOf = (c: SessionCache) => (c.isKeptWarm ? (WARM.find(w => w[2] === c.limitMs)?.[0] ?? null) : 'off')
+
 function cacheRow(c: SessionCache, v: SessionView, ui: SessionUi, now: number) {
   const left = c.expiresAt === null ? null : Math.max(0, c.expiresAt - now)
   const until = c.stopsAt === null ? 'with no limit' : `until ${dayClock(c.stopsAt, now)}`
-  const chosen = ui.asked.warm ?? (c.isKeptWarm ? (WARM.find(w => w[2] === c.limitMs)?.[0] ?? null) : 'off')
+  const chosen = ui.asked[v.sessionId]?.warm?.value ?? warmOf(c)
   const state = v.isEnded ? '' : c.isKeptWarm ? `<b>Warm ${until}</b>` : left === null ? 'Nothing cached' : left ? `Expires in <b>${countdown(left)}</b>` : 'Expired'
   const ttl = c.ttl
   const body =

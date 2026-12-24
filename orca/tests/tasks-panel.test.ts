@@ -20,6 +20,8 @@ const panel = (tasks: Task[] | null, blocking: string[] = [], over: Partial<Todo
     drawNow: () => {},
     toast: () => {},
     act: async () => ({ ok: true }),
+    choose: () => {},
+    asked: () => ({}),
     float: () => () => {},
     show: (to, selector) => shown.push(`${to} ${selector ?? ''}`),
   })

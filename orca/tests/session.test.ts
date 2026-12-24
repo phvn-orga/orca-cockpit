@@ -98,6 +98,15 @@ test('dates the picks of another day', () => {
   assert.match(drawn(now - 9 * 86_400_000), /class="days".*<time>\d+ \S+ \d\d:\d\d</)
 })
 
+test('shows a choice as awaited, in place of what the session still runs', () => {
+  const pinned = { autoModel: autoModel(now, { pin: 'haiku' }) }
+  const drawn = (value: string, over: Partial<SessionState> = {}) => draw(withState({ ...pinned, ...over }), ui({ asked: { s1: { pin: { value, refusedAt: null } }, s2: { pin: { value: 'fable', refusedAt: null } } } }, { 's1:model': true }))
+  assert.match(drawn('sonnet'), /data-v="sonnet"[^>]*aria-pressed="true".*Sonnet when the turn ends/)
+  assert.match(drawn('', { turn: { isRunning: false, startedAt: null, tool: null } }), /Back to auto in a moment/)
+  assert.ok(!drawn('').includes('aria-pressed="true"'))
+  assert.ok(!draw(withState(pinned), ui({}, { 's1:model': true })).includes('when the turn ends'))
+})
+
 test('leaves out what is not known', () => {
   const html = draw(withState({ autoModel: null, model: null, effort: null, context: { percent: null, tokens: null, window: null, categories: [] }, usage: null, cache: null, topics: [] }, { resources: null, places: [] }), ui(), { work: null, sent: [] })
   for (const word of ['Context', 'Topics', 'Usage', 'Prompt cache', 'Resources', 'Workspace', 'Subagents', 'NaN', 'undefined', 'null']) assert.ok(!html.includes(word), word)

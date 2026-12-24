@@ -215,6 +215,7 @@ button.ag:hover { background: var(--hov); }
 .box p { margin: 0 0 8px; line-height: 1.5; }
 .box h4 { margin: 12px 0 4px; font-size: 12px; font-weight: 550; color: var(--mut); }
 .acts2 { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.box .wai { display: flex; align-items: center; gap: 7px; margin: 8px 0 0; }
 .held { padding: 9px 10px; margin: 2px 0 10px; border: 1px solid var(--line2); border-radius: var(--r); background: var(--bg); }
 .held b { display: flex; align-items: center; gap: 6px; font-weight: 600; }
 .held > b svg { color: var(--warni); }
@@ -307,6 +308,7 @@ button.wt:hover { background: var(--hov); }
 .sec[data-k=tasks] .g + .g .gh, .sec[data-k=tasks] .gb + * { border-top: 1px solid var(--line); }
 .co { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 6px 0 12px; border-bottom: 1px solid var(--line); font-size: 12px; }
 .co b { font-weight: 600; }
+.co em span { display: flex; align-items: center; gap: 7px; }
 .co em { margin-right: auto; font-style: normal; color: var(--c, var(--mut)); font-weight: 550; }
 .addr { display: flex; align-items: stretch; border-bottom: 1px solid var(--line); }
 .addr .cmp { flex: 1; }

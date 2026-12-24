@@ -3,8 +3,9 @@
 //   node orca/tests/harness.mjs [port]     then http://127.0.0.1:4870/
 //
 // The address takes `theme` (dark, light, oled), `scene` (busy, quiet, first,
-// bare, paused, ended), `width` in px (the whole window without it), `tab`, and `todoist` (the
-// status of its reading, such as `refused`). It serves the `orca` folder, turning
+// bare, paused, ended), `width` in px (the whole window without it), `tab`, `todoist` (the
+// status of its reading, such as `refused`), and `lost` (how many first requests of the
+// state fail). It serves the `orca` folder, turning
 // TypeScript into JavaScript as Orca does, and stands for Orca's frame API:
 // `asked` keeps the requests of the panel, `post` sends it an event.
 
@@ -35,15 +36,17 @@ import { scene } from '/tests/sample.ts'
 const { live, todo, answers } = scene(${text('scene')})
 todo.status = ${text('todoist')} || todo.status
 const heard = {}
+const said = { state: live, todoist: todo }
+let lost = Number(${text('lost')})
 const kept = { ui: { tab: ${text('tab')} } }
-Object.assign(window, { asked: [], live, todo, post: (event, payload) => heard[event]?.(payload) })
+Object.assign(window, { asked: [], live, todo, post: (event, payload) => ((said[event] = payload), heard[event]?.(payload)) })
 window.orca = {
   on: () => {},
   plugin: {
     on: (event, handler) => void (heard[event] = handler),
     request: async (name, input) => {
-      if (name === 'state') return live
-      if (name === 'todoist') return todo
+      if (name === 'state' && lost-- > 0) throw new Error('lost')
+      if (name in said) return said[name]
       window.asked.push([name, input])
       if (name === 'task.get') return todo.tasks.find(t => t.id === input.id) ?? null
       if (name === 'task.add') return { ok: true, task: { ...todo.tasks[0], id: 'added', content: input.task?.content ?? input.text } }

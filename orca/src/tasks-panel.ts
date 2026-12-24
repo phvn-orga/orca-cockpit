@@ -9,6 +9,7 @@ import { $, byName, toggleFold } from './dom'
 import type { Change, Due, Task } from './model'
 import type { SendTo } from './protocol'
 import { bandsOf, blockingIn, daysBetween, dueParts, dueText, localClock, pausedIn, pressingOf } from './today'
+import { whenAsked } from './ui'
 import type { Need, PanelContext, TabPart } from './ui'
 import { OFFERS_AT, coachSheet, isSameRules, offersAt, offersMenu, rulesOf, settingOf, withOffer } from './view/coach'
 import type { SettingKey, Sheet } from './view/coach'
@@ -65,6 +66,7 @@ export function createTasksPanel(ctx: PanelContext): TabPart {
       paused: pausedIn(list, state?.coach ?? null, ctx.now()),
       sent: ctx.live().sent,
       coach: state ? (state.coach ?? undefined) : null,
+      pausing: ctx.asked().pause && { isOn: ctx.asked().pause!.value === 'on', when: whenAsked(state) },
       more: ctx.todo().moreTasks,
       status: ctx.todo().status,
       readAt: ctx.todo().tasksAt,
@@ -379,10 +381,6 @@ export function createTasksPanel(ctx: PanelContext): TabPart {
 
   // ---- The coach ----
 
-  const pause = async (length: string | null) => {
-    if (!(await ctx.act({ type: 'coachPause', length })).ok) refused('The session does not answer')
-  }
-
   const closeSheet = () => {
     closeOffers()
     sheet = null
@@ -554,7 +552,7 @@ export function createTasksPanel(ctx: PanelContext): TabPart {
         return true
       case 'pause':
       case 'resume':
-        void pause(action === 'pause' ? '1h' : null)
+        ctx.choose('pause', action === 'pause' ? 'on' : 'off', { type: 'coachPause', length: action === 'pause' ? '1h' : null })
         return true
       case 'settings': {
         const coach = session()?.coach

@@ -10,7 +10,7 @@ import { sendMenu } from '../src/view/send'
 import { ACCOUNT, NOW, TODAY, task } from './tasks-fixture'
 
 const coach: SessionCoach = { blocking: [], readAt: null, pausedUntil: null, isFree: false, block: 'timed', except: '' }
-const data = (tasks: Task[], over: Partial<TasksData> = {}): TasksData => ({ account: ACCOUNT, bands: bandsOf(tasks, NOW), blocking: [], paused: [], sent: [], coach, more: 0, status: 'ok', readAt: NOW, now: NOW, ...over })
+const data = (tasks: Task[], over: Partial<TasksData> = {}): TasksData => ({ account: ACCOUNT, bands: bandsOf(tasks, NOW), blocking: [], paused: [], sent: [], coach, pausing: undefined, more: 0, status: 'ok', readAt: NOW, now: NOW, ...over })
 const ui = (over: Partial<TasksUi> = {}): TasksUi => ({ view: 'today', folded: new Set(), label: null, adding: null, editing: new Map(), menu: null, done: new Set(), ...over })
 const menu = (over: Partial<Menu> = {}): Menu => ({ kind: 'date', to: { card: 'new' }, month: '2026-09-01', text: '', targets: null, agentType: null, ...over })
 const fields = { projectId: 'inbox', sectionId: '', labels: [] as string[], priority: 1, date: '', time: '', recurrence: '' }

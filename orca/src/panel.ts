@@ -7,6 +7,8 @@
 import './protocol'
 import type { Action, SessionRefusal } from './api'
 import { isModel } from './api'
+import { stillAsked, withAsk } from './asked'
+import type { AskedKey } from './asked'
 import type { Domain } from './assess'
 import { $, byName, morph, toggleFold } from './dom'
 import { closeMenu, checkTip, drawMenu, hideTip, isInMenu, isMenuOpen, openMenu, showPoint, startFloat, toast } from './float'
@@ -47,9 +49,10 @@ const opened = new Set<string>()
 let folds: Record<string, boolean> = {}
 const isOpen = (key: string, byDefault = false) => folds[key] ?? byDefault
 const sessionUi: SessionUi = { ...noReplies(), isOpen, asked: {}, cpu: [] }
-/** The session the CPU readings and the refusal below are about. */
+/** The session the CPU readings are about. */
 let shownId: string | null = null
-let refusedAt = 0
+/** When each session's last refusal heard was: one that came while another was shown is told on the way back. */
+const heard = new Map<string, number>()
 /** A topic to open once its session is the one shown. */
 let answering: { sessionId: string; topic: string } | null = null
 
@@ -173,17 +176,18 @@ async function ask(action: Action, done = '') {
   return ok
 }
 
-/** Shows what the person chose until the session's next state says it, or for a few seconds. */
-async function choose(key: keyof SessionUi['asked'], value: string, action: Action) {
-  sessionUi.asked[key] = value
+/** Shows what the person chose until the session's state says it, or its refusal. */
+async function choose(key: AskedKey, value: string, action: Action) {
+  const v = live.session
+  // Asked already, it waits for the session: a second press would queue it twice.
+  if (!v || sessionUi.asked[v.sessionId]?.[key]?.value === value) return
+  const asked = withAsk(sessionUi.asked[v.sessionId] ?? {}, key, value, v.state)
+  sessionUi.asked[v.sessionId] = asked
   draw()
-  const clear = () => {
-    if (sessionUi.asked[key] !== value) return
-    delete sessionUi.asked[key]
-    draw()
-  }
-  if (await ask(action)) setTimeout(clear, 4000)
-  else clear()
+  if (await ask(action)) return
+  const { [key]: now, ...others } = sessionUi.asked[v.sessionId] ?? {}
+  if (now === asked[key]) sessionUi.asked[v.sessionId] = others
+  draw()
 }
 
 async function openPage(url: string) {
@@ -273,7 +277,7 @@ function showRefused(v: SessionView, { topic = '', reason }: SessionRefusal, tex
 
 // ---- Events ----
 
-const ctx: PanelContext = { live: () => live, todo: () => todo, now: () => Date.now(), draw, drawNow: () => drawNow(true), toast, act, float: openMenu, show }
+const ctx: PanelContext = { live: () => live, todo: () => todo, now: () => Date.now(), draw, drawNow: () => drawNow(true), toast, act, choose: (...asked) => void choose(...asked), asked: () => sessionUi.asked[live.session?.sessionId ?? ''] ?? {}, float: openMenu, show }
 const tasks: TabPart = createTasksPanel(ctx)
 
 /** Folds or unfolds what a button holds. */
@@ -308,7 +312,7 @@ const ACTIONS: Record<string, (value: string, el: HTMLElement) => void> = {
   },
   task: v => tasks.reveal(v),
   pin: v => void (isModel(v) && choose('pin', v, { type: 'pin', model: v })),
-  unpin: () => void ask({ type: 'auto' }, 'Back to auto'),
+  unpin: () => void choose('pin', '', { type: 'auto' }),
   again: () => void ask({ type: 'askAgain' }, 'The classifier reads the last prompt again'),
   warm: v => void choose('warm', v, { type: 'keepWarm', isOn: v !== 'off', limit: v === 'off' ? null : v }),
   unfollow: v => void ask({ type: 'closePlace', path: v }, 'This session no longer follows it'),
@@ -397,35 +401,49 @@ function onEvent(e: Event) {
 
 // ---- What comes in ----
 
+/** When the worker last said anything of the state (ms). It does with every reading of the machine, each two seconds. */
+let heardAt = 0
+let isReading = false
+/** How long its silence lasts before it is asked: it was not up yet, or another took its place and does not know a panel is open. */
+const SILENCE_MS = 10_000
+
+/** Asks the worker for what it knows, unless it says it by itself. */
+async function read(now = Date.now()) {
+  if (isReading || now - heardAt < (isRead ? SILENCE_MS : 1000)) return
+  isReading = true
+  await Promise.all([orca.plugin.request('state').then(receive, () => {}), isTodoRead || orca.plugin.request('todoist').then(receiveTodo, () => {})]).finally(() => (isReading = false))
+}
+
 /** How many readings the session's small CPU curve covers. */
 const CPU_READINGS = 30
 
 function receive(next: Live) {
   live = next
   isRead = true
+  heardAt = Date.now()
   const v = live.session
   const refusal = v?.state?.refusal
   if (v?.sessionId !== shownId) {
     shownId = v?.sessionId ?? null
     sessionUi.cpu = []
-    sessionUi.asked = {}
-    refusedAt = refusal?.at ?? 0
   }
   if (v?.resources) sessionUi.cpu = [...sessionUi.cpu, v.resources.cpu].slice(-CPU_READINGS)
   if (v && refusal) {
     const text = refuseReply(sessionUi, v.sessionId, refusal)
     if (text !== null) showRefused(v, refusal, text)
-    else if (refusal.at > refusedAt) toast(refusal.reason, undefined, 'bad')
-    refusedAt = Math.max(refusedAt, refusal.at)
+    // The one a session is first seen with is old news.
+    else if (refusal.at > (heard.get(v.sessionId) ?? refusal.at)) toast(refusal.reason, undefined, 'bad')
   }
-  const { asked } = sessionUi
-  if (asked.pin && v?.state?.autoModel?.pin === asked.pin) delete asked.pin
+  if (v) heard.set(v.sessionId, Math.max(heard.get(v.sessionId) ?? 0, refusal?.at ?? 0))
+  if (v && sessionUi.asked[v.sessionId]) sessionUi.asked[v.sessionId] = stillAsked(sessionUi.asked[v.sessionId]!, v, Date.now())
   draw()
   answerTopic()
 }
 
+let isTodoRead = false
 function receiveTodo(next: Todo) {
   todo = next
+  isTodoRead = true
   draw()
 }
 
@@ -464,8 +482,7 @@ function start() {
   orca.plugin.on('state', receive)
   orca.plugin.on('todoist', receiveTodo)
   orca.plugin.on('notice', n => toast(n.text, undefined, 'bad'))
-  void orca.plugin.request('state').then(receive, () => {})
-  void orca.plugin.request('todoist').then(receiveTodo, () => {})
+  void read()
 
   // Orca says when the focused workspace or one of its agents changed: the worker reads them again.
   let syncing: ReturnType<typeof setTimeout> | undefined
@@ -478,7 +495,7 @@ function start() {
   sync()
 
   // Durations and countdowns move with the clock.
-  setInterval(draw, 1000)
+  setInterval(() => (void read(), draw()), 1000)
   document.addEventListener('visibilitychange', () => (hideTip(), draw()))
 }
 
