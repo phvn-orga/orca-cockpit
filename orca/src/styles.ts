@@ -13,11 +13,8 @@ export const STYLE = `
 :root {
   /* The theme's accent, which the panel sets from its focus ring or its primary (panel.ts). */
   --ac: var(--orca-ring);
-  /*
-   * The panel stands on the ground of Orca's left sidebar. No token names it: the muted one is it, or
-   * next to it (a shade under, in the dark one, made up below), in Orca's own themes. A black theme keeps black (panel.ts).
-   */
-  --bg: var(--ground, var(--orca-muted)); --fg: var(--orca-foreground); --pop: var(--orca-popover);
+  /* The ground of Orca's own right panes (Source Control, the file explorer), which the card token is. */
+  --bg: var(--orca-card); --fg: var(--orca-foreground); --pop: var(--orca-popover);
   --mut: var(--orca-muted-foreground);
   /* The secondary text on a tinted ground, closer to the text. */
   --mut2: color-mix(in srgb, var(--orca-muted-foreground) 45%, var(--orca-foreground));
@@ -38,7 +35,6 @@ export const STYLE = `
   color-scheme: light;
 }
 :root.dark {
-  --bg: var(--ground, color-mix(in srgb, var(--orca-muted) 98%, var(--orca-foreground)));
   /* Orca's popover is the background itself in a black theme, or next to it: what floats is lifted off the background instead. */
   --pop: color-mix(in srgb, var(--fg) 10%, var(--bg)); --body: color-mix(in srgb, var(--fg) 5%, var(--bg));
   --good: color-mix(in srgb, #86efac 86%, var(--bg)); --warn: color-mix(in srgb, #eab308 88%, var(--fg)); --warni: var(--warn);

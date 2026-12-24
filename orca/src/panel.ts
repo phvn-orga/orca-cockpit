@@ -425,9 +425,6 @@ function setAccent() {
     return Math.max(r, g, b) - Math.min(r, g, b) > 46
   }
   const read = (name: string) => getComputedStyle(root).getPropertyValue(name).trim()
-  // A black theme's sidebar is black, while its muted is not.
-  if (/^#0{3}(0{3})?$/.test(read('--orca-background'))) root.style.setProperty('--ground', 'var(--orca-background)')
-  else root.style.removeProperty('--ground')
   root.style.setProperty('--ac', [read('--orca-ring'), read('--orca-primary')].find(isColoured) ?? (root.classList.contains('dark') ? '#54a2ff' : '#2b7fff'))
 }
 
