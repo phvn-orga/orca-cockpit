@@ -56,15 +56,20 @@ export const bandsOf = (tasks: readonly Task[], now: number): Bands => {
 export const isPaused = (coach: SessionCoach, now: number) => coach.pausedUntil !== null && coach.pausedUntil > now
 
 /**
- * The tasks that stop the session's prompts, by the coach's own word. It reads
- * its tasks less often than the panel: one done or moved since is left out.
+ * The tasks the coach holds the session to, by its own word. It reads its tasks
+ * less often than the panel: one done or moved since is left out.
  */
-export const blockingIn = (tasks: readonly Task[], coach: SessionCoach | null, now: number): Task[] => {
-  if (!coach || coach.isFree || isPaused(coach, now)) return []
+const heldTo = (tasks: readonly Task[], coach: SessionCoach, now: number): Task[] => {
+  if (coach.isFree) return []
   const ids = new Set(coach.blocking.map(b => b.id))
   const today = localClock(now).day
   return tasks.filter(t => ids.has(t.id) && t.due !== null && dueParts(t.due).day <= today)
 }
+
+/** The tasks that stop the session's prompts. */
+export const blockingIn = (tasks: readonly Task[], coach: SessionCoach | null, now: number) => (coach && !isPaused(coach, now) ? heldTo(tasks, coach, now) : [])
+/** Those that would, once the coach's pause ends. */
+export const pausedIn = (tasks: readonly Task[], coach: SessionCoach | null, now: number) => (coach && isPaused(coach, now) ? heldTo(tasks, coach, now) : [])
 
 /** The tasks that need the person now, those that block apart from those only late: a row each in "Needs you". */
 export const pressingOf = (tasks: readonly Task[], coach: SessionCoach | null, now: number) => {

@@ -6,6 +6,8 @@ import { readFileSync, readdirSync } from 'node:fs'
 
 import { runCli } from '../../run'
 import type { Process } from '../processes'
+import { roleOf } from './role'
+import type { Role } from './role'
 
 export type Stat = { pid: number; comm: string; parent: number; ticks: number; started: string; pages: number }
 
@@ -27,6 +29,11 @@ export const nameOf = (cmdline: string, comm: string): string => {
   return name ?? comm.split('/')[0]!
 }
 
+const programOf = (cmdline: string, comm: string) => {
+  const name = nameOf(cmdline, comm)
+  return { name, ...roleOf(name, cmdline, comm) }
+}
+
 /** Every core's ticks since boot, idle ones included. The guests' are already in the user's. */
 export const totalTicks = (stat: string): number =>
   stat
@@ -40,7 +47,7 @@ export const createLinuxProcesses = () => {
   let pageKib: number | undefined
   let total = 0
   let ticks = new Map<string, number>()
-  let names = new Map<string, string>()
+  let programs = new Map<string, Role & { name: string }>()
 
   return async (): Promise<Process[]> => {
     pageKib ??= (Number((await runCli('getconf', ['PAGESIZE'])).stdout) || 4096) / 1024
@@ -48,7 +55,7 @@ export const createLinuxProcesses = () => {
     const elapsed = now - total
     const isFirst = total === 0
     const nextTicks = new Map<string, number>()
-    const nextNames = new Map<string, string>()
+    const nextPrograms: typeof programs = new Map()
     const processes: Process[] = []
     for (const pid of readdirSync('/proc')) {
       if (!/^\d+$/.test(pid)) continue
@@ -57,18 +64,18 @@ export const createLinuxProcesses = () => {
         // A pid is used again, and a shell becomes the program it runs.
         const born = `${pid} ${stat.started}`
         const key = `${born} ${stat.comm}`
-        const name = names.get(key) ?? nameOf(readFileSync(`/proc/${pid}/cmdline`, 'utf8'), stat.comm)
+        const program = programs.get(key) ?? programOf(readFileSync(`/proc/${pid}/cmdline`, 'utf8'), stat.comm)
         nextTicks.set(born, stat.ticks)
-        nextNames.set(key, name)
+        nextPrograms.set(key, program)
         const used = isFirst ? 0 : stat.ticks - (ticks.get(born) ?? 0)
-        processes.push({ pid: stat.pid, parent: stat.parent, name, cpu: elapsed > 0 ? (100 * used) / elapsed : 0, memoryMib: (stat.pages * pageKib) / 1024 })
+        processes.push({ pid: stat.pid, parent: stat.parent, ...program, cpu: elapsed > 0 ? (100 * used) / elapsed : 0, memoryMib: (stat.pages * pageKib) / 1024 })
       } catch {
         // It ended while being read.
       }
     }
     total = now
     ticks = nextTicks
-    names = nextNames
+    programs = nextPrograms
     return processes
   }
 }
