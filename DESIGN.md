@@ -2,7 +2,7 @@
 name: orca-cockpit
 description: One more pane of Orca, beside the agents, in whatever theme Orca wears.
 colors:
-  bg: "var(--orca-background)"
+  bg: "var(--orca-muted), 2 % of var(--orca-foreground) added in a dark theme; var(--orca-background) in a black one"
   fg: "var(--orca-foreground)"
   mut: "var(--orca-muted-foreground)"
   line: "var(--orca-border)"
@@ -45,7 +45,7 @@ Every colour derives from the variables Orca hands the frame and updates live. A
 
 | Token | From | For |
 |---|---|---|
-| `--bg` `--fg` `--mut` `--line` `--pop` | background, foreground, muted-foreground, border, popover | ground, text, secondary text, hairlines, what floats. In a dark theme `--pop` is `--fg` 10 % over `--bg`: a black theme gives its popover the background's own colour |
+| `--bg` `--fg` `--mut` `--line` `--pop` | background, foreground, muted-foreground, border, popover | ground, text, secondary text, hairlines, what floats. The ground is the grey of Orca's left sidebar, which no token names: `--orca-muted` (2 % of `--fg` added in a dark theme), and the background in a black theme. In a dark theme `--pop` is `--fg` 10 % over `--bg`: a black theme gives its popover the background's own colour |
 | `--mut2` | `--mut` 45 %, the rest `--fg` | secondary text on any tinted ground |
 | `--line2` | `--fg` 20 % | the edge of a card, a control, an open band |
 | `--head` `--body` | `--fg` 9 % and 3 % (5 % in a dark theme) over `--bg` | an open or titled band; what it unfolds |
