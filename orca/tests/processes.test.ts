@@ -3,7 +3,8 @@ import { assert, test } from 'orca/testing'
 import { nameOf, statOf, totalTicks } from '../src/sources/machine/linux-processes'
 import { roleOf } from '../src/sources/machine/role'
 import { readingOf, startProcesses, terminalsOf, windowsProcesses } from '../src/sources/processes'
-import type { Process, ProcessReading } from '../src/sources/processes'
+import type { Process } from '../src/sources/processes'
+import { firstReading } from './first-reading'
 
 const part = (name: string, cpu: number, memoryMib: number, count = 1) => ({ name, cpu, memoryMib, count })
 const proc = (pid: number, parent: number, name: string, cpu = 0, memoryMib = 0): Process => ({ pid, parent, name, cpu, memoryMib })
@@ -147,12 +148,8 @@ test('windows: the idle time is left out and names lose their extension', () => 
   )
 })
 
-test('the machine this runs on gives a first reading', async () => {
-  const { rows } = await new Promise<ProcessReading>(resolve => {
-    const stop = startProcesses(p => {
-      stop()
-      resolve(p)
-    })
-  })
-  assert.ok(rows.length > 0 && rows.every(r => r.count > 0 && r.cpu >= 0 && r.cpu <= 100))
+test('the processes of this machine are read', async () => {
+  const { rows } = await firstReading(startProcesses)
+  assert.ok(rows.every(r => r.count > 0 && r.cpu >= 0 && r.cpu <= 100))
+  assert.ok(rows.some(r => r.memoryMib > 0))
 })

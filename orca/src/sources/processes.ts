@@ -10,7 +10,7 @@ import { createLinuxProcesses } from './machine/linux-processes'
 import { roleOf } from './machine/role'
 import type { Role } from './machine/role'
 import { tenth } from './machine/units'
-import { holdPowerShell } from './machine/windows'
+import { holdPowerShell, readProcesses } from './machine/windows'
 
 /** `cpu` in percent of all cores. */
 export type Process = { pid: number; parent: number; name: string; cpu: number; memoryMib: number } & Role
@@ -132,7 +132,7 @@ export const windowsProcesses = (list: readonly Pick<si.Systeminformation.Proces
 export const startProcesses = (emit: (p: ProcessReading) => void): (() => void) => {
   const isWindows = process.platform === 'win32'
   const release = isWindows ? holdPowerShell() : () => {}
-  const read = isWindows ? async () => windowsProcesses((await si.processes()).list) : createLinuxProcesses()
+  const read = isWindows ? async () => windowsProcesses(await readProcesses()) : createLinuxProcesses()
   let timer: ReturnType<typeof setTimeout> | undefined
   let isStopped = false
   let isFirst = true
