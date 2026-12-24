@@ -60,7 +60,7 @@ svg.i { flex: none; display: block; }
 .mu { color: var(--mut); }
 .need, .pop, .tl, .held, .selc.o, .det, .pd, .gh, .more, :is(.ag, .wo, .qs, button.row, button.pr):hover { --mut: var(--mut2); }
 /* On what floats, the theme's accent can be the very ground: hover is a tint of the text there. */
-.pop, .selc.o, .acts, .toast { --hov: var(--fill); }
+.pop, .selc.o, .acts, .toast { --hov: color-mix(in srgb, var(--fg) 5%, transparent); }
 
 /* Small pieces */
 .dot { width: 7px; height: 7px; border-radius: 9px; background: var(--c); flex: none; }

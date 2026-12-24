@@ -81,7 +81,7 @@ button{background:none;border:0;padding:0;cursor:pointer;text-align:inherit}
 /* On a tinted ground the theme's secondary text is brought closer to its text. */
 .need,.pop,.tl,.held,.selc.o,.gh,.more,:is(.ag,.wo,.qs,button.row,button.pr):hover{--mut:var(--mut2)}
 /* On what floats, the theme's accent can be the very ground: hover is a tint of the text there. */
-.pop,.selc.o,.acts,.toast{--hov:var(--fill)}
+.pop,.selc.o,.acts,.toast{--hov:color-mix(in srgb,var(--fg) 5%,transparent)}
 svg.i{flex:none;display:block}
 .panel{overflow-wrap:break-word;position:relative;flex:1;min-height:0;display:flex;flex-direction:column;background:var(--bg)}
 .scroll{flex:1;overflow-y:auto;scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--mut) 34%,transparent) transparent;padding-bottom:16px}

@@ -49,7 +49,7 @@ Every colour derives from the variables Orca hands the frame and updates live. A
 | `--mut2` | `--mut` 45 %, the rest `--fg` | secondary text on any tinted ground |
 | `--line2` | `--fg` 20 % | the edge of a card, a control, an open band |
 | `--head` `--body` | `--fg` 9 % and 3 % (5 % in a dark theme) over `--bg` | an open or titled band; what it unfolds |
-| `--hov` `--fill` `--sel` | accent 62 %, `--fg` 9 %, `--ac` 14 % | hover (`--fill` on what floats, where the accent can be the ground itself); the empty part of a meter; the session on screen |
+| `--hov` `--fill` `--sel` | accent 62 %, `--fg` 9 %, `--ac` 14 % | hover (`--fg` 5 % on what floats, where the accent can be the ground itself); the empty part of a meter; the session on screen |
 | `--foc` | ring 70 %, the rest `--fg` | focus |
 | `--ac` | the first of ring and primary that has a hue, else the blue Orca marks unread with | the accent: unread dots, small meters |
 | `--good` `--warn` `--warni` `--bad` | Orca's own success and warning values, and destructive, each mixed with the theme | states; `--warn` for text, `--warni` for marks |
