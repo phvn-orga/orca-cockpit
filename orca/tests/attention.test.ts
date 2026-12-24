@@ -46,6 +46,8 @@ test('failed checks wait on a branch the session works on, not on one it read or
   assert.deepEqual(at({}, { checks: checks({ ...FAILED, jobs: [job('lint', 'failed'), job('test', 'failed'), job('e2e', 'failed')] }) }), found('lint and 2 more failed on feature'))
   assert.deepEqual(at({ isCurrent: false, isWritten: false }), [])
   assert.deepEqual(at({}, { pr: { ...PR, state: 'merged' } }), [])
+  // Work went on after the merge: what failed is the branch, not the pull request.
+  assert.deepEqual(at({}, { pr: { ...PR, state: 'merged', hasMoved: true } }), found('lint failed on feature'))
   assert.deepEqual(at({}, { checks: checks({ state: 'running' }) }), [])
 })
 

@@ -36,7 +36,7 @@ const UNREAD: Reading = { pr: null, checks: null, status: 'reading' }
 // The request
 
 const FRAGMENTS = `
-fragment Pr on PullRequest { number state isDraft baseRefName url isCrossRepository commits(last: 1) { nodes { commit { ...Checks } } } }
+fragment Pr on PullRequest { number state isDraft baseRefName headRefOid url isCrossRepository commits(last: 1) { nodes { commit { ...Checks } } } }
 fragment Checks on Commit { statusCheckRollup { state contexts(first: 100) { totalCount nodes {
   __typename
   ... on CheckRun { databaseId name status conclusion startedAt completedAt detailsUrl checkSuite { workflowRun { url event workflow { name } } } }
@@ -60,7 +60,7 @@ export const requestFor = (targets: readonly Target[]): { query: string; variabl
     declared.push(`$b${i}: String!, $r${i}: String!`)
     variables[`b${i}`] = t.branch
     variables[`r${i}`] = `refs/heads/${t.branch}`
-    return `${repository} { pullRequests(headRefName: $b${i}, first: 5, orderBy: { field: CREATED_AT, direction: DESC }) { nodes { ...Pr } } ref(qualifiedName: $r${i}) { target { ...Checks } } }`
+    return `${repository} { pullRequests(headRefName: $b${i}, first: 5, orderBy: { field: CREATED_AT, direction: DESC }) { nodes { ...Pr } } ref(qualifiedName: $r${i}) { target { oid ...Checks } } }`
   })
   return { query: `query(${declared.join(', ')}) {\n${fields.join('\n')}\n}${FRAGMENTS}`, variables }
 }
@@ -172,8 +172,12 @@ export const readingOf = (answer: Answer, target: Target, index: number, before:
   // A fork's branch may bear the same name: its pull request is not this branch's.
   const own: any[] = (Array.isArray(found.pullRequests?.nodes) ? found.pullRequests.nodes : []).filter((p: any) => p?.isCrossRepository === false)
   const pr = own.find(p => p.state === 'OPEN') ?? own[0]
+  // GitHub stops moving a pull request's head once it is merged or closed.
+  const head = found.ref?.target?.oid
+  const hasMoved = pr && pr.state !== 'OPEN' && head && head !== pr.headRefOid
+  const last = prOf(pr)
   // The branch's own head first: it can be ahead of a merged pull request, which outlives a deleted branch.
-  return { pr: prOf(pr), checks: checksOf(found.ref ? found.ref.target?.statusCheckRollup : headOf(pr)), status: 'ok' }
+  return { pr: last && hasMoved ? { ...last, hasMoved: true } : last, checks: checksOf(found.ref ? found.ref.target?.statusCheckRollup : headOf(pr)), status: 'ok' }
 }
 
 /** When to read again what `reading` says. */
