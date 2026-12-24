@@ -79,12 +79,20 @@ export type Route = { name: 'state' | 'actions' | 'end'; sessionId: string } | {
 
 export type HelloReply = { proof: string }
 
-/** What only a holder of the token can answer to a nonce: its HMAC-SHA-256 under the token, in hexadecimal. */
+/**
+ * What only a holder of the token can answer to a nonce: its HMAC-SHA-256
+ * under the token, in hexadecimal. Built from digests, the only part of
+ * `crypto.subtle` a Claude Code mod has.
+ */
 export const proofOf = async (token: string, nonce: string): Promise<string> => {
   const bytes = (text: string) => new TextEncoder().encode(text)
-  const key = await crypto.subtle.importKey('raw', bytes(token), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
-  const signed = await crypto.subtle.sign('HMAC', key, bytes(nonce))
-  return [...new Uint8Array(signed)].map(b => b.toString(16).padStart(2, '0')).join('')
+  const sha256 = async (...parts: Uint8Array[]) => new Uint8Array(await crypto.subtle.digest('SHA-256', new Uint8Array(parts.flatMap(p => [...p]))))
+  const given = bytes(token)
+  const key = new Uint8Array(64)
+  key.set(given.length > key.length ? await sha256(given) : given)
+  const inner = await sha256(key.map(b => b ^ 0x36), bytes(nonce))
+  const signed = await sha256(key.map(b => b ^ 0x5c), inner)
+  return [...signed].map(b => b.toString(16).padStart(2, '0')).join('')
 }
 
 /** The route a request names, or null. `path` may carry a query string, which is ignored. */
