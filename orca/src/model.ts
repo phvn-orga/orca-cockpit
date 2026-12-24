@@ -49,6 +49,8 @@ export type ProcessRow = {
   cpu: number
   memoryMib: number
   count: number
+  /** What it is made of, the largest first, several processes that share a name as one part; empty when it is a single process. */
+  parts: { name: string; cpu: number; memoryMib: number; count: number }[]
 }
 
 /** Recent readings for the charts, one per machine reading, oldest first: when (ms), percents, round trip (ms, null when nothing answered), disk reads and writes together (KiB/s). */
