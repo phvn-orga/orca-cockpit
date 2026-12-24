@@ -113,6 +113,8 @@ export default function activate(orca: OrcaWorkerApi, sources: typeof SOURCES = 
   let roster: Roster = new Map()
   /** The focused workspace, as `workspace.list` names it; empty when none is. */
   let focused = ''
+  /** How many times Orca said the focus moved. */
+  let moves = 0
   let pick: Pick | null = null
   let fronts: Fronts = new Map()
   let sessions: Session[] = []
@@ -239,8 +241,10 @@ export default function activate(orca: OrcaWorkerApi, sources: typeof SOURCES = 
   const agentsOf = (workspaceId: string) => host.call('agents.list', { workspaceId }).then(r => r.agents, () => roster.get(workspaceId)?.agents ?? [])
   /** Reads every workspace that runs a terminal. */
   const readAll = oneAtATime(async () => {
+    const before = moves
     const [context, list] = await Promise.all([host.call('workspace.readContext').catch(() => undefined), host.call('workspace.list', { includeStatus: true }).catch(() => null)])
-    if (context !== undefined) focused = context?.workspaceId ?? ''
+    // The person went to another workspace during the reading: it says where they were.
+    if (context !== undefined && moves === before) focused = context?.workspaceId ?? ''
     if (list) {
       const open = list.workspaces.filter(w => w.id === focused || w.status?.terminalCount !== 0)
       roster = new Map(await Promise.all(open.map(async w => [w.id, { name: w.name, agents: await agentsOf(w.id) }] as const)))
@@ -270,6 +274,7 @@ export default function activate(orca: OrcaWorkerApi, sources: typeof SOURCES = 
   orca.events.on('workspace.removed', () => void readAll())
   // Sent once at the start too, with the workspace in focus.
   orca.events.on('workspace.changed', ({ context }) => {
+    moves++
     focused = context?.workspaceId ?? ''
     const known = roster.get(focused)
     if (known && context) roster = new Map(roster).set(focused, { ...known, name: context.displayName })
@@ -287,7 +292,7 @@ export default function activate(orca: OrcaWorkerApi, sources: typeof SOURCES = 
     file: addressPath(homedir()),
     onState(sessionId, posted) {
       const before = entries.get(sessionId)?.state
-      entries = withState(entries, sessionId, posted, Date.now())
+      entries = withState(entries, sessionId, posted, Date.now(), roster)
       const next = withQuotas(quotas, posted.quotas)
       if (next !== quotas) {
         quotas = next
@@ -386,8 +391,8 @@ export default function activate(orca: OrcaWorkerApi, sources: typeof SOURCES = 
   // The CLI resolves the workspace from its working directory, which is Orca's own here: it is named instead.
   panels.handle('open', async ({ url }) => {
     if (!/^https:\/\//.test(url)) return { ok: false }
-    const { code } = await run(cli(), ['tab', 'create', '--url', url, '--focus', ...(focused ? ['--worktree', focused] : [])])
-    return { ok: code === 0 }
+    const { code, refusal } = await run(cli(), ['tab', 'create', '--url', url, '--focus', ...(focused ? ['--worktree', focused] : [])])
+    return { ok: code === 0, ...(refusal ? { reason: refusal } : {}) }
   })
   // What a press on the status bar's item runs.
   orca.commands.register('open', async () => {

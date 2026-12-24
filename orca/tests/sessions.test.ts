@@ -9,13 +9,16 @@ const ids = (list: { sessionId: string }[]) => list.map(s => s.sessionId)
 const focused = (at: number) => entry({ focus: 'focused', focusedAt: at })
 const blurred = (at: number | null) => entry({ focus: 'blurred', focusedAt: at })
 
-test('a state replaces the one before, and a session silent for a day is dropped', () => {
-  const first = withState(new Map(), 'a', state({ title: 'One' }), 1000)
+test('a state replaces the one before, and a session silent for a day is dropped once Orca no longer lists it', () => {
+  const first = withState(new Map(), 'a', state({ title: 'One' }), 1000, new Map())
   const ended = withEnd(first, 'a')
   assert.deepEqual([ended.get('a')!.isEnded, withEnd(first, 'unknown').has('unknown')], [true, false])
-  const next = withState(ended, 'a', state({ title: 'Two' }), 2000)
+  const next = withState(ended, 'a', state({ title: 'Two' }), 2000, new Map())
   assert.deepEqual([next.get('a')!.state.title, next.get('a')!.isEnded, next.get('a')!.receivedAt], ['Two', false, 2000])
-  assert.deepEqual([...withState(next, 'b', state(), 2000 + ENTRY_KEEP_MS).keys()], ['b'])
+  const later = 2000 + ENTRY_KEEP_MS
+  assert.deepEqual([...withState(next, 'b', state(), later, new Map()).keys()], ['b'])
+  // Still open in Orca, a session only has nothing new to say.
+  assert.deepEqual([...withState(next, 'b', state(), later, roster({ w1: [agent('a')] })).keys()], ['a', 'b'])
 })
 
 test('lists the Claude Code sessions of every workspace, without the ended ones', () => {

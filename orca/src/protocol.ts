@@ -32,8 +32,8 @@ declare module 'orca' {
     'task.targets': { output: SendTargets }
     /** Sends a task to an agent and keeps where it went. `reason` in words when it could not. */
     'task.send': { input: { id: string; content: string; to: SendTo }; output: { ok: boolean; reason: string | null } }
-    /** Opens a URL in a browser tab of the focused workspace. */
-    open: { input: { url: string }; output: Ok }
+    /** Opens a URL in a browser tab of the focused workspace. `reason` in words when it was refused. */
+    open: { input: { url: string }; output: { ok: boolean; reason?: string } }
     /** Reads the focused workspace's agents again: the panel asks when Orca says a workspace or an agent changed. */
     'session.sync': { output: Ok }
     /** Shows this session, and brings its terminal to the front with `isFocused`. */

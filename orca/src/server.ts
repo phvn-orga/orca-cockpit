@@ -1,8 +1,9 @@
 // The local HTTP API the Claude Code sessions talk to (the contract is
 // ./api.ts): it listens on 127.0.0.1 on a free port, checks its random token
-// on every request, and writes where it listens to a file only the user can
-// read. It keeps nothing of what it receives: states and ends go to the
-// worker, which hands it the actions to deliver.
+// on every request but the hello that proves it holds it, and writes where it
+// listens to a file only the user can read. It keeps nothing of what it
+// receives: states and ends go to the worker, which hands it the actions to
+// deliver.
 
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { chmod, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
@@ -11,8 +12,8 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { dirname } from 'node:path'
 
-import { API_HOST, API_VERSION, POLL_MS, STATUS, TOKEN_HEADER, VERSION_HEADER, addressFrom, isSessionState, routeOf } from './api'
-import type { Action, ActionsReply, Address, SessionState } from './api'
+import { API_HOST, API_VERSION, POLL_MS, STATUS, TOKEN_HEADER, VERSION_HEADER, addressFrom, isSessionState, proofOf, routeOf } from './api'
+import type { Action, ActionsReply, Address, HelloReply, SessionState } from './api'
 
 /** The most a posted state may weigh. */
 const BODY_MAX = 2 * 1024 * 1024
@@ -86,9 +87,13 @@ export async function startApi(options: ApiOptions): Promise<ApiServer> {
 
   const server = createServer((req, res) => {
     void (async () => {
+      const route = routeOf(req.method ?? '', req.url ?? '')
+      if (route?.name === 'hello') {
+        const reply: HelloReply = { proof: await proofOf(token, route.nonce) }
+        return answer(res, STATUS.ok, reply)
+      }
       if (!isToken(req.headers[TOKEN_HEADER], token)) return answer(res, STATUS.unauthorized)
       if (req.headers[VERSION_HEADER] !== String(API_VERSION)) return answer(res, STATUS.version)
-      const route = routeOf(req.method ?? '', req.url ?? '')
       if (!route) return answer(res, STATUS.unknown)
       if (route.name === 'state') {
         const text = await readBody(req)

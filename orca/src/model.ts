@@ -153,7 +153,15 @@ export type SentTask = {
 
 export type AgentState = 'working' | 'blocked' | 'waiting' | 'done'
 
-export type PlacePr = { number: number; state: 'open' | 'merged' | 'closed'; isDraft: boolean; base: string; url: string }
+export type PlacePr = {
+  number: number
+  state: 'open' | 'merged' | 'closed'
+  isDraft: boolean
+  base: string
+  url: string
+  /** Merged or closed, and its branch has other commits since: work goes on there. */
+  hasMoved?: true
+}
 
 export type JobState = 'passed' | 'failed' | 'running' | 'pending' | 'skipped'
 

@@ -29,10 +29,10 @@ const start = async (options: { agents?: Record<string, ReturnType<typeof agent>
     storage: options.storage,
     results: {
       'workspace.readContext': context('w1'),
-      'workspace.list': () => ({
+      'workspace.list': () => held.then(() => ({
         workspaces: ['w1', 'w2', 'asleep'].map(id => ({ id, kind: 'worktree', name: `Name of ${id}`, path: `/w/${id}`, branch: 'main', hostId: null, status: { state: 'active', unread: false, terminalCount: id === 'asleep' ? 0 : 1, lastActivityAt: null } })),
         truncated: false,
-      }),
+      })),
       'agents.list': ({ workspaceId = 'w1' }: { workspaceId?: string } = {}) => ({ agents: agents[workspaceId] ?? [] }),
       'project.list': { projects: [], truncated: false },
       'terminal.sendText': { accepted: true },
@@ -42,9 +42,11 @@ const start = async (options: { agents?: Record<string, ReturnType<typeof agent>
   })
   const running = new Set<string>()
   const ran: string[][] = []
+  let refusal: string | undefined
   const followed: { places: SessionPlace[]; awaited: unknown[]; work: string | null } = { places: [], awaited: [], work: null }
   const emits = {} as { machine: (m: Machine) => void; processes: (p: any) => void; forge: () => void }
   let failed: string | null = null
+  let held = Promise.resolve()
   let inFront: string | null = null
   let onWrite = () => {}
   const begin = (name: string) => (running.add(name), () => void running.delete(name))
@@ -67,6 +69,7 @@ const start = async (options: { agents?: Record<string, ReturnType<typeof agent>
     },
     runCli: async (command, args) => {
       ran.push([command, ...args])
+      if (refusal) return { code: null, stdout: '', stderr: refusal, isMissing: false, refusal }
       if (args[0] === 'terminal' && inFront) {
         const panes = { type: 'terminal', handle: inFront, leafId: 'l' }
         const root = { type: 'group', activeTabId: 't', tabs: [{ tabId: 't', activeLeafId: 'l', panes }] }
@@ -105,6 +108,10 @@ const start = async (options: { agents?: Record<string, ReturnType<typeof agent>
     /** The person goes to a terminal. */
     goTo: (terminalId: string) => void (inFront = terminalId),
     asked: () => ran.filter(r => r[1] === 'terminal').length,
+    /** No command runs any more, for this reason. */
+    refuse: (reason: string) => void (refusal = reason),
+    /** Orca lists its workspaces only once `until` is over. */
+    hold: (until: Promise<void>) => void (held = until),
     fail: (branch: string) => void (failed = branch),
     live: () => worker.request('state'),
     states: () => worker.posts.filter(p => p.event === 'state').map(p => p.payload as Live),
@@ -220,6 +227,31 @@ onWorker('the panel follows the focused workspace, and keeps a session that ende
   await w.end('b')
   const { session, sessions } = await w.live()
   assert.deepEqual([session!.title, session!.isEnded, sessions.map(s => s.sessionId)], ['Kept', true, ['a']])
+})
+
+onWorker('a workspace gone to while every workspace is read stays the one in focus', async w => {
+  let give = () => {}
+  w.hold(new Promise<void>(done => (give = done)))
+  const synced = w.worker.request('session.sync')
+  await wait(20)
+  void w.worker.emit('workspace.changed', { context: w.context('w2') })
+  await until(() => w.followed.work === 'w2')
+  give()
+  await synced
+  assert.deepEqual([w.followed.work, (await w.live()).session!.sessionId], ['w2', 'b'])
+})
+
+onWorker('a session silent for days, still open, goes on waiting for the person', async w => {
+  await w.post('a', { topics: [topic({ state: 'awaiting' })] })
+  assert.equal(w.status(), '1 needs you')
+  const now = Date.now
+  Date.now = () => now() + 3 * 24 * 3600_000
+  try {
+    await w.post('b', {})
+  } finally {
+    Date.now = now
+  }
+  assert.equal(w.status(), '1 needs you')
 })
 
 onWorker("an agent's change has its workspace alone read again", async w => {
@@ -348,6 +380,8 @@ onWorker("a press on the status bar's item shows this plugin's panel", async w =
 onWorker('opens a page in the focused workspace, and nothing that is not one', async w => {
   assert.deepEqual([await w.worker.request('open', { url: 'https://example.com/a' }), await w.worker.request('open', { url: 'file:///etc/hosts' })], [{ ok: true }, { ok: false }])
   assert.deepEqual(w.ran, [['orca', 'tab', 'create', '--url', 'https://example.com/a', '--focus', '--worktree', 'w1']])
+  w.refuse('Not this one')
+  assert.deepEqual(await w.worker.request('open', { url: 'https://example.com/a' }), { ok: false, reason: 'Not this one' })
 })
 
 test('what goes to the panel fits what Orca posts', () => {

@@ -131,6 +131,11 @@ test("a branch's checks are its head's, or its pull request's once it is deleted
   assert.equal(read(null).checks?.state, 'passed')
 })
 
+test('tells a branch that moved on after its pull request was merged', () => {
+  const read = (state: string, oid: string) => readingOf(answer({ t0: { pullRequests: { nodes: [pull(9, state, { headRefOid: 'aaa' })] }, ref: { target: { oid, statusCheckRollup: null } } } }), branch, 0, UNREAD).pr?.hasMoved
+  assert.deepEqual([read('MERGED', 'bbb'), read('MERGED', 'aaa'), read('OPEN', 'bbb')], [true, undefined, undefined])
+})
+
 test('a request that fails keeps what was read before it', () => {
   const before = readingOf(answer({ t0: { pullRequest: pull(4, 'OPEN') } }), { owner: 'acme', name: 'site', pr: 4 }, 0, UNREAD)
   assert.equal(before.status, 'ok')

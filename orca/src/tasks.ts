@@ -84,9 +84,17 @@ export function startTasks(o: TasksOptions): Tasks {
   const view = () => todoForPanel(state, new Set([...deleting.keys(), ...erasing]))
   const post = () => o.post(view())
 
+  // The changes Todoist took from here, and how many there were when the reading under way began.
+  let writes = 0
+  let writesRead = 0
   const sync = createSync({
-    read: todoist.read,
+    read: () => {
+      writesRead = writes
+      return todoist.read()
+    },
     on(reading) {
+      // It may not have the last change: the reading that change asked for follows.
+      if (typeof reading !== 'string' && writesRead !== writes) return
       if (typeof reading === 'string') state = { ...state, status: reading }
       else {
         state = { ...state, ...reading, status: 'ok', tasksAt: Date.now() }
@@ -101,6 +109,7 @@ export function startTasks(o: TasksOptions): Tasks {
 
   /** A change Todoist took: drawn at once as `apply` leaves the tasks, then read again. */
   const wrote = (apply: (tasks: Task[]) => Task[]) => {
+    writes++
     if (state.tasks) state = { ...state, tasks: apply(state.tasks) }
     post()
     void sync.read()

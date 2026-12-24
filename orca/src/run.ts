@@ -3,12 +3,20 @@
 // result.
 
 import { execFile } from 'node:child_process'
+import type { ChildProcess } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { delimiter, dirname, isAbsolute, join } from 'node:path'
+import { basename, delimiter, dirname, isAbsolute, join } from 'node:path'
 
 /** `code` is null when the command did not start, or was stopped at its time limit. */
-export type Ran = { code: number | null; stdout: string; stderr: string; isMissing: boolean }
+export type Ran = {
+  code: number | null
+  stdout: string
+  stderr: string
+  isMissing: boolean
+  /** Why it was not run at all, in words for the person. */
+  refusal?: string
+}
 
 const TIMEOUT_MS = 30_000
 /** Orca's list of workspaces with their folders can outgrow Node's 1 MiB. */
@@ -20,37 +28,59 @@ const isBatch = (command: string) => process.platform === 'win32' && /\.(cmd|bat
 /**
  * The line cmd.exe gets for a batch file: every part quoted, which keeps
  * spaces and `& | < > ^` as they are. Null when a part cannot be carried
- * safely: nothing escapes a quote or a line break there.
+ * safely: a quote or a line break ends it, and cmd.exe expands `%NAME%`, and
+ * `!NAME!` where that is turned on, even between quotes. Nothing escapes them.
  */
 export const batchLine = (command: string, args: readonly string[]): string | null => {
   const parts = [command, ...args]
-  if (parts.some(p => /["\r\n]/.test(p))) return null
+  if (parts.some(p => /["\r\n%!]/.test(p))) return null
   // A last backslash would escape the closing quote for the program behind the batch file.
   return parts.map(p => `"${p.replace(/\\+$/, '$&$&')}"`).join(' ')
 }
 
-// cmd.exe says that a command does not exist in the system's language, so its file is looked for first.
-const isFound = (command: string) =>
-  isAbsolute(command) ? existsSync(command) : (process.env.PATH ?? '').split(delimiter).some(dir => dir !== '' && existsSync(join(dir, command)))
+/** Where a command is, by its path or along PATH. cmd.exe says that one does not exist in the system's language, so it is looked for first. */
+const find = (command: string): string | undefined =>
+  (isAbsolute(command) ? [command] : (process.env.PATH ?? '').split(delimiter).flatMap(dir => (dir ? [join(dir, command)] : []))).find(p => existsSync(p))
+
+/** Stops a command. On Windows with what it started, which would outlive it: orca.exe waits for the program that does the work. Elsewhere Orca's launcher becomes that program. */
+const kill = (child: ChildProcess) => {
+  // What it started may hold them open.
+  child.stdout?.destroy()
+  child.stderr?.destroy()
+  if (process.platform !== 'win32') return child.kill()
+  const taskkill = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'taskkill.exe')
+  return execFile(taskkill, ['/pid', String(child.pid), '/t', '/f'], { windowsHide: true }, () => child.kill())
+}
 
 export function runCli(command: string, args: string[], options: { timeoutMs?: number } = {}): Promise<Ran> {
-  const failed = (stderr: string, isMissing = false): Ran => ({ code: null, stdout: '', stderr, isMissing })
-  const isShell = isBatch(command)
-  const line = isShell ? batchLine(command, args) : null
-  if (isShell && line === null) return Promise.resolve(failed(`${command}: an argument holds a quote or a line break`))
-  if (isShell && !isFound(command)) return Promise.resolve(failed(`${command}: not found`, true))
+  const failed = (stderr: string, more: Partial<Ran> = {}): Ran => ({ code: null, stdout: '', stderr, isMissing: false, ...more })
+  let program = command
+  let line: string | null = null
+  if (isBatch(command)) {
+    const batch = find(command)
+    if (!batch) return Promise.resolve(failed(`${command}: not found`, { isMissing: true }))
+    // Orca's orca.cmd only starts the orca.exe beside it, which sets up its own environment and takes any argument.
+    const beside = batch.replace(/\.\w+$/, '.exe')
+    if (existsSync(beside)) program = beside
+    else {
+      line = batchLine(batch, args)
+      const refusal = `Windows would misread a quote, a line break, "%" or "!" given to ${basename(batch)}, and ${basename(beside)} is not beside it`
+      if (line === null) return Promise.resolve(failed(refusal, { refusal }))
+    }
+  }
   return new Promise(resolve => {
     try {
-      execFile(
-        line ?? command,
-        line === null ? args : [],
-        { timeout: options.timeoutMs ?? TIMEOUT_MS, maxBuffer: MAX_BYTES, windowsHide: true, shell: isShell },
-        (e, stdout, stderr) => {
-          if (e === null) return resolve({ code: 0, stdout, stderr, isMissing: false })
-          // An exit gives its number; a command that did not start, or printed too much, a name.
-          resolve({ code: typeof e.code === 'number' ? e.code : null, stdout, stderr: stderr || e.message, isMissing: (e as { code?: unknown }).code === 'ENOENT' })
-        },
-      )
+      let isLate = false
+      const child = execFile(line ?? program, line === null ? args : [], { maxBuffer: MAX_BYTES, windowsHide: true, shell: line !== null }, (e, stdout, stderr) => {
+        clearTimeout(timer)
+        if (e === null) return resolve({ code: 0, stdout, stderr, isMissing: false })
+        // An exit gives its number; a command that did not start, or printed too much, a name.
+        resolve({ code: typeof e.code === 'number' && !isLate ? e.code : null, stdout, stderr: stderr || e.message, isMissing: (e as { code?: unknown }).code === 'ENOENT' })
+      })
+      const timer = setTimeout(() => {
+        isLate = true
+        kill(child)
+      }, options.timeoutMs ?? TIMEOUT_MS)
     } catch (e) {
       resolve(failed(String(e)))
     }
