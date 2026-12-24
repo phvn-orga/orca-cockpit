@@ -11,7 +11,7 @@ import type { SendTargets, SentTask, Task, TodoStatus } from '../model'
 import { addDays, dueParts, dueText, localClock, monthName, nextMonday, shortDay, weekday } from '../today'
 import type { Bands } from '../today'
 import { chevron, count, dot, empty, group, opens, tag, tip } from '../ui'
-import { coachRow, rulesOf, verdictFor } from './coach'
+import { coachRow, pauseOf, rulesOf, verdictFor } from './coach'
 
 export type MenuKind = 'project' | 'date' | 'label' | 'priority' | 'agent'
 export type Menu = {
@@ -44,6 +44,8 @@ export type TasksData = {
   account: Account
   bands: Bands
   blocking: readonly Task[]
+  /** What would block, were the coach not paused. */
+  paused: readonly Task[]
   sent: readonly SentTask[]
   /** Null without a live session that says how its coach stands; undefined when that session has no coach. */
   coach: SessionCoach | null | undefined
@@ -127,13 +129,14 @@ const row = (t: Task, data: TasksData, ui: TasksUi) => {
   const isDone = ui.done.has(t.id)
   const isMenu = ui.menu !== null && 'taskId' in ui.menu.to && ui.menu.to.taskId === t.id
   const isBlocking = !isDone && data.blocking.includes(t)
+  const pause = !isDone && data.coach && data.paused.includes(t) ? pauseOf(data.coach, data.now) : null
   const today = localClock(data.now).day
   const { day, time } = dueParts(t.due)
   const isLate = !!day && day < today
   const sent = data.sent.find(s => s.taskId === t.id)
   const to = sent && `${icon('bot', 12)}<span class="el">${esc(sent.title)}</span>`
   const meta =
-    (isBlocking ? `<span class="due" style="--c:var(--warn)">${icon('lock', 12)}Blocks prompts</span>` : '') +
+    (isBlocking ? `<span class="due" style="--c:var(--warn)">${icon('lock', 12)}Blocks prompts</span>` : pause ? `<span class="due">${icon('pause', 12)}${pause}</span>` : '') +
     // Without a session known there is nothing to show yet.
     (sent ? (sent.sessionId ? `<button class="tto" data-a="show-sent" data-v="${esc(sent.sessionId)}" data-f="tto-${id}" aria-label="Sent to ${esc(sent.title)}. Show it">${to}</button>` : `<span class="tto">${to}</span>`) : '') +
     t.labels.map(l => tag(esc(l), esc(data.account.labels.find(x => x.name === l)?.color ?? ''))).join('')

@@ -1,7 +1,7 @@
 import { assert, test } from 'orca/testing'
 
 import type { SessionCoach } from '../src/api'
-import { addDays, bandsOf, blockingIn, dayText, daysBetween, dueText, nextMonday, pressingOf } from '../src/today'
+import { addDays, bandsOf, blockingIn, dayText, daysBetween, dueText, nextMonday, pausedIn, pressingOf } from '../src/today'
 import { NOW, TODAY, task } from './tasks-fixture'
 
 const ids = (tasks: { id: string }[]) => tasks.map(t => t.id)
@@ -44,6 +44,8 @@ test('what blocks is what the coach says, but for a task done, moved or unknown 
   assert.deepEqual(blockingIn(tasks, null, NOW), [])
   // Prompts go through while it is paused, or in a conversation it left free.
   assert.deepEqual(blockingIn(tasks, { ...coach, pausedUntil: NOW + 1 }, NOW), [])
+  assert.deepEqual(ids(pausedIn(tasks, { ...coach, pausedUntil: NOW + 1 }, NOW)), ['a'])
+  assert.deepEqual([pausedIn(tasks, coach, NOW), pausedIn(tasks, { ...coach, pausedUntil: NOW + 1, isFree: true }, NOW)], [[], []])
   assert.deepEqual(ids(blockingIn(tasks, { ...coach, pausedUntil: NOW }, NOW)), ['a'])
   assert.deepEqual(blockingIn(tasks, { ...coach, isFree: true }, NOW), [])
   // A late task that blocks counts once.
