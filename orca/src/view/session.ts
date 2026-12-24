@@ -1,0 +1,492 @@
+// The Session tab: the Claude Code session shown, from what it posts, what Orca
+// says of its agent and what the worker reads of its places. A part with no
+// data is left out. HTML text only.
+
+import type { ContextCategory, ModelName, SessionAgent, SessionCache, SessionDecision, SessionHeld, SessionTopic, WorkSize } from '../api'
+import { MODELS } from '../api'
+import { capital, clock, compact, countdown, dayClock, esc, modelName, plural, size, spent } from '../format'
+import { icon } from '../icons'
+import type { IconName } from '../icons'
+import type { AgentState, ForgeStatus, JobState, Live, Place, PlaceChecks, PlacePr, SessionChoice, SessionView, Todo, Work, WorkItem } from '../model'
+import { spark } from '../spark'
+import { chevron, choice, count, dot, empty, fold, group, meter, opens, spinner, tag, tip } from '../ui'
+import type { IsOpen } from '../ui'
+
+export type SessionUi = {
+  isOpen: IsOpen
+  /** The reply being written, by `replyKey`: the one whose field is open, what each holds, and what was sent and when. */
+  replying: string | null
+  drafts: Record<string, string>
+  sent: Record<string, { text: string; at: number }>
+  /** What the person just chose, shown until the session answers. */
+  asked: { warm?: string; pin?: string }
+  /** The session's recent CPU readings, oldest first. */
+  cpu: number[]
+}
+
+export const replyKey = (sessionId: string, topic: string) => `${sessionId}:${topic}`
+
+// ---- What the session does ----
+
+const STATE: Record<AgentState, [label: string, color: string]> = {
+  working: ['Working', 'var(--good)'],
+  blocked: ['Needs you', 'var(--warn)'],
+  waiting: ['Needs you', 'var(--warn)'],
+  done: ['Idle', 'var(--mut)'],
+}
+
+export const needsPerson = (state: AgentState) => state === 'blocked' || state === 'waiting'
+
+export type Activity = { state: AgentState | 'ended'; doing: string; since: number | null }
+
+/**
+ * What the session does now. An agent that needs the person comes first; then
+ * the session's own turn, which tells thinking from running a tool; past it
+ * only Orca's word says the agent works.
+ */
+export const activityOf = (v: SessionView): Activity => {
+  if (v.isEnded) return { state: 'ended', doing: '', since: null }
+  const question = v.state?.question
+  if (question) return { state: 'waiting', doing: 'Asks a question', since: question.at }
+  if (needsPerson(v.agentState)) return { state: v.agentState, doing: '', since: v.stateStartedAt }
+  const turn = v.state?.turn
+  if (turn?.isRunning) return { state: 'working', doing: turn.tool ? `Running tools: ${turn.tool}` : 'Thinking', since: turn.startedAt }
+  return { state: v.agentState, doing: '', since: v.stateStartedAt }
+}
+
+const agentRow = (c: SessionChoice, a: Activity, now: number, end: string) => {
+  const [label, color] = a.state === 'ended' ? ['Ended', 'var(--mut)'] : STATE[a.state]
+  return (
+    `${a.state === 'working' ? spinner() : dot(color)}<span><b class="el">${esc(c.title)}</b><small class="el">${esc([c.workspace, a.doing].filter(Boolean).join(' · '))}</small></span>` +
+    `<span class="r"><em>${label}</em>${a.since === null ? '' : spent(now - a.since)}</span>${end}`
+  )
+}
+
+const colorOf = (a: Activity) => (a.state === 'ended' ? 'var(--mut)' : STATE[a.state][1])
+
+const ORDER: Record<AgentState, number> = { blocked: 0, waiting: 0, working: 1, done: 2 }
+
+/** The session shown, and the menu of the others, what waits for the person first. */
+function picker(v: SessionView, sessions: readonly SessionChoice[], isOpen: boolean, now: number) {
+  const mine = activityOf(v)
+  const others = sessions.filter(s => s.sessionId !== v.sessionId).sort((a, b) => ORDER[a.agentState] - ORDER[b.agentState])
+  const style = `style="--c:${colorOf(mine)}"`
+  if (!others.length) return `<div class="sel"><div class="selc"><div class="ag" ${style}>${agentRow(v, mine, now, '')}</div></div></div>`
+  const option = (s: SessionChoice) =>
+    `<button class="ag" role="option" aria-selected="false" style="--c:${STATE[s.agentState][1]}" data-a="session" data-v="${esc(s.sessionId)}" data-f="ag-${esc(s.sessionId)}">${agentRow(s, { state: s.agentState, doing: '', since: s.stateStartedAt }, now, '<span></span>')}</button>`
+  return (
+    `<div class="sel"><div class="selc${isOpen ? ' o' : ''}">` +
+    fold(isOpen, 'picker', agentRow(v, mine, now, chevron), `<div role="listbox" aria-label="Other sessions">${others.map(option).join('')}</div>`, 'ag', `aria-haspopup="listbox" ${style}`) +
+    '</div></div>'
+  )
+}
+
+// ---- Its work ----
+
+const WORK: Record<WorkItem['state'], [html: string, label: string]> = {
+  done: [`<span style="color:var(--good);display:flex">${icon('check', 13, 2.2)}</span>`, 'Done'],
+  progress: [spinner('var(--s1)'), 'In progress'],
+  todo: [`<span class="mu" style="display:flex">${icon('circle', 13)}</span>`, 'To do'],
+}
+const shortRepo = (repo: string) => repo.split('/').at(-1) ?? repo
+
+const work = (w: Work, isOpen: boolean) => {
+  if (!w.children.length) return `<button class="wo" ${opens(w.url)} data-f="work">${icon('circle-dot', 15)}<span><b class="el">${esc(w.title)}</b><small>Issue #${w.number}</small></span>${icon('external-link', 13)}</button>`
+  const done = w.children.filter(c => c.state === 'done').length
+  const child = (c: WorkItem) => {
+    const [mark, label] = WORK[c.state]
+    return `<button class="op" ${opens(c.url)} data-f="sub-${esc(c.repo)}-${c.number}">${mark}<span class="el">${esc(c.title)}<small>${esc(shortRepo(c.repo))} #${c.number}</small></span><span class="e">${label}</span></button>`
+  }
+  const inner = `${icon('layers', 15)}<span><b class="el">${esc(w.title)}</b><small>Epic #${w.number} · ${done} of ${w.children.length} done</small></span>${chevron}`
+  return fold(isOpen, 'epic', inner, `<div class="det eps">${w.children.map(child).join('')}</div>`, 'wo')
+}
+
+/** The tasks sent to this session that are still to do. */
+const sentTasks = (v: SessionView, live: Live, todo: Todo) => {
+  const ids = new Set(live.sent.filter(s => s.sessionId === v.sessionId || (s.terminalId !== null && s.terminalId === v.terminalId)).map(s => s.taskId))
+  return (todo.tasks ?? [])
+    .filter(t => ids.has(t.id))
+    .map(t => `<button class="wo" data-a="task" data-v="${esc(t.id)}" data-f="sent-${esc(t.id)}">${icon('list-checks', 15)}<span><b class="el">${esc(t.content)}</b><small>Task you sent</small></span>${icon('chevron-right', 14)}</button>`)
+    .join('')
+}
+
+// ---- Its model ----
+
+/**
+ * What the session runs on: what auto-model applied, else what the engine says.
+ * Auto-model names a family (`opus`): the full name shows when the engine's is
+ * of that family.
+ */
+export const modelOf = (v: SessionView) => {
+  const applied = v.state?.autoModel?.applied
+  const read = v.state?.model ?? null
+  return { model: applied && !read?.includes(applied.model) ? applied.model : read, effort: applied?.effort ?? v.state?.effort ?? null }
+}
+
+const SIZE: Record<WorkSize, number> = { small: 1, medium: 2, large: 3 }
+const sizeOf = (s: WorkSize) => `<span><span class="pips">${[1, 2, 3].map(n => `<i${n <= SIZE[s] ? ' class="on"' : ''}></i>`).join('')}</span>${capital(s)}</span>`
+
+const pinned = () => tag(`${icon('pin', 11)}pinned`, 'var(--warn)')
+const heldText = (wanted: ModelName, kept: string, reason: string) => `Wanted ${modelName(wanted)}, kept ${modelName(kept)}: ${reason}`
+const heldTag = (text = '') => `<span class="t" style="--c:var(--warn)"${text && ` ${tip(text)}`}>${icon('lock', 11)}held</span>`
+
+// The context against the most a switch allows, on a scale that leaves room past the larger of the two.
+function heldBox(held: SessionHeld, kept: string) {
+  const scale = Math.max(held.tokens, held.limit) * 1.15 || 1
+  const at = (n: number) => `${((n / scale) * 100).toFixed(1)}%`
+  return (
+    `<div class="held"><b>${icon('lock', 13)}Wanted ${modelName(held.wanted)}, kept ${esc(modelName(kept))}</b><div class="thr"><i style="width:${at(held.tokens)}"></i><u style="left:${at(held.limit)}"></u></div>` +
+    `<div class="kv"><span>A switch is allowed up to ${compact(held.limit)}</span><span>${compact(held.tokens)} in context</span></div></div>`
+  )
+}
+
+/** How many past decisions show, the latest. */
+const PICKS_SHOWN = 6
+
+const past = (d: SessionDecision, isOpen: IsOpen, key: string) => {
+  const isHeld = d.heldReason !== null && d.source === 'auto'
+  const mark = isHeld ? heldTag() : d.source === 'pin' ? pinned() : '<span></span>'
+  const note = isHeld ? heldText(d.wanted, d.kept, d.heldReason ?? '') : d.wanted !== d.kept ? `The classifier wanted ${modelName(d.wanted)}` : ''
+  return fold(
+    isOpen(`${key}${d.at}`),
+    `${key}${d.at}`,
+    `<time>${clock(d.at)}</time><span class="el">${modelName(d.kept)} · ${d.effort}</span>${mark}${chevron}`,
+    `<div class="pd">${[d.modelReason, note && `${note}.`, d.effortReason].filter(Boolean).map(p => `<p>${esc(p)}</p>`).join('')}<div class="kv">Work size${sizeOf(d.size)}</div></div>`,
+    'pick',
+  )
+}
+
+function model(v: SessionView, ui: SessionUi) {
+  const { model: runs, effort } = modelOf(v)
+  const auto = v.state?.autoModel ?? null
+  if (!runs && !auto) return ''
+  const name = `<b>${esc(runs ? modelName(runs) : 'Model unknown')}</b>${effort ? tag(esc(effort)) : ''}`
+  if (!auto) return `<div class="md">${name}</div>`
+  // A pin is the person's choice, not a model held.
+  const held = auto.pin || !runs ? null : auto.held
+  const key = `${v.sessionId}:model`
+  const isOpen = ui.isOpen(key)
+  const source = auto.pin
+    ? pinned()
+    : auto.applied?.source === 'once'
+      ? tag('once')
+      : tag('auto', 'var(--ac)') + (held && runs ? heldTag(heldText(held.wanted, runs, held.reason)) : '')
+  const head = auto.isPicking ? `<b class="mu">${auto.pin ? 'Choosing the effort…' : 'Choosing a model…'}</b>` : `${name}${source}`
+  const pick = auto.pick
+  const why = auto.pin
+    ? `You pinned ${modelName(auto.pin)}.${pick ? ` Left alone, the classifier picks ${modelName(pick.model)}: ${pick.reason}` : ''}`
+    : auto.applied?.source === 'once'
+      ? 'You named this model in the prompt, for this turn only.'
+      : (pick?.reason ?? '')
+  const history = auto.history.slice(-PICKS_SHOWN).reverse()
+  const pin = ui.asked.pin ?? auto.pin ?? ''
+  const off = v.isEnded ? ' disabled' : ''
+  const box =
+    `<div class="box">${why ? `<p>${esc(why)}</p>` : ''}${held && runs ? heldBox(held, runs) : ''}` +
+    (effort ? `<div class="kv">Effort<b>${esc(effort)}</b></div>` : '') +
+    (pick?.effortReason ? `<p class="mu">${esc(pick.effortReason)}</p>` : '') +
+    (pick?.size ? `<div class="kv">Work size judged${sizeOf(pick.size)}</div>` : '') +
+    (history.length ? `<h4>Last picks</h4>${history.map(d => past(d, ui.isOpen, `${v.sessionId}:pick:`)).join('')}` : '') +
+    `<h4>Pin a model</h4>${choice(MODELS.map(m => [m, modelName(m)]), pin, 'pin', 'Pin a model', v.isEnded)}` +
+    `<div class="acts2">${pin ? `<button class="b" data-a="unpin" data-f="unpin"${off}>Back to auto</button>` : ''}<button class="b" data-a="again" data-f="again"${off}>${icon('repeat', 13)}Ask the classifier again</button></div></div>`
+  return fold(isOpen, key, `${head}${chevron}`, box, 'md')
+}
+
+// ---- Its context ----
+
+const CATEGORY_COLOR: Record<string, string> = { messages: 'var(--s1)', skills: 'var(--s2)', system_tools: 'var(--s3)', memory_files: 'var(--s4)', mcp_tools: 'var(--s5)', system_prompt: 'var(--mut)' }
+
+export type ContextRow = { name: string; tokens: number; share: number; color: string }
+
+/** What fills the window, the largest first, each with its share of it; what counts outside the window is left out. */
+export const contextRows = (categories: readonly ContextCategory[], window: number): ContextRow[] =>
+  categories
+    .filter(c => c.kind === 'used' && c.tokens > 0)
+    .sort((a, b) => b.tokens - a.tokens)
+    .map(c => ({ name: c.name, tokens: c.tokens, share: (c.tokens / window) * 100, color: CATEGORY_COLOR[c.id ?? ''] ?? 'color-mix(in srgb, var(--mut) 60%, var(--bg))' }))
+
+function context(v: SessionView, ui: SessionUi) {
+  const c = v.state?.context
+  if (!c || c.percent === null) return ''
+  const rows = c.window ? contextRows(c.categories, c.window) : []
+  const percent = Math.round(c.percent)
+  const stack = rows.length ? rows.map(r => `<i style="--c:${r.color};width:${r.share.toFixed(2)}%" ${tip(`${r.name}: ${compact(r.tokens)} tokens`)}></i>`).join('') : `<i style="--c:var(--s1);width:${c.percent}%"></i>`
+  const of = c.tokens !== null && c.window !== null ? `${compact(c.tokens)} of ${compact(c.window)}` : ''
+  const inner = `<span class="cxh"><b>Context</b><span class="v">${of}<b>${percent}%</b></span>${rows.length ? chevron : ''}</span><span class="stk">${stack}</span>`
+  if (!rows.length || !c.window) return `<div class="cx">${inner}</div>`
+  const free = c.tokens === null ? null : Math.max(0, c.window - c.tokens)
+  const line = (color: string, name: string, tokens: number, share: number, cls = '') => `<i style="--c:${color}"></i><span class="el ${cls}">${esc(name)}</span><b>${compact(tokens)}</b><span>${share.toFixed(1)}%</span>`
+  const legend = rows.map(r => line(r.color, r.name, r.tokens, r.share)).join('') + (free === null ? '' : line('var(--fill)', 'Free', free, (free / c.window) * 100, 'mu'))
+  const key = `${v.sessionId}:context`
+  return fold(ui.isOpen(key), key, inner, `<div class="box"><div class="lg">${legend}</div></div>`, 'cx', `aria-label="Context ${percent} percent, what fills it"`)
+}
+
+// ---- Its places ----
+
+const PR: Record<PlacePr['state'] | 'draft', [label: string, color: string, ic: IconName]> = {
+  draft: ['Draft', 'var(--mut)', 'git-pull-request-draft'],
+  open: ['Open', 'var(--good)', 'git-pull-request'],
+  merged: ['Merged', 'var(--s3)', 'git-merge'],
+  closed: ['Closed', 'var(--bad)', 'git-pull-request'],
+}
+const prOf = (pr: PlacePr) => PR[pr.isDraft && pr.state === 'open' ? 'draft' : pr.state]
+
+const CHECKS: Record<PlaceChecks['state'], [label: string, color: string]> = { running: ['Running', 'var(--s1)'], passed: ['Passed', 'var(--good)'], failed: ['Failed', 'var(--bad)'], pending: ['Waiting', 'var(--mut)'] }
+
+const JOB: Record<JobState, [html: string, color: string, label: string]> = {
+  passed: [`<span style="color:var(--good)">${icon('check', 13, 2.2)}</span>`, 'var(--good)', 'Passed'],
+  running: [spinner('var(--s1)'), 'var(--s1)', 'Running'],
+  failed: [`<span style="color:var(--bad)">${icon('x', 13, 2.2)}</span>`, 'var(--bad)', 'Failed'],
+  pending: [`<span class="mu">${icon('circle', 13)}</span>`, 'var(--fill)', 'Waiting'],
+  skipped: [`<span class="mu">${icon('ban', 13)}</span>`, 'var(--fill)', 'Skipped'],
+}
+
+/** What a part of the forge says in place of its value, and how to get it back. */
+const UNREAD: Record<ForgeStatus, string> = {
+  ok: 'None for this branch',
+  reading: 'Reading',
+  missing: 'GitHub CLI missing, install gh',
+  signed_out: 'Signed out, run gh auth login',
+  not_found: 'Repository not found',
+  rate_limited: 'GitHub limits the reading for now',
+  unreachable: 'GitHub does not answer',
+}
+
+const lasted = (startedAt: number | null, finishedAt: number | null, now: number) => (startedAt === null ? '' : spent((finishedAt ?? now) - startedAt))
+const passed = (c: PlaceChecks) => c.jobs.filter(j => j.state === 'passed').length
+const total = (c: PlaceChecks) => c.jobs.length + c.moreJobs
+/** The job worth naming: the first that failed, else the first that runs. */
+const telling = (c: PlaceChecks) => c.jobs.find(j => j.state === 'failed') ?? c.jobs.find(j => j.state === 'running')
+
+const pullRequest = (p: Place) => {
+  if (!p.pr) return `<div class="row">${icon('git-pull-request', 14)}<span>Pull request</span><span class="v mu"><span class="el">${UNREAD[p.status ?? 'ok']}</span></span></div>`
+  const [label, color, ic] = prOf(p.pr)
+  return (
+    `<button class="row" ${opens(p.pr.url)} data-f="pr-${esc(p.path)}" aria-label="Open pull request #${p.pr.number}, ${label}">${icon(ic, 14)}<span>Pull request</span>` +
+    `<span class="v"><b>#${p.pr.number}</b>${tag(label, color)}<span class="mu el">into ${esc(p.pr.base)}</span><span class="mu">${icon('external-link', 13)}</span></span></button>`
+  )
+}
+
+const checksTag = (c: PlaceChecks) => {
+  const [label, color] = CHECKS[c.state]
+  return tag(c.state === 'running' ? `${spinner()}${passed(c)} of ${total(c)}` : label, color)
+}
+
+const checks = (p: Place, c: PlaceChecks, isOpen: IsOpen, key: string, now: number) => {
+  const failed = c.state === 'failed' ? telling(c)?.name : undefined
+  const job = (j: PlaceChecks['jobs'][number]) => {
+    const time = lasted(j.startedAt, j.finishedAt, now)
+    return `<li>${JOB[j.state][0]}${esc(j.name)}<span>${j.state === 'pending' || j.state === 'skipped' ? JOB[j.state][2] : time || JOB[j.state][2]}</span></li>`
+  }
+  return fold(
+    isOpen(`${key}:checks`),
+    `${key}:checks`,
+    `${icon('list-checks', 14)}<span>Checks</span><span class="v">${checksTag(c)}<span class="mu el">${esc(failed ?? lasted(c.startedAt, c.finishedAt, now))}</span>${chevron}</span>`,
+    `<div class="det"><ul class="st">${c.jobs.map(job).join('')}</ul>${c.moreJobs ? `<p class="mu">${plural(c.moreJobs, 'more job')}</p>` : ''}${c.url ? `<button class="b" ${opens(c.url)} data-f="run-${esc(p.path)}">${icon('external-link', 13)}Open the run</button>` : ''}</div>`,
+  )
+}
+
+const CHANGES = [['+', 'var(--good)', 'staged'], ['~', 'var(--warn)', 'modified'], ['?', 'var(--mut)', 'untracked']] as const
+
+function place(p: Place, v: SessionView, isOpen: IsOpen, now: number) {
+  const changes = CHANGES.map(([sign, color, kind]) => (p[kind] ? `<span style="color:${color}" ${tip(`${plural(p[kind], 'file')} ${kind}`)}>${sign}${p[kind]}</span>` : '')).join('')
+  const leave = p.isCurrent || v.isEnded ? '' : `<button class="ib" data-a="unfollow" data-v="${esc(p.path)}" data-f="uf-${esc(p.path)}" aria-label="Stop following ${esc(p.name)}" ${tip('Stop following this place')}>${icon('x', 14)}</button>`
+  const where = p.branch ? `${icon('git-branch', 13)}<span class="el" ${tip(p.branch)}>${esc(p.branch)}</span>` : `<span class="el" ${tip(p.path)}>${esc(p.path)}</span>`
+  return (
+    `<div class="pl" data-f="pl-${esc(p.path)}"><div class="plh">${icon('folder', 14)}<b class="el">${esc(p.name)}</b>${p.isCurrent ? tag('current', 'var(--ac)') : ''}<span class="gc">${changes}</span>${leave}</div><div class="plb">${where}</div>` +
+    `${p.status === null ? '' : pullRequest(p)}${p.checks ? checks(p, p.checks, isOpen, `place:${p.path}`, now) : ''}</div>`
+  )
+}
+
+function workspace(v: SessionView, ui: SessionUi, now: number) {
+  if (!v.places.length) return ''
+  const main = v.places.find(p => p.isCurrent) ?? v.places[0]!
+  const others = v.places.filter(p => p !== main)
+  const isOpen = ui.isOpen('g-places', true)
+  const summary = isOpen ? '' : main.pr ? `#${main.pr.number}${main.checks ? checksTag(main.checks) : ''}` : esc(main.branch ?? main.name)
+  const rest = others.length
+    ? fold(
+        ui.isOpen('places-more'),
+        'places-more',
+        `Also worked in${count(others.length)}<span class="el" style="font-weight:450">${esc(others.map(p => p.name).join(', '))}</span>${chevron}`,
+        `<div class="oth">${others.map(p => place(p, v, ui.isOpen, now)).join('')}</div>`,
+        'fin',
+      )
+    : ''
+  return group(isOpen, 'places', 'Workspace', null, summary, place(main, v, ui.isOpen, now) + rest)
+}
+
+// ---- Its topics ----
+
+const TOPIC: Record<SessionTopic['state'], [label: string, ic: IconName]> = { active: ['Active', 'play'], awaiting: ['Awaiting you', 'user'], waiting: ['Waiting', 'clock'], done: ['Done', 'circle-check'] }
+
+/** `owner/name` of a remote's URL, whatever its form: `git@host:owner/name.git`, `https://host/owner/name`. */
+export const repoOf = (remote: string | null) => /([^/:]+\/[^/]+?)(?:\.git)?\/?$/.exec(remote ?? '')?.[1]?.toLowerCase() ?? null
+
+/** The pull request a topic waits on, from the place on its branch, else read on its own. */
+const awaitedOf = (v: SessionView, repo: string, pr: number) =>
+  v.places.find(p => p.pr?.number === pr && repoOf(p.remote) === repo.toLowerCase()) ?? v.awaited[`${repo}#${pr}`] ?? null
+
+const runningAgents = (v: SessionView) => (v.isEnded ? [] : (v.state?.autoModel?.agents ?? []).filter(a => a.endedAt === null))
+
+/** What a topic waits on: the agent's own words, always, then what its kind allows. */
+function waitBox(t: SessionTopic, v: SessionView, now: number) {
+  const { wait } = t
+  const words = capital(t.waitingOn ?? (wait?.kind === 'agents' ? 'its subagents' : wait && 'pr' in wait ? `${wait.kind === 'ci' ? 'the checks' : 'a review'} of #${wait.pr}` : 'something outside'))
+  const box = (mark: string, detail: string, url: string | null, opening: string, color = '') => {
+    const inner = `${mark}<span><small>Waiting for</small><b>${esc(words)}</b>${detail}</span>${url ? icon('external-link', 13) : ''}`
+    const style = color && ` style="--c:${color}"`
+    return url ? `<button class="wt"${style} ${opens(url)} data-f="wt-${esc(t.label)}" aria-label="${esc(`Waiting for ${words}. ${opening}`)}">${inner}</button>` : `<div class="wt"${style}>${inner}</div>`
+  }
+  if (wait?.kind === 'run') return box(icon('cloud', 14), '', wait.url, 'Open the run')
+  if (wait?.kind === 'agents') {
+    const agents = runningAgents(v).map(a => `<span class="sa"><span class="el">${esc(a.description)}</span><span class="mu">${[a.model && family(a.model), spent(now - a.at)].filter(Boolean).join(' · ')}</span></span>`)
+    return box(icon('bot', 14), agents.join(''), null, '')
+  }
+  if (!wait || wait.kind === 'other') return box(icon('clock', 14), '', null, '')
+  const found = awaitedOf(v, wait.repo, wait.pr)
+  const c = found?.checks
+  if (wait.kind === 'ci' && c) {
+    const [, color] = CHECKS[c.state]
+    const at = telling(c)
+    const mark = c.state === 'running' ? spinner() : icon(c.state === 'passed' ? 'circle-check' : c.state === 'failed' ? 'x' : 'clock', 14)
+    const progress = [`${passed(c)} of ${total(c)} passed`, at && [at.name, at.state === 'failed' ? 'failed' : lasted(at.startedAt, at.finishedAt, now)].filter(Boolean).join(', ')].filter(Boolean).join(' · ')
+    return box(mark, `<span class="sg">${c.jobs.map(j => `<i style="background:${JOB[j.state][1]}"></i>`).join('')}</span><small>${esc(progress)}</small>`, c.url ?? found.pr?.url ?? null, `${progress}. Open the run`, color)
+  }
+  const pr = found?.pr
+  const status = found?.status
+  const state = pr ? `Pull request #${pr.number} · ${prOf(pr)[0]}` : status && status !== 'ok' ? UNREAD[status] : ''
+  return box(icon(pr ? prOf(pr)[2] : 'clock', 14), state && `<small>${state}</small>`, pr?.url ?? null, 'Open the pull request')
+}
+
+function reply(t: SessionTopic, v: SessionView, ui: SessionUi) {
+  if (v.isEnded) return ''
+  const key = replyKey(v.sessionId, t.label)
+  const sent = ui.sent[key]
+  const draft = ui.drafts[key] ?? ''
+  const k = esc(key)
+  // The register changes once the agent read the reply, not before: what was sent shows until then.
+  const said = sent && t.updatedAt <= sent.at ? `<div class="sent">${icon('check', 13, 2.2)}<span><b>Sent to the session</b>${esc(sent.text)}</span></div>` : ''
+  return (
+    said +
+    (ui.replying === key || draft
+      ? `<div class="rpl"><textarea data-reply="${k}" data-f="rp-${k}" rows="1" placeholder="Reply to this topic" aria-label="Reply to the topic ${esc(t.label)}">${esc(draft)}</textarea><button class="ib" data-a="send" data-v="${k}" data-f="snd-${k}" aria-label="Send the reply"${draft.trim() ? '' : ' disabled'}>${icon('arrow-right', 15)}</button></div>`
+      : `<button class="rbt" data-a="reply" data-v="${k}" data-f="rb-${k}">${icon('reply', 14)}Reply</button>`)
+  )
+}
+
+/** The key of a topic's fold: Needs you opens it from outside. */
+export const topicKey = (sessionId: string, topic: string) => `${sessionId}:topic:${topic}`
+
+function topic(t: SessionTopic, v: SessionView, ui: SessionUi, now: number) {
+  const [label, ic] = TOPIC[t.state]
+  const key = topicKey(v.sessionId, t.label)
+  const answer = t.state === 'done' ? '' : reply(t, v, ui)
+  const body =
+    `<div class="det">${t.state === 'waiting' ? waitBox(t, v, now) : ''}` +
+    (t.asks.length ? `<div class="ask">${t.asks.map(a => `<div class="q">${a.question ? `<small>${esc(a.step)}</small>` : ''}<b>${esc(a.question || a.step)}</b></div>`).join('')}${answer}</div>` : '') +
+    (t.next.length ? `<ol class="st">${t.next.map((n, i) => `<li><span class="num">${i + 1}</span><span>${esc(n)}</span></li>`).join('')}</ol>` : '') +
+    (t.asks.length ? '' : answer) +
+    (t.state === 'done' ? '' : `<div class="kv">Suggested for the rest<b>${modelName(t.model)} · ${t.effort}</b></div>`) +
+    (t.history.length
+      ? fold(ui.isOpen(`${key}:done`, t.state === 'done'), `${key}:done`, `Done${count(t.history.length)}${chevron}`, `<ul class="st mu">${t.history.map(h => `<li>${JOB.passed[0]}<span>${esc(h)}</span></li>`).join('')}</ul>`, 'fin')
+      : '') +
+    '</div>'
+  return fold(ui.isOpen(key, t.state === 'awaiting'), key, `${icon(ic, 15)}<span class="l1"><b>${esc(t.label)}</b><em class="${t.state}">${label}</em></span>${chevron}`, body, 'tp')
+}
+
+function topics(v: SessionView, ui: SessionUi, now: number) {
+  const all = v.state?.topics ?? []
+  if (!all.length) return ''
+  const open = all.filter(t => t.state !== 'done')
+  const done = all.filter(t => t.state === 'done')
+  const awaiting = all.filter(t => t.state === 'awaiting').length
+  const draw = (list: SessionTopic[]) => list.map(t => topic(t, v, ui, now)).join('')
+  return group(
+    ui.isOpen('g-topics', true),
+    'topics',
+    'Topics',
+    open.length,
+    awaiting ? `<span style="color:var(--warn)">${awaiting} awaiting you</span>` : '',
+    draw(open) + (done.length ? fold(ui.isOpen('topics-done'), 'topics-done', `Done${count(done.length)}${chevron}`, `<div>${draw(done)}</div>`, 'fin') : ''),
+  )
+}
+
+// ---- Its subagents ----
+
+const family = (id: string) => modelName(id).split(' ')[0]!
+
+function subagents(v: SessionView, ui: SessionUi, now: number) {
+  const running = runningAgents(v)
+  if (!running.length) return ''
+  const row = (a: SessionAgent) => {
+    const key = `${v.sessionId}:agent:${a.id}`
+    const runs = [`Running for ${spent(now - a.at)}`, a.tokens === null ? '' : `${compact(a.tokens)} tokens`].filter(Boolean).join(', ')
+    return fold(
+      ui.isOpen(key),
+      key,
+      `${spinner('var(--good)')}<span class="el">${esc(a.description)}</span><span class="v">${[a.model && family(a.model), a.effort].filter(Boolean).map(esc).join(' · ')}${chevron}</span>`,
+      `<div class="det">${a.reason ? `<p>${esc(a.reason)}</p>` : ''}<p class="mu">${runs}</p></div>`,
+    )
+  }
+  const isOpen = ui.isOpen('g-subs', true)
+  return group(isOpen, 'subs', 'Subagents', running.length, isOpen ? '' : 'Running', running.map(row).join(''))
+}
+
+// ---- What it costs ----
+
+const WARM: [value: string, label: string, ms: number | null][] = [['30m', '30 min', 30 * 60_000], ['4h', '4 h', 4 * 3_600_000], ['24h', '24 h', 24 * 3_600_000], ['always', 'Always', null]]
+const TTL = { '5m': 5 * 60_000, '1h': 3_600_000 }
+
+function cacheRow(c: SessionCache, v: SessionView, ui: SessionUi, now: number) {
+  const left = c.expiresAt === null ? null : Math.max(0, c.expiresAt - now)
+  const until = c.stopsAt === null ? 'with no limit' : `until ${dayClock(c.stopsAt, now)}`
+  const chosen = ui.asked.warm ?? (c.isKeptWarm ? (WARM.find(w => w[2] === c.limitMs)?.[0] ?? null) : 'off')
+  const state = v.isEnded ? '' : c.isKeptWarm ? `<b>Warm ${until}</b>` : left === null ? 'Nothing cached' : left ? `Expires in <b>${countdown(left)}</b>` : 'Expired'
+  const ttl = c.ttl
+  const body =
+    `<div class="det">${left === null ? '' : `<div class="kv">${left ? 'Expires in' : 'Expired'}<span>${left ? `<b>${countdown(left)}</b>${ttl ? ` of ${ttl}` : ''}` : ''}</span></div>`}` +
+    (left !== null && ttl ? `<div style="margin:4px 0 12px">${meter((left / TTL[ttl]) * 100, 'var(--good)')}</div>` : '') +
+    `<p class="mu" style="margin-bottom:5px">Keep it warm after your last message for</p>${choice([['off', 'Off'], ...WARM.map(([w, label]) => [w, label] as const)], chosen, 'warm', 'Keep the cache warm for', v.isEnded)}` +
+    `<p style="margin-top:8px">${!c.isKeptWarm ? 'Not kept warm.' : c.stopsAt === null ? 'Kept warm until you turn it off.' : `Kept warm ${until}. Each message you send moves this forward.`}</p></div>`
+  const key = `${v.sessionId}:cache`
+  return fold(ui.isOpen(key), key, `${icon('flame', 15)}<span>Prompt cache</span><span class="v">${state}${chevron}</span>`, body)
+}
+
+function costs(v: SessionView, ui: SessionUi, now: number) {
+  const u = v.state?.usage
+  const usd = u && u.usd !== null ? `$${u.usd.toFixed(2)}` : ''
+  const parts: [string, number][] = u?.tokens ? [['Input', u.tokens.input], ['Output', u.tokens.output], ['Cache write', u.tokens.cacheWrite], ['Cache read', u.tokens.cacheRead]] : []
+  const key = `${v.sessionId}:usage`
+  const usage = u?.tokens
+    ? fold(
+        ui.isOpen(key),
+        key,
+        `${icon('gauge', 15)}<span>Usage</span><span class="v">${usd && `<b>${usd}</b>`}${compact(parts.reduce((n, p) => n + p[1], 0))} tokens${chevron}</span>`,
+        `<div class="det"><div class="fa">${parts.map(([name, n]) => `<div>${name}<b>${compact(n)}</b></div>`).join('')}</div><p class="mu" style="margin-top:8px">Since the session started${usd && ', at API prices'}. Cache reads count again at each request.</p></div>`,
+      )
+    : usd
+      ? `<div class="row">${icon('gauge', 15)}<span>Usage</span><span class="v"><b>${usd}</b></span></div>`
+      : ''
+  const r = v.resources
+  const curve = spark(ui.cpu.map((n, i) => [i / (ui.cpu.length - 1 || 1), n]), 'var(--s1)')
+  const resources = r
+    ? `<div class="row">${icon('cpu', 15)}<span>Resources</span><span class="v">${curve}<b>${r.cpu.toFixed(1)}%</b><span ${tip(plural(r.processes, 'process', 'processes'))}>${size(r.memoryMib)}</span></span></div>`
+    : ''
+  const body = (v.state?.cache ? cacheRow(v.state.cache, v, ui, now) : '') + usage + resources
+  const isOpen = ui.isOpen('g-costs', true)
+  return body && group(isOpen, 'costs', 'Cost and cache', null, isOpen ? '' : usd, body)
+}
+
+// ---- The tab ----
+
+export const sessionTab = (live: Live, todo: Todo, ui: SessionUi, now: number) => {
+  const v = live.session
+  if (!v) return empty('No session yet', 'Start <code>claude</code> in a terminal of Orca and it shows here.')
+  const card = (live.work ? work(live.work, ui.isOpen('epic')) : '') + sentTasks(v, live, todo) + model(v, ui) + context(v, ui)
+  return (
+    `${picker(v, live.sessions, ui.isOpen('picker'), now)}<div${v.isEnded ? ' class="ended"' : ''} data-f="detail">${card && `<div class="eng">${card}</div>`}` +
+    (v.state ? '' : empty('Nothing from this session yet', 'It sends its data through the orca-cockpit plugin of Claude Code. If this stays, install the plugin there and start the session again.')) +
+    `${topics(v, ui, now)}${subagents(v, ui, now)}${workspace(v, ui, now)}${costs(v, ui, now)}</div>`
+  )
+}

@@ -1,0 +1,487 @@
+// The panel, in Orca's right sidebar: what needs the person at the top, one tab
+// under it, the quotas pinned at the bottom. It draws what the worker reads and
+// sends the person's actions back to it. The frame has no network: the font and
+// Floating UI ship with the plugin, and Orca hands it the theme as --orca-*
+// variables.
+
+import './protocol'
+import type { Action } from './api'
+import { isModel } from './api'
+import type { Domain } from './assess'
+import { $, byName, morph, toggleFold } from './dom'
+import { closeMenu, checkTip, drawMenu, hideTip, isInMenu, isMenuOpen, openMenu, showPoint, startFloat, toast } from './float'
+import { ago } from './format'
+import { EMPTY_LIVE, EMPTY_TODO } from './model'
+import type { Attention, Live, Todo } from './model'
+import type { Curve } from './spark'
+import { STYLE } from './styles'
+import { createTasksPanel } from './tasks-panel'
+import type { Need, PanelContext, TabId, TabPart } from './ui'
+import { machineTab, metricsOf } from './view/machine'
+import type { Metric, SortBy } from './view/machine'
+import { needsYou } from './view/needs'
+import { quotasFoot, quotasOf } from './view/quotas'
+import { readsBadge, readsTab } from './view/reads'
+import { replyKey, sessionTab, topicKey } from './view/session'
+import type { SessionUi } from './view/session'
+import { FRAME, badge, isTab, nextTab, sessionMark, tabBar } from './view/shell'
+import { dot } from './ui'
+
+const asset = (path: string) => new URL(path, import.meta.url).href
+
+// ---- What is drawn ----
+
+let live: Live = EMPTY_LIVE
+let todo: Todo = EMPTY_TODO
+/** The worker answered: until then nothing is known, which is not the same as nothing to show. */
+let isRead = false
+
+let tab: TabId = 'session'
+let by: SortBy = 'cpu'
+let tile: Domain | null = null
+let week: string | null = null
+const opened = new Set<string>()
+/** What the person folded or unfolded, by key; the groups (`g-`) are kept across restarts. */
+let folds: Record<string, boolean> = {}
+const isOpen = (key: string, byDefault = false) => folds[key] ?? byDefault
+const sessionUi: SessionUi = { isOpen, replying: null, drafts: {}, sent: {}, asked: {}, cpu: [] }
+/** The session the CPU readings and the refusal below are about. */
+let shownId: string | null = null
+let refusedAt = 0
+/** A topic to open once its session is the one shown. */
+let answering: { sessionId: string; topic: string } | null = null
+
+let metrics: Metric[] = []
+let curves = new Map<string, Curve>()
+let needs: Need[] = []
+
+// ---- Drawing ----
+
+let isAsked = false
+/** Draws soon, once, however many ask. */
+function draw() {
+  if (isAsked) return
+  isAsked = true
+  queueMicrotask(() => {
+    isAsked = false
+    drawNow()
+  })
+}
+
+/** A fold is moving: drawing waits, or it would undo what the animation holds. */
+let isFolding = false
+
+function drawNow(isForced = false) {
+  if (!isRead || document.hidden || (isFolding && !isForced)) return
+  const now = Date.now()
+  const focused = document.activeElement instanceof HTMLElement ? document.activeElement : null
+
+  needs = [...live.attention.map(a => needOf(a, now)), ...tasks.needs()]
+  morph($('#need')!, needsYou(needs, isOpen('needs')))
+
+  metrics = live.machine ? metricsOf(live.machine, live.series, now) : []
+  const ill = metrics.find(m => m.alerts.length)
+  const readsUi = { week, opened }
+  morph(
+    $('#tabs')!,
+    tabBar(tab, {
+      session: sessionMark(live),
+      tasks: badge(tasks.badge(), 'open'),
+      machine: ill ? { html: dot('var(--warni)'), says: `${ill.name}: ${ill.alerts[0]!}` } : null,
+      reads: badge(readsBadge(live, readsUi), 'unread'),
+    }),
+  )
+
+  const section = $('#tab')!
+  section.dataset.k = tab
+  section.setAttribute('aria-labelledby', `tab-${tab}`)
+  const body = { session: () => sessionTab(live, todo, sessionUi, now), tasks: () => tasks.html(), machine: () => machineTab(live, metrics, { isOpen, tile, by }), reads: () => readsTab(live, readsUi, now) }
+  morph($('#body')!, body[tab]())
+
+  const quotas = quotasOf(live, now)
+  const foot = $('#foot')!
+  morph(foot, quotasFoot(live, quotas, isOpen('quotas'), now))
+  $('#panel')!.style.setProperty('--foot', `${foot.offsetHeight}px`)
+
+  curves = new Map([...metrics.map(m => [m.id, m.curve] as const), ...quotas.flatMap(q => (q.curve ? [[`q-${q.name}`, q.curve] as const] : []))])
+
+  // An element drawn again elsewhere lost the focus: it goes to the one that took its name.
+  if (focused?.dataset.f && document.activeElement !== focused && !isInMenu(focused)) byName(focused.dataset.f)?.focus({ preventScroll: true })
+  checkTip()
+  drawMenu()
+  save()
+}
+
+let saved = ''
+/** Keeps what the person chose, when it changed. */
+function save() {
+  const kept = { tab, by, groups: Object.fromEntries(Object.entries(folds).filter(([k]) => k.startsWith('g-'))), tasks: tasks.save() }
+  const text = JSON.stringify(kept)
+  if (text === saved) return
+  saved = text
+  void orca.storage.set('ui', JSON.parse(text)).catch(() => {})
+}
+
+function restore(value: unknown) {
+  const kept = (value ?? {}) as { tab?: unknown; by?: unknown; groups?: Record<string, boolean>; tasks?: unknown }
+  if (isTab(kept.tab)) tab = kept.tab
+  if (kept.by === 'mem') by = 'mem'
+  folds = { ...kept.groups }
+  if (kept.tasks !== undefined) tasks.restore(kept.tasks)
+}
+
+const calm = matchMedia('(prefers-reduced-motion: reduce)')
+
+/** Brings an element of the tab under the tabs, and lights it up for a moment. */
+function reveal(selector: string) {
+  const el = $(selector, $('#body')!)
+  if (!el) return
+  const scroll = $('#scroll')!
+  const top = el.getBoundingClientRect().top - scroll.getBoundingClientRect().top - $('#tabs .ptabs')!.offsetHeight
+  scroll.scrollBy({ top: top - 12, behavior: calm.matches ? 'auto' : 'smooth' })
+  el.classList.add('hl')
+  setTimeout(() => el.classList.remove('hl'), 1800)
+}
+
+function show(to: TabId, selector?: string) {
+  if (to !== tab) $('#scroll')!.scrollTop = Math.min($('#scroll')!.scrollTop, $('#need')!.offsetHeight)
+  tab = to
+  closeMenu()
+  drawNow()
+  if (selector) reveal(selector)
+}
+
+// ---- What the worker is asked ----
+
+const request = async (action: Action, sessionId: string) => (await orca.plugin.request('session.action', { sessionId, action }).catch(() => ({ ok: false }))).ok
+
+async function act(action: Action) {
+  const shown = live.session && !live.session.isEnded ? [live.session.sessionId] : []
+  // Any session reads the coach's tasks again; the rest is the shown one's own.
+  const ids = action.type === 'coachRefresh' ? new Set([...shown, ...live.sessions.map(s => s.sessionId)]) : shown
+  for (const id of ids) if (await request(action, id)) return { ok: true }
+  return { ok: false }
+}
+
+/** Asks the session shown for `action`, and says so when it does not listen. */
+async function ask(action: Action, done = '') {
+  const { ok } = await act(action)
+  if (ok && done) toast(done)
+  if (!ok) toast('The session does not answer', undefined, 'bad')
+  return ok
+}
+
+/** Shows what the person chose until the session's next state says it, or for a few seconds. */
+async function choose(key: keyof SessionUi['asked'], value: string, action: Action) {
+  sessionUi.asked[key] = value
+  draw()
+  const clear = () => {
+    if (sessionUi.asked[key] !== value) return
+    delete sessionUi.asked[key]
+    draw()
+  }
+  if (await ask(action)) setTimeout(clear, 4000)
+  else clear()
+}
+
+const openPage = (url: string) => void orca.plugin.request('open', { url }).catch(() => ({ ok: false })).then(({ ok }) => ok || toast('Orca could not open the page', undefined, 'bad'))
+
+const pick = (sessionId: string) => void orca.plugin.request('session.pick', { sessionId, isFocused: true }).catch(() => ({ ok: false })).then(({ ok }) => ok || toast('Orca could not show this session', undefined, 'bad'))
+
+// ---- Needs you ----
+
+/** Each kind of thing that waits: its icon, and what its button does. */
+function needOf(a: Attention, now: number): Need {
+  const since = a.at === null ? '' : `${a.kind === 'question' ? 'asked ' : ''}${ago(now - a.at)}`
+  const need = { id: a.id, title: a.title, detail: [a.detail, since].filter(Boolean).join(', ') }
+  if (a.kind === 'checks') {
+    const { url } = a
+    return { ...need, icon: 'x', tone: 'bad', button: url ? 'Open run' : 'Show', run: () => (url ? openPage(url) : (pick(a.sessionId), show('session'))) }
+  }
+  const { topic } = a
+  if (topic === null) return { ...need, icon: 'user', tone: 'warn', button: 'Answer', run: () => (pick(a.sessionId), show('session')) }
+  return {
+    ...need,
+    icon: 'user',
+    tone: 'warn',
+    button: 'Answer',
+    run: () => {
+      answering = { sessionId: a.sessionId, topic }
+      if (live.session?.sessionId !== a.sessionId) void orca.plugin.request('session.pick', { sessionId: a.sessionId }).catch(() => {})
+      show('session')
+      answerTopic()
+    },
+  }
+}
+
+/** Opens the reply of the topic Needs you asked for, once its session is the one shown. */
+function answerTopic() {
+  if (!answering || live.session?.sessionId !== answering.sessionId) return
+  const { sessionId, topic } = answering
+  answering = null
+  const key = topicKey(sessionId, topic)
+  folds['g-topics'] = true
+  folds[key] = true
+  drawNow()
+  reveal(`[data-f="${CSS.escape(`x-${key}`)}"]`)
+  openReply(replyKey(sessionId, topic))
+}
+
+// ---- Replies ----
+
+function openReply(key: string) {
+  sessionUi.replying = key
+  drawNow()
+  byName(`rp-${key}`)?.focus({ preventScroll: true })
+}
+
+function closeReply(key: string) {
+  sessionUi.replying = null
+  sessionUi.drafts[key] = ''
+  drawNow()
+  byName(`rb-${key}`)?.focus({ preventScroll: true })
+}
+
+async function sendReply(key: string) {
+  const text = (sessionUi.drafts[key] ?? '').trim()
+  const v = live.session
+  if (!text || !v || !key.startsWith(`${v.sessionId}:`)) return
+  if (!(await ask({ type: 'reply', topic: key.slice(v.sessionId.length + 1), text }, 'Reply sent to the session'))) return
+  sessionUi.sent[key] = { text, at: Date.now() }
+  closeReply(key)
+}
+
+// ---- Events ----
+
+const ctx: PanelContext = { live: () => live, todo: () => todo, now: () => Date.now(), draw, drawNow: () => drawNow(true), toast, act, float: openMenu, show }
+const tasks: TabPart = createTasksPanel(ctx)
+
+/** Folds or unfolds what a button holds. */
+async function fold(button: HTMLElement) {
+  if (isFolding) return
+  const { x, tile: id, f = '' } = button.dataset
+  const isUnfolding = button.getAttribute('aria-expanded') !== 'true'
+  const flip = () => {
+    if (x !== undefined) folds[x] = isUnfolding
+    else tile = isUnfolding ? (id as Domain) : null
+    drawNow(true)
+  }
+  isFolding = true
+  await toggleFold(button, flip, () => (id ? $(`[data-body="${id}"]`) : byName(f)?.nextElementSibling))
+  isFolding = false
+  drawNow()
+}
+
+/** What a button of the shell or of its own tabs does, by its `data-a`. */
+const ACTIONS: Record<string, (value: string, el: HTMLElement) => void> = {
+  tab: v => isTab(v) && show(v),
+  need: v => needs.find(n => n.id === v)?.run(),
+  open: (_, el) => {
+    if (el.dataset.read) opened.add(el.dataset.read)
+    openPage(el.dataset.url ?? '')
+    draw()
+  },
+  session: v => {
+    folds.picker = false
+    pick(v)
+    draw()
+  },
+  task: v => tasks.reveal(v),
+  pin: v => void (isModel(v) && choose('pin', v, { type: 'pin', model: v })),
+  unpin: () => void ask({ type: 'auto' }, 'Back to auto'),
+  again: () => void ask({ type: 'askAgain' }, 'The classifier reads the last prompt again'),
+  warm: v => void choose('warm', v, { type: 'keepWarm', isOn: v !== 'off', limit: v === 'off' ? null : v }),
+  unfollow: v => void ask({ type: 'closePlace', path: v }, 'This session no longer follows it'),
+  reply: openReply,
+  send: v => void sendReply(v),
+  by: v => {
+    by = v === 'mem' ? 'mem' : 'cpu'
+    draw()
+  },
+  week: v => {
+    const was = week
+    week = v || null
+    show('reads')
+    $('#scroll')!.scrollTop = Math.min($('#scroll')!.scrollTop, $('#need')!.offsetHeight)
+    byName(week ? 'wk-back' : `wk-${was}`)?.focus({ preventScroll: true })
+  },
+}
+
+function onClick(e: Event) {
+  const target = e.target as Element
+  const button = target.closest<HTMLElement>('button')
+  // A click elsewhere closes the menu of the sessions, at once when it does something else.
+  if (isOpen('picker') && !target.closest('.sel')) {
+    if (!button) return void fold(byName('x-picker')!)
+    folds.picker = false
+    draw()
+  }
+  if (!button) return
+  if (button.dataset.x !== undefined || button.dataset.tile) return void fold(button)
+  ACTIONS[button.dataset.a ?? '']?.(button.dataset.v ?? '', button)
+}
+
+function onKey(e: KeyboardEvent) {
+  const target = e.target as HTMLElement
+  const reply = target.dataset.reply
+  if (reply !== undefined && !e.isComposing) {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault()
+      return void sendReply(reply)
+    }
+    if (e.key === 'Escape') return closeReply(reply)
+  }
+  if (target.role === 'tab' && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+    show(nextTab(tab, e.key === 'ArrowRight' ? 1 : -1))
+    return byName(`tab-${tab}`)?.focus()
+  }
+  if (e.key === 'Escape' && isOpen('picker')) {
+    void fold(byName('x-picker')!)
+    byName('x-picker')?.focus()
+  }
+}
+
+function onInput(e: Event) {
+  const field = e.target as HTMLTextAreaElement
+  if (field.dataset.reply === undefined) return
+  sessionUi.drafts[field.dataset.reply] = field.value
+  draw()
+}
+
+/** An empty reply closes when the person goes elsewhere. */
+function onLeave(e: Event) {
+  const key = (e.target as HTMLElement).dataset.reply
+  const to = (e as FocusEvent).relatedTarget
+  if (key === undefined || sessionUi.replying !== key || sessionUi.drafts[key]?.trim() || (to instanceof Element && to.closest('.rpl')) || !document.hasFocus()) return
+  sessionUi.replying = null
+  sessionUi.drafts[key] = ''
+  draw()
+}
+
+const EVENTS = ['click', 'input', 'change', 'keydown', 'focusin', 'focusout', 'pointerdown', 'scroll'] as const
+
+function onEvent(e: Event) {
+  // Escape closes the menu before anything under it.
+  if (e.type === 'keydown' && (e as KeyboardEvent).key === 'Escape' && isMenuOpen()) {
+    e.preventDefault()
+    return closeMenu(true)
+  }
+  // Only the tasks open menus.
+  const isTheirs = isInMenu(e.target) || (tab === 'tasks' && e.target instanceof Node && $('#tab')!.contains(e.target))
+  if (isTheirs && tasks.onEvent(e)) return
+  if (e.type === 'click') onClick(e)
+  else if (e.type === 'keydown') onKey(e as KeyboardEvent)
+  else if (e.type === 'input') onInput(e)
+  else if (e.type === 'focusout') onLeave(e)
+}
+
+// ---- What comes in ----
+
+/** How many readings the session's small CPU curve covers. */
+const CPU_READINGS = 30
+
+function receive(next: Live) {
+  live = next
+  isRead = true
+  const v = live.session
+  const refusal = v?.state?.refusal
+  if (v?.sessionId !== shownId) {
+    shownId = v?.sessionId ?? null
+    sessionUi.cpu = []
+    sessionUi.asked = {}
+    refusedAt = refusal?.at ?? 0
+  }
+  if (v?.resources) sessionUi.cpu = [...sessionUi.cpu, v.resources.cpu].slice(-CPU_READINGS)
+  if (refusal && refusal.at > refusedAt) {
+    refusedAt = refusal.at
+    toast(refusal.reason, undefined, 'bad')
+  }
+  const { asked } = sessionUi
+  if (asked.pin && v?.state?.autoModel?.pin === asked.pin) delete asked.pin
+  draw()
+  answerTopic()
+}
+
+function receiveTodo(next: Todo) {
+  todo = next
+  draw()
+}
+
+/**
+ * The theme's accent: its focus ring, else its primary. A theme that colours
+ * neither, such as Orca's own, gets the blue Orca marks unread with.
+ */
+function setAccent() {
+  const root = document.documentElement
+  const pen = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true })
+  const isColoured = (color: string) => {
+    if (!pen || !color) return false
+    pen.clearRect(0, 0, 1, 1)
+    pen.fillStyle = color
+    pen.fillRect(0, 0, 1, 1)
+    const [r = 0, g = 0, b = 0] = pen.getImageData(0, 0, 1, 1).data
+    return Math.max(r, g, b) - Math.min(r, g, b) > 46
+  }
+  const read = (name: string) => getComputedStyle(root).getPropertyValue(name).trim()
+  root.style.setProperty('--ac', [read('--orca-ring'), read('--orca-primary')].find(isColoured) ?? (root.classList.contains('dark') ? '#54a2ff' : '#2b7fff'))
+}
+
+function start() {
+  document.body.innerHTML = FRAME
+  const panel = $('#panel')!
+  startFloat(panel)
+  for (const type of EVENTS) panel.addEventListener(type, onEvent, type === 'scroll')
+  panel.addEventListener('pointermove', e => {
+    const host = (e.target as Element).closest<HTMLElement>('[data-chart]')
+    const curve = host && curves.get(host.dataset.chart!)
+    if (host && curve) showPoint(host, curve, e.clientX)
+  })
+  setAccent()
+  orca.on('theme', setAccent)
+
+  orca.plugin.on('state', receive)
+  orca.plugin.on('todoist', receiveTodo)
+  orca.plugin.on('notice', n => toast(n.text, undefined, 'bad'))
+  void orca.plugin.request('state').then(receive, () => {})
+  void orca.plugin.request('todoist').then(receiveTodo, () => {})
+
+  // Orca says when the focused workspace or one of its agents changed: the worker reads them again.
+  let syncing: ReturnType<typeof setTimeout> | undefined
+  const sync = () => {
+    clearTimeout(syncing)
+    syncing = setTimeout(() => void orca.plugin.request('session.sync').catch(() => {}), 150)
+  }
+  orca.on('workspace.changed', sync)
+  orca.on('agent.status.changed', sync)
+  sync()
+
+  // Durations and countdowns move with the clock.
+  setInterval(draw, 1000)
+  document.addEventListener('visibilitychange', () => (hideTip(), draw()))
+}
+
+// Geist, Orca's face, ships with the plugin: Orca does not load it in frames.
+void new FontFace('Geist', `url(${asset('../assets/Geist-Variable.woff2')})`, { weight: '100 900' })
+  .load()
+  .then(f => document.fonts.add(f))
+  .catch(() => {})
+
+document.head.append(Object.assign(document.createElement('style'), { textContent: STYLE }))
+
+/** Floating UI's vendored builds are classic scripts: each reads the globals of those before it. */
+const SCRIPTS = ['floating-ui.core.umd.min.js', 'floating-ui.utils.dom.umd.min.js', 'floating-ui.dom.umd.min.js']
+const load = (file: string) =>
+  new Promise<void>((done, fail) => {
+    const script = Object.assign(document.createElement('script'), { src: asset(`../vendor/${file}`), onload: () => done(), onerror: () => fail(new Error(`cannot load ${file}`)) })
+    document.head.append(script)
+  })
+
+void (async () => {
+  try {
+    for (const file of SCRIPTS) await load(file)
+    restore(await orca.storage.get('ui').catch(() => null))
+    start()
+  } catch (e) {
+    document.body.textContent = `The panel could not start: ${String(e)}`
+  }
+})()

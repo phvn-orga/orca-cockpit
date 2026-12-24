@@ -1,0 +1,93 @@
+import { assert, test } from 'orca/testing'
+
+import type { SessionState, SessionTopic } from '../src/api'
+import { EMPTY_TODO } from '../src/model'
+import type { Live, SessionView } from '../src/model'
+import { activityOf, contextRows, modelOf, repoOf, sessionTab, topicKey } from '../src/view/session'
+import type { SessionUi } from '../src/view/session'
+import { autoModel, posted, scene, topic, view } from './sample'
+
+const now = Date.now()
+const { live, todo } = scene('busy', now)
+const ui = (over: Partial<SessionUi> = {}, folds: Record<string, boolean> = {}): SessionUi => ({ isOpen: (key, byDefault = false) => folds[key] ?? byDefault, replying: null, drafts: {}, sent: {}, asked: {}, cpu: [], ...over })
+const draw = (session: SessionView | null, u = ui(), over: Partial<Live> = {}) => sessionTab({ ...live, session, ...over }, todo, u, now)
+const withState = (over: Partial<SessionState>, more: Partial<SessionView> = {}) => view(now, { state: posted(now, over), ...more })
+/** The tab with one topic, unfolded. */
+const drawTopic = (over: Parameters<typeof topic>[2], state: Parameters<typeof topic>[1] = 'waiting', u: Partial<SessionUi> = {}, more: Partial<SessionView> = {}) =>
+  draw(withState({ topics: [topic('One', state, over)] }, more), ui(u, { [topicKey('s1', 'One')]: true }))
+
+test('says what the session does: a question first, then its own turn, then Orca’s word', () => {
+  const question = { at: 5, header: '', text: '' }
+  assert.equal(activityOf(withState({ question } as Partial<SessionState>)).state, 'waiting')
+  assert.deepEqual(activityOf(withState({}, { agentState: 'blocked', stateStartedAt: 7 })), { state: 'blocked', doing: '', since: 7 })
+  assert.equal(activityOf(view(now)).doing, 'Running tools: Bash')
+  assert.equal(activityOf(withState({ turn: { isRunning: true, startedAt: now, tool: null } })).doing, 'Thinking')
+  assert.equal(activityOf(view(now, { state: null })).state, 'working')
+  assert.equal(activityOf(view(now, { isEnded: true })).state, 'ended')
+})
+
+test('names the full model when auto-model applied its family, and the family it applied else', () => {
+  assert.equal(modelOf(view(now)).model, 'claude-opus-5-6')
+  const held = autoModel(now, { applied: { model: 'haiku', effort: 'low', source: 'auto' } })
+  assert.deepEqual(modelOf(withState({ autoModel: held })), { model: 'haiku', effort: 'low' })
+  assert.deepEqual(modelOf(withState({ autoModel: null, effort: 'medium' })), { model: 'claude-opus-5-6', effort: 'medium' })
+})
+
+test('sorts what fills the context, without the free space', () => {
+  const { categories } = posted(now).context!
+  const rows = contextRows(categories, 1_000_000)
+  assert.deepEqual([rows.length, rows[0]?.name, rows[0]?.share], [5, 'Messages', 24.4])
+})
+
+test('reads the repository of any form of remote', () => {
+  assert.deepEqual(['git@github.com:Shop/Web.git', 'https://github.com/shop/web', 'ssh://git@github.com/shop/web.git/', null].map(repoOf), ['shop/web', 'shop/web', 'shop/web', null])
+})
+
+test('puts the questions of a topic in one block with one reply', () => {
+  const html = drawTopic({ asks: [{ step: 'Pick a label', question: 'This or that?' }, { step: 'Decide the fees', question: '' }], next: ['Then apply it'] }, 'awaiting')
+  assert.equal(html.match(/data-a="reply"/g)?.length, 1)
+  assert.ok(html.includes('<small>Pick a label</small><b>This or that?</b>'))
+  assert.ok(html.includes('<b>Decide the fees</b>'))
+})
+
+test('always shows the words of a waiting topic, and what its kind allows', () => {
+  const waiting = (wait: SessionTopic['wait']) => drawTopic({ waitingOn: 'the words', wait })
+  const ci = waiting({ kind: 'ci', repo: 'shop/storefront', pr: 131 })
+  assert.ok(ci.includes('The words') && ci.includes('2 of 4 passed · End-to-end, 3m 10s'))
+  // Without anything read from the forge, the words stay alone.
+  const unread = waiting({ kind: 'ci', repo: 'shop/other', pr: 9 })
+  assert.ok(unread.includes('The words') && !unread.includes('passed ·'))
+  assert.ok(waiting({ kind: 'review', repo: 'shop/emails', pr: 125 }).includes('Pull request #125 · Open'))
+  assert.ok(waiting({ kind: 'agents' }).includes('<span class="el">Run the payment tests</span><span class="mu">Haiku · 48s</span>'))
+  assert.ok(waiting({ kind: 'run', url: 'https://example.com/r' }).includes('data-url="https://example.com/r"'))
+  for (const wait of [{ kind: 'other' } as const, null]) assert.ok(waiting(wait).includes('The words'))
+})
+
+test('shows a reply sent until the topic changes', () => {
+  const sent = { 's1:One': { text: 'Go on', at: now } }
+  assert.ok(drawTopic({ updatedAt: now - 1 }, 'active', { sent }).includes('Go on'))
+  assert.ok(!drawTopic({ updatedAt: now + 1 }, 'active', { sent }).includes('Go on'))
+})
+
+test('leaves out what is not known', () => {
+  const html = draw(withState({ autoModel: null, model: null, effort: null, context: { percent: null, tokens: null, window: null, categories: [] }, usage: null, cache: null, topics: [] }, { resources: null, places: [] }), ui(), { work: null, sent: [] })
+  for (const word of ['Context', 'Topics', 'Usage', 'Prompt cache', 'Resources', 'Workspace', 'Subagents', 'NaN', 'undefined', 'null']) assert.ok(!html.includes(word), word)
+  assert.ok(draw(view(now, { state: null })).includes('Nothing from this session yet'))
+  assert.ok(sessionTab({ ...live, session: null, sessions: [] }, EMPTY_TODO, ui(), now).includes('No session yet'))
+})
+
+test('asks nothing of a session that ended', () => {
+  const html = draw(view(now, { isEnded: true }), ui({}, { 's1:model': true, 's1:cache': true }))
+  assert.ok(!html.includes('data-a="reply"'))
+  assert.ok(!/data-a="(pin|warm|again)"(?![^>]*disabled)/.test(html))
+})
+
+test('writes what comes from outside as text', () => {
+  const evil = '"><img src=x onerror=alert(1)>'
+  const html = draw(
+    withState({ title: evil, topics: [topic(evil, 'waiting', { waitingOn: evil, next: [evil], history: [evil], asks: [{ step: evil, question: evil }] })], autoModel: autoModel(now, { agents: [{ ...autoModel(now).agents[0]!, description: evil, reason: evil }] }) }, { title: evil, places: [{ ...view(now).places[0]!, name: evil, branch: evil, path: evil }] }),
+    ui({ replying: `s1:${evil}`, drafts: { [`s1:${evil}`]: evil } }, { [topicKey('s1', evil)]: true }),
+    { work: { ...live.work!, title: evil } },
+  )
+  assert.ok(!html.includes('<img'))
+})
