@@ -50,12 +50,15 @@ export type Pick = { sessionId: string; at: number; workspaceId: string }
 /** A session with where it runs, which the panel does not need. */
 export type Session = SessionChoice & { terminalId: string | null; workspaceId: string }
 
-/** A session silent for this long is dropped from the store. */
+/** A session Orca no longer lists is dropped from the store once silent for this long. */
 export const ENTRY_KEEP_MS = 24 * 3600_000
 
 /** `entries` with `state` posted by `sessionId` at `now`; a session that posts again is no longer ended. */
-export const withState = (entries: Entries, sessionId: string, state: SessionState, now: number): Map<string, Entry> =>
-  new Map([...entries].filter(([, e]) => now - e.receivedAt < ENTRY_KEEP_MS)).set(sessionId, { state, receivedAt: now, isEnded: false })
+export const withState = (entries: Entries, sessionId: string, state: SessionState, now: number, roster: Roster): Map<string, Entry> => {
+  // A session posts when something changes: one that waits for the person can be silent for days.
+  const open = new Set([...roster.values()].flatMap(w => w.agents.map(a => a.sessionId)))
+  return new Map([...entries].filter(([id, e]) => open.has(id) || now - e.receivedAt < ENTRY_KEEP_MS)).set(sessionId, { state, receivedAt: now, isEnded: false })
+}
 
 /** `entries` with `sessionId` marked ended; a session that never posted stays unknown. */
 export const withEnd = (entries: Entries, sessionId: string): Map<string, Entry> => {

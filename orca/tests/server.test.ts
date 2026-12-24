@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { assert, test } from 'orca/testing'
 
-import { API_VERSION, STATUS, TOKEN_HEADER, VERSION_HEADER, actionsFrom, actionsPath, addressFrom, baseUrl, headersFor, sessionPath } from '../src/api'
+import { API_VERSION, STATUS, TOKEN_HEADER, VERSION_HEADER, actionsFrom, actionsPath, addressFrom, baseUrl, headersFor, helloPath, proofOf, sessionPath } from '../src/api'
 import type { SessionState } from '../src/api'
 import { startApi } from '../src/server'
 import { state, until, wait } from './worker-fixtures'
@@ -45,6 +45,19 @@ test('refuses a request without the token, with a wrong one, or of another versi
   assert.equal((await fetch(s.url('/nowhere'))).status, STATUS.unauthorized)
   assert.equal((await post({ ...s.headers, [VERSION_HEADER]: String(API_VERSION + 1) })).status, STATUS.version)
   assert.deepEqual(s.states, [])
+  await s.done()
+})
+
+test('proves it holds the token to who has none, and says nothing else', async () => {
+  const s = await serve()
+  const nonce = '0123456789abcdef'.repeat(2)
+  const hello = await fetch(s.url(helloPath(nonce)))
+  assert.equal(hello.status, STATUS.ok)
+  assert.deepEqual(await hello.json(), { proof: await proofOf(s.api.address.token, nonce) })
+  // Anything but a well-formed hello needs the token, before it is told whether the route exists.
+  const status = async (path: string, method = 'GET') => (await fetch(s.url(path), { method })).status
+  assert.deepEqual([await status('/v1/hello'), await status(helloPath('short')), await status(helloPath(nonce), 'POST'), await status('/v1/unknown')], Array(4).fill(STATUS.unauthorized))
+  assert.deepEqual([s.states, s.ended], [[], []])
   await s.done()
 })
 

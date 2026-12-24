@@ -10,7 +10,7 @@ const ORDER: Attention['kind'][] = ['question', 'checks', 'topic']
 const failedOf = (p: Place) => {
   const failed = p.checks!.jobs.filter(j => j.state === 'failed').map(j => j.name)
   const what = failed.length ? failed[0]! + (failed.length > 1 ? ` and ${failed.length - 1} more` : '') : 'Checks'
-  return `${what} failed on ${p.pr ? `#${p.pr.number}` : p.branch}`
+  return `${what} failed on ${p.pr && !p.pr.hasMoved ? `#${p.pr.number}` : p.branch}`
 }
 
 /** `sessions` are the live ones; `place` gives what the forge says of a place. */
@@ -29,10 +29,11 @@ export const attentionOf = (sessions: readonly Session[], entries: Entries, plac
       add({ ...base, id: `topic:${s.sessionId}:${t.label}`, kind: 'topic', title: t.label, detail: `${asked} · ${s.workspace}`, at: t.updatedAt, topic: t.label })
     }
     for (const raw of state?.places ?? []) {
-      // A branch the session only read is not its work, nor is one already merged or given up.
+      // A branch the session only read is not its work, nor is one already merged or given up,
+      // unless it got commits since.
       if (!raw.isWritten && !raw.isCurrent) continue
       const p = place(raw)
-      if (p.checks?.state !== 'failed' || (p.pr && p.pr.state !== 'open')) continue
+      if (p.checks?.state !== 'failed' || (p.pr && p.pr.state !== 'open' && !p.pr.hasMoved)) continue
       // Two sessions on one branch wait for one fix.
       add({ ...base, id: `checks:${p.remote ?? p.path}:${p.branch}`, kind: 'checks', title: failedOf(p), at: p.checks.finishedAt, url: p.checks.url })
     }

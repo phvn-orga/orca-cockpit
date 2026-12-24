@@ -1,9 +1,10 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { assert, test } from 'orca/testing'
 
 import { batchLine, orcaCli, runCli } from '../src/run'
+import { until } from './worker-fixtures'
 
 const PRINT = 'process.stdout.write(JSON.stringify(process.argv.slice(1)))'
 
@@ -26,24 +27,59 @@ test('a command that does not exist is missing, one that takes too long is not',
 
 test('quotes every part of the line a batch file gets', () => {
   assert.equal(batchLine('C:\\Program Files\\Orca\\orca.cmd', ['list', '--worktree', 'id::C:\\a b\\', 'x&y']), '"C:\\Program Files\\Orca\\orca.cmd" "list" "--worktree" "id::C:\\a b\\\\" "x&y"')
-  assert.equal(batchLine('orca.cmd', ['say "hi"']), null)
-  assert.equal(batchLine('orca.cmd', ['two\nlines']), null)
+  // What cmd.exe would expand, or end the argument at.
+  for (const arg of ['say "hi"', 'two\nlines', '%USERNAME%', 'https://example.com/a%20b', '!PATH!']) assert.equal(batchLine('orca.cmd', [arg]), null, arg)
 })
 
-test('on Windows, runs a batch file in a folder with a space', async () => {
-  if (process.platform !== 'win32') return
-  const dir = mkdtempSync(join(tmpdir(), 'orca cockpit '))
-  try {
-    writeFileSync(join(dir, 'print.js'), 'process.stdout.write(JSON.stringify(process.argv.slice(2)))')
-    writeFileSync(join(dir, 'print.cmd'), '@echo off\r\nnode "%~dp0print.js" %*\r\n')
-    const args = ['a b', 'x&y', 'C:\\a b\\', 'https://example.com/a%20b?c=1&d=2']
-    const ran = await runCli(join(dir, 'print.cmd'), args)
-    assert.equal(ran.code, 0)
-    assert.deepEqual(JSON.parse(ran.stdout), args)
-    assert.equal((await runCli(join(dir, 'gone.cmd'), [])).isMissing, true)
-  } finally {
-    rmSync(dir, { recursive: true, force: true })
+/** A folder with a space that holds `orca.cmd`, as Orca ships it, and the `orca.exe` it starts, which is Node here. */
+const onWindows = (name: string, body: (dir: string) => Promise<void>) =>
+  test(name, async () => {
+    if (process.platform !== 'win32') return
+    const dir = mkdtempSync(join(tmpdir(), 'orca cockpit '))
+    try {
+      writeFileSync(join(dir, 'orca.cmd'), '@echo off\r\n"%~dp0orca.exe" %*\r\nexit /b %ERRORLEVEL%\r\n')
+      copyFileSync(process.execPath, join(dir, 'orca.exe'))
+      await body(dir)
+    } finally {
+      // Windows holds a program's file for a moment after its end.
+      rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
+    }
+  })
+
+onWindows("on Windows, the program behind Orca's batch file gets its arguments as they are", async dir => {
+  const odd = ['a b', 'C:\\a b\\', '"quoted"', '%USERNAME%', 'https://example.com/%CMDCMDLINE:~-1%&echo injected', 'a%20b', '!PATH!', 'two\nlines', 'x&y|z>w^v', '']
+  const ran = await runCli(join(dir, 'orca.cmd'), ['-e', PRINT, '--', ...odd])
+  assert.deepEqual({ ...ran, stdout: JSON.parse(ran.stdout) }, { code: 0, stdout: odd, stderr: '', isMissing: false })
+})
+
+onWindows('on Windows, a batch file alone runs with what cmd.exe leaves as it is, and refuses the rest', async dir => {
+  writeFileSync(join(dir, 'print.js'), 'process.stdout.write(JSON.stringify(process.argv.slice(2)))')
+  const alone = join(dir, 'print.cmd')
+  writeFileSync(alone, '@echo off\r\n"%~dp0orca.exe" "%~dp0print.js" %*\r\n')
+  const args = ['a b', 'x&y', 'C:\\a b\\', 'https://example.com/a?c=1&d=2']
+  const ran = await runCli(alone, args)
+  assert.deepEqual([ran.code, JSON.parse(ran.stdout)], [0, args])
+  const refused = await runCli(alone, ['%USERNAME%'])
+  assert.deepEqual([refused.code, refused.stdout, refused.isMissing], [null, '', false])
+  assert.match(refused.refusal!, /print\.cmd/)
+  assert.equal((await runCli(join(dir, 'gone.cmd'), [])).isMissing, true)
+})
+
+onWindows('on Windows, a command that takes too long stops with the programs it started', async dir => {
+  // As orca.exe does: it starts another program and waits for it.
+  const starts = 'const c = require("node:child_process").spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"]); process.stdout.write(String(c.pid)); c.on("exit", () => {})'
+  const ran = await runCli(join(dir, 'orca.cmd'), ['-e', starts], { timeoutMs: 3000 })
+  assert.equal(ran.code, null)
+  const pid = Number(ran.stdout)
+  assert.ok(pid > 0, ran.stderr)
+  const isRunning = () => {
+    try {
+      return process.kill(pid, 0)
+    } catch {
+      return false
+    }
   }
+  await until(() => !isRunning(), 'the end of the program it started')
 })
 
 test('takes the CLI Orca names, else looks for it', () => {
