@@ -191,7 +191,7 @@ function processes(rows: readonly ProcessRow[], { by, isOpen, held }: MachineUi,
   const line = (p: ProcessRow) => {
     const cls = `pr${isMine(p) ? ' mine' : ''}`
     const inner = `${icon(p.kind === 'agent' ? 'bot' : 'app-window', 14)}<span class="el">${esc(nameOf(p))}${processCount(p.count)}</span>${meter((amount(p) / most) * 100, `var(--${by === 'cpu' ? 's1' : 's2'})`)}<span>${words(p)}</span>`
-    if (!p.parts.length) return `<div class="${cls}" data-f="pr-${esc(programOf(p))}">${inner}</div>`
+    if (p.parts.length < 2) return `<div class="${cls}" data-f="pr-${esc(programOf(p))}">${inner}</div>`
     const key = partsKey(p)
     const parts = [...p.parts].sort((a, b) => amountOf(b, by) - amountOf(a, by))
     return fold(isOpen(key), key, inner, `<div class="prts" data-f="of-${esc(key)}">${parts.map(part).join('')}</div>`, cls)
