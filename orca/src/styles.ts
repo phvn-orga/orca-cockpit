@@ -13,7 +13,8 @@ export const STYLE = `
 :root {
   /* The theme's accent, which the panel sets from its focus ring or its primary (panel.ts). */
   --ac: var(--orca-ring);
-  --bg: var(--orca-background); --fg: var(--orca-foreground); --pop: var(--orca-popover);
+  /* The ground of Orca's own right panes (Source Control, the file explorer), which the card token is. */
+  --bg: var(--orca-card); --fg: var(--orca-foreground); --pop: var(--orca-popover);
   --mut: var(--orca-muted-foreground);
   /* The secondary text on a tinted ground, closer to the text. */
   --mut2: color-mix(in srgb, var(--orca-muted-foreground) 45%, var(--orca-foreground));
@@ -34,6 +35,8 @@ export const STYLE = `
   color-scheme: light;
 }
 :root.dark {
+  /* Orca's popover is the background itself in a black theme, or next to it: what floats is lifted off the background instead. */
+  --pop: color-mix(in srgb, var(--fg) 10%, var(--bg)); --body: color-mix(in srgb, var(--fg) 5%, var(--bg));
   --good: color-mix(in srgb, #86efac 86%, var(--bg)); --warn: color-mix(in srgb, #eab308 88%, var(--fg)); --warni: var(--warn);
   --bad: color-mix(in srgb, var(--orca-destructive) 82%, var(--fg));
   --s1: oklch(from var(--ac) clamp(.7, l, .76) clamp(.1, c, .15) h); --s2: oklch(from var(--ac) .78 clamp(.09, c, .12) calc(h + 285)); --s3: oklch(from var(--ac) .74 clamp(.09, c, .13) calc(h + 50));
@@ -56,7 +59,9 @@ svg.i { flex: none; display: block; }
 .scroll { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 16px; scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--mut) 34%, transparent) transparent; }
 .el { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mu { color: var(--mut); }
-.need, .pop, .tl, .held, .selc.o, .det, .pd, .gh, :is(.ag, .wo, .qs, button.row):hover { --mut: var(--mut2); }
+.need, .pop, .tl, .held, .selc.o, .det, .pd, .gh, .more, :is(.ag, .wo, .qs, button.row, button.pr):hover { --mut: var(--mut2); }
+/* On what floats, the theme's accent can be the very ground: hover is a tint of the text there. */
+.pop, .selc.o, .acts, .toast { --hov: color-mix(in srgb, var(--fg) 5%, transparent); }
 
 /* Small pieces */
 .dot { width: 7px; height: 7px; border-radius: 9px; background: var(--c); flex: none; }
@@ -76,6 +81,7 @@ svg.i { flex: none; display: block; }
 .spk { height: 18px; width: 100%; display: block; overflow: visible; }
 .empty { padding: 4px 10px 6px; color: var(--mut); line-height: 1.5; }
 .empty b { display: block; color: var(--fg); font-weight: 550; }
+.empty b.nm { display: inline; }
 .empty code { font: 500 12px var(--orca-font-mono, monospace); background: var(--fill); padding: 1px 5px; border-radius: 4px; color: var(--fg); overflow-wrap: anywhere; }
 
 /* Controls, at Orca's sizes */
@@ -139,8 +145,10 @@ button.row:hover { background: var(--hov); }
 .gb :is(.tp, .tsk) { padding-top: 9px; padding-bottom: 9px; }
 .gb .row { min-height: 36px; }
 .gb .fin { height: 34px; }
-.gb > * + :is(.tp, .row, .tsk, .fin), .fin + div > * + * { border-top: 1px solid var(--line); }
-:is(.tp, .gb .row)[aria-expanded=true] { --mut: var(--mut2); background: var(--head); }
+.gb > * + :is(.tp, .row, .tsk, .fin), .more > * + :not(.pr, .prts) { border-top: 1px solid var(--line); }
+:is(.tp, .gb .row, .gb > .fin, .gb .pr, .pick)[aria-expanded=true] { --mut: var(--mut2); background: var(--head); }
+/* What a line such as "3 more" unfolds: rows, on the ground of a detail. */
+.more { border-top: 1px solid var(--line2); background: var(--body); }
 .det { padding: 2px 10px 10px 34px; font-size: 12px; }
 .gb .det { padding: 12px 14px; border-top: 1px solid var(--line2); background: var(--body); }
 .det p { margin: 0 0 8px; line-height: 1.5; }
@@ -148,6 +156,7 @@ button.row:hover { background: var(--hov); }
 .det .kv { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
 .det > .kv:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
 .gb .det .fin { height: auto; padding: 8px 0 4px; border: 0; }
+.det .fin + .st { margin-top: 4px; padding: 6px 10px; border: 1px solid var(--line2); border-radius: var(--r); background: var(--bg); }
 .kv { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 2px 0; color: var(--mut); }
 .kv b { color: var(--fg); font-weight: 600; }
 .fa { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 20px; }
@@ -189,7 +198,7 @@ button.ag:hover { background: var(--hov); }
 .wo > span:first-of-type { flex: 1 1 0; }
 .wo b { display: block; font-weight: 550; }
 .wo small { display: block; font-size: 12px; color: var(--mut); }
-.eps { padding: 4px 6px; }
+.eps { padding: 4px 6px; background: var(--body); }
 .eps .op { display: grid; grid-template-columns: 15px minmax(0, 1fr) auto; }
 .eps .op > * { margin: 0 !important; }
 .eps .op > .e { justify-self: end; }
@@ -283,7 +292,7 @@ button.wt:hover { background: var(--hov); }
 .pl .row b { font-size: 12px; }
 .pl .det .st span:last-child { margin-left: auto; color: var(--mut); white-space: nowrap; }
 .pl .det .b { margin-top: 8px; }
-.oth .pl { border-top: 1px solid var(--line); }
+.oth .pl + .pl { border-top: 1px solid var(--line); }
 
 /* Tasks: a list, not cards. Everything runs from edge to edge; only the open composer keeps a frame. */
 .sec[data-k=tasks] .in { padding: 0 0 12px; }
@@ -405,15 +414,19 @@ button.wt:hover { background: var(--hov); }
 .sec[data-k=machine] .g { margin: 14px -12px 0; border: 0; border-radius: 0; box-shadow: none; }
 .sec[data-k=machine] .gh { background: none; border: 0; }
 .srt { padding: 8px var(--px); }
-.pr { display: grid; grid-template-columns: 14px minmax(0, 1fr) 72px 56px; gap: 9px; align-items: center; width: 100%; min-height: 30px; }
+.pr { display: grid; grid-template-columns: 14px minmax(0, 1fr) 72px 56px; gap: 9px; align-items: center; width: 100%; min-height: 30px; transition: background-color var(--mo); }
 .pr > svg { color: var(--mut); }
 .pr > :last-child { text-align: right; font-weight: 600; white-space: nowrap; }
+.prts { --mut: var(--mut2); border: solid var(--line2); border-width: 1px 0; padding: 3px 0; background: var(--body); }
+.prts:last-child { border-bottom: 0; }
+.pr.sub { min-height: 26px; font-size: 12px; color: var(--mut); }
+.pr.sub > :last-child { font-weight: 450; }
+button.pr:hover { background: var(--hov); }
 .pr small { font-size: 12px; color: var(--mut); margin-left: 6px; }
 .pr.mine { background: var(--sel); --mut: var(--mut2); }
 .pr.mine > svg { color: var(--ac); }
 .pr.mine > .el { font-weight: 650; }
 .pr.mine small { font-weight: 400; }
-.fin + div > .pr + .pr { border-top: 0; }
 .rk { margin: 6px var(--px) 4px; padding-top: 6px; border-top: 1px dashed var(--line2); font-size: 12px; color: var(--mut); }
 
 /* Large charts: lines in a stretched drawing, words around it */

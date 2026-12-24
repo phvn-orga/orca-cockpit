@@ -159,26 +159,60 @@ const detail = (m: Metric) =>
 const TOP = 4
 const ordinal = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : (['', 'st', 'nd', 'rd'][n % 10] ?? 'th')}`
 
-function processes(rows: readonly ProcessRow[], by: SortBy, isOpen: IsOpen, sessionId: string | null) {
-  const amount = (p: ProcessRow) => (by === 'cpu' ? p.cpu : p.memoryMib)
-  const words = (p: ProcessRow) => (by === 'cpu' ? `${p.cpu.toFixed(1)}%` : size(p.memoryMib))
+const amountOf = (p: { cpu: number; memoryMib: number }, by: SortBy) => (by === 'cpu' ? p.cpu : p.memoryMib)
+/** What names a program from one reading to the next: a terminal stays, its title changes. */
+const programOf = (p: ProcessRow) => `${p.kind}:${p.terminalId ?? p.sessionId ?? p.name}`
+const partsKey = (p: ProcessRow) => `proc:${programOf(p)}`
+
+/**
+ * The programs, the largest first, but for the open ones: each keeps the place
+ * it had when it opened, so that what the person reads does not move under a
+ * new reading. `held` keeps these places from one drawing to the next.
+ */
+export const ranked = (rows: readonly ProcessRow[], by: SortBy, isOpen: IsOpen, held: Map<string, number>): ProcessRow[] => {
+  const list = [...rows].sort((a, b) => amountOf(b, by) - amountOf(a, by))
+  for (const key of held.keys()) if (!isOpen(key)) held.delete(key)
+  const placeOf = (p: ProcessRow) => held.get(partsKey(p))
+  const out = list.filter(p => placeOf(p) === undefined)
+  for (const p of list.filter(p => placeOf(p) !== undefined).sort((a, b) => placeOf(a)! - placeOf(b)!)) out.splice(placeOf(p)!, 0, p)
+  out.forEach((p, i) => isOpen(partsKey(p)) && held.set(partsKey(p), i))
+  return out
+}
+
+function processes(rows: readonly ProcessRow[], { by, isOpen, held }: MachineUi, sessionId: string | null) {
+  const amount = (p: ProcessRow) => amountOf(p, by)
+  const words = (p: { cpu: number; memoryMib: number }) => (by === 'cpu' ? `${p.cpu.toFixed(1)}%` : size(p.memoryMib))
   const isMine = (p: ProcessRow) => sessionId !== null && p.sessionId === sessionId
   const nameOf = (p: ProcessRow) => (isMine(p) ? 'This session' : p.name)
-  const list = [...rows].sort((a, b) => amount(b) - amount(a))
-  const most = list[0] ? amount(list[0]) || 1 : 1
-  const line = (p: ProcessRow) =>
-    `<div class="pr${isMine(p) ? ' mine' : ''}" data-f="pr-${p.kind}-${esc(p.sessionId ?? p.name)}">${icon(p.kind === 'agent' ? 'bot' : 'app-window', 14)}<span class="el">${esc(nameOf(p))}${p.count > 1 ? `<small>${plural(p.count, 'process', 'processes')}</small>` : ''}</span>${meter((amount(p) / most) * 100, `var(--${by === 'cpu' ? 's1' : 's2'})`)}<span>${words(p)}</span></div>`
+  const list = ranked(rows, by, isOpen, held)
+  const most = Math.max(...list.map(amount)) || 1
+  const processCount = (n: number) => (n > 1 ? `<small>${plural(n, 'process', 'processes')}</small>` : '')
+  const part = (p: ProcessRow['parts'][number]) => `<div class="pr sub"><span></span><span class="el">${esc(p.name)}${processCount(p.count)}</span><span></span><span>${words(p)}</span></div>`
+  const line = (p: ProcessRow) => {
+    const cls = `pr${isMine(p) ? ' mine' : ''}`
+    const inner = `${icon(p.kind === 'agent' ? 'bot' : 'app-window', 14)}<span class="el">${esc(nameOf(p))}${processCount(p.count)}</span>${meter((amount(p) / most) * 100, `var(--${by === 'cpu' ? 's1' : 's2'})`)}<span>${words(p)}</span>`
+    if (p.parts.length < 2) return `<div class="${cls}" data-f="pr-${esc(programOf(p))}">${inner}</div>`
+    const key = partsKey(p)
+    const parts = [...p.parts].sort((a, b) => amountOf(b, by) - amountOf(a, by))
+    return fold(isOpen(key), key, inner, `<div class="prts" data-f="of-${esc(key)}">${parts.map(part).join('')}</div>`, cls)
+  }
   const at = list.findIndex(isMine)
   const rest = list.slice(TOP).filter(p => !isMine(p))
   const body =
     `<div class="srt">${choice([['cpu', 'CPU'], ['mem', 'Memory']], by, 'by', 'Sort by')}</div>${list.slice(0, TOP).map(line).join('')}` +
-    (rest.length ? fold(isOpen('procs-more'), 'procs-more', `${rest.length} more${chevron}`, `<div>${rest.map(line).join('')}</div>`, 'fin') : '') +
+    (rest.length ? fold(isOpen('procs-more'), 'procs-more', `${rest.length} more${chevron}`, `<div class="more">${rest.map(line).join('')}</div>`, 'fin') : '') +
     (at >= TOP ? `<div class="rk">${ordinal(at + 1)} of ${list.length}</div>${line(list[at]!)}` : '')
   const open = isOpen('g-procs', true)
   return group(open, 'procs', 'What uses it', null, open || !list[0] ? '' : `${esc(nameOf(list[0]))} ${words(list[0])}`, body)
 }
 
-export type MachineUi = { isOpen: IsOpen; tile: Domain | null; by: SortBy }
+export type MachineUi = {
+  isOpen: IsOpen
+  tile: Domain | null
+  by: SortBy
+  /** The places of the open programs, kept by `ranked`; emptied when the order asked for changes. */
+  held: Map<string, number>
+}
 
 export const machineTab = (live: Live, metrics: readonly Metric[], ui: MachineUi) => {
   if (!live.machine) return empty('No reading yet', 'The first one takes a few seconds.')
@@ -188,5 +222,5 @@ export const machineTab = (live: Live, metrics: readonly Metric[], ui: MachineUi
     const open = pair.find(m => m.id === ui.tile)
     tiles += pair.map(m => tile(m, m === open, pair.length === 1)).join('') + (open ? detail(open) : '')
   }
-  return `<div class="tls">${tiles}</div>${live.processes?.length ? processes(live.processes, ui.by, ui.isOpen, live.session?.sessionId ?? null) : ''}`
+  return `<div class="tls">${tiles}</div>${live.processes?.length ? processes(live.processes, ui, live.session?.sessionId ?? null) : ''}`
 }

@@ -72,7 +72,9 @@ const report = (r: ReadReport, ui: ReadsUi) => {
 }
 
 export const readsTab = (live: Live, ui: ReadsUi, now: number) => {
-  const reports = live.reads?.reports ?? []
+  // Null: no session read them, most often because the companion's `reports` option is empty.
+  if (!live.reads) return `<div style="padding:12px">${empty('No report read yet', 'They show once a session has read them. Type <code>/config</code> in Claude Code and fill in <b class="nm">Weekly reading reports</b> with how their titles start.')}</div>`
+  const { reports } = live.reads
   if (!reports.length) return `<div style="padding:12px">${empty('No report yet', 'Your weekly reports show here once one is published on your account.')}</div>`
   const open = reports.find(r => r.week === ui.week)
   return open ? report(open, ui) : `<div class="wks">${reports.map(r => row(r, ui, now)).join('')}</div>`

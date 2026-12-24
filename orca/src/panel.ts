@@ -39,6 +39,7 @@ let isRead = false
 let tab: TabId = 'session'
 let by: SortBy = 'cpu'
 let tile: Domain | null = null
+const held = new Map<string, number>()
 let week: string | null = null
 const opened = new Set<string>()
 /** What the person folded or unfolded, by key; the groups (`g-`) are kept across restarts. */
@@ -95,7 +96,7 @@ function drawNow(isForced = false) {
   const section = $('#tab')!
   section.dataset.k = tab
   section.setAttribute('aria-labelledby', `tab-${tab}`)
-  const body = { session: () => sessionTab(live, todo, sessionUi, now), tasks: () => tasks.html(), machine: () => machineTab(live, metrics, { isOpen, tile, by }), reads: () => readsTab(live, readsUi, now) }
+  const body = { session: () => sessionTab(live, todo, sessionUi, now), tasks: () => tasks.html(), machine: () => machineTab(live, metrics, { isOpen, tile, by, held }), reads: () => readsTab(live, readsUi, now) }
   morph($('#body')!, body[tab]())
 
   const quotas = quotasOf(live, now)
@@ -296,6 +297,7 @@ const ACTIONS: Record<string, (value: string, el: HTMLElement) => void> = {
   send: v => void sendReply(v),
   by: v => {
     by = v === 'mem' ? 'mem' : 'cpu'
+    held.clear()
     draw()
   },
   week: v => {

@@ -28,7 +28,7 @@ function rule(src){
 const due=t=>t.d!=null&&t.d<=0;
 function blocks(t,R=S.rules){if(!due(t))return null;if(t.at!=null&&NOW<t.at&&(t.d==0||t.rep))return null;
  const ex=R.except.find(r=>rule(r).hit?.(t));if(ex)return{ex};const b=R.block.find(r=>rule(r).hit?.(t));return b?{b}:null}
-const isB=t=>!S.paused&&!!blocks(t)?.b;
+const held=t=>!!blocks(t)?.b,isB=t=>!S.paused&&held(t);
 
 
 /* ---------- writing a rule: words light up as they are understood, and the next ones are offered ---------- */

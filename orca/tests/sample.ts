@@ -263,13 +263,13 @@ const busy = (now: number): Live => ({
   machine: machine(0.91),
   series: series(now),
   processes: [
-    { name: 'Pay in three parts', kind: 'agent', sessionId: 's1', cpu: 1.2, memoryMib: 434, count: 7 },
-    { name: 'Browser', kind: 'app', sessionId: null, cpu: 5.4, memoryMib: 6210, count: 34 },
-    { name: 'Database containers', kind: 'app', sessionId: null, cpu: 3.1, memoryMib: 2870, count: 9 },
-    { name: 'Orca', kind: 'app', sessionId: null, cpu: 2.2, memoryMib: 1980, count: 12 },
-    { name: 'Compiler', kind: 'app', sessionId: null, cpu: 1.9, memoryMib: 800, count: 1 },
-    { name: 'Rebuild the search index', kind: 'agent', sessionId: 's2', cpu: 0.3, memoryMib: 620, count: 2 },
-    { name: 'Reorganise the guides', kind: 'agent', sessionId: 's3', cpu: 0.1, memoryMib: 480, count: 1 },
+    { name: 'Pay in three parts', kind: 'agent', sessionId: 's1', terminalId: 't1', cpu: 1.2, memoryMib: 434, count: 7, parts: [{ name: 'claude', cpu: 0.7, memoryMib: 312, count: 1 }, { name: 'node', cpu: 0.4, memoryMib: 90, count: 2 }, { name: 'git', cpu: 0.1, memoryMib: 32, count: 4 }] },
+    { name: 'Browser', kind: 'app', sessionId: null, cpu: 5.4, memoryMib: 6210, count: 34, parts: [{ name: 'Renderer', cpu: 3.9, memoryMib: 4880, count: 32 }, { name: 'GPU process', cpu: 1.1, memoryMib: 790, count: 1 }, { name: 'Network service', cpu: 0.4, memoryMib: 540, count: 1 }] },
+    { name: 'Database containers', kind: 'app', sessionId: null, cpu: 3.1, memoryMib: 2870, count: 9, parts: [{ name: 'postgres', cpu: 2.4, memoryMib: 1910, count: 8 }, { name: 'search engine', cpu: 0.7, memoryMib: 960, count: 1 }] },
+    { name: 'Orca', kind: 'app', sessionId: null, cpu: 2.2, memoryMib: 1980, count: 12, parts: [{ name: 'Window', cpu: 1.3, memoryMib: 1120, count: 1 }, { name: 'Terminals', cpu: 0.6, memoryMib: 520, count: 8 }, { name: 'Plugins', cpu: 0.3, memoryMib: 340, count: 3 }] },
+    { name: 'Compiler', kind: 'app', sessionId: null, cpu: 1.9, memoryMib: 800, count: 1, parts: [] },
+    { name: 'Rebuild the search index', kind: 'agent', sessionId: 's2', terminalId: 't2', cpu: 0.3, memoryMib: 620, count: 2, parts: [{ name: 'claude', cpu: 0.2, memoryMib: 560, count: 1 }, { name: 'node', cpu: 0.1, memoryMib: 60, count: 1 }] },
+    { name: 'Reorganise the guides', kind: 'agent', sessionId: 's3', terminalId: 't3', cpu: 0.1, memoryMib: 480, count: 1, parts: [] },
   ],
   quotas: { at: now - 2 * MIN, windows: [{ name: 'five_hour', percent: 42, resetsAt: now + 128 * MIN }, { name: 'seven_day', percent: 53, resetsAt: now + 1.8 * DAY }] },
   quotaHistory: { five_hour: samples(now + 128 * MIN - 5 * HOUR, now, 42), seven_day: samples(now + 1.8 * DAY - 7 * DAY, now, 53) },
@@ -285,7 +285,7 @@ const busy = (now: number): Live => ({
   sent: [{ taskId: '5', at: now - 20 * MIN, title: 'Pay in three parts', workspaceId: 'w1', terminalId: 't1', sessionId: 's1' }],
 })
 
-/** `busy`: everything at once. `quiet`: nothing waits, a model is held, the quotas are old. `ended`: the session is gone. `bare`: a session that posts nothing. `first`: nothing yet. */
+/** `busy`: everything at once. `quiet`: nothing waits, a model is held, the quotas are old. `ended`: the session is gone. `bare`: a session that posts nothing. `paused`: the coach is. `first`: nothing yet. */
 export const scene = (name: string, now = Date.now()): { live: Live; todo: Todo; answers: Record<string, unknown> } => {
   const live = busy(now)
   const answers = {
@@ -300,6 +300,7 @@ export const scene = (name: string, now = Date.now()): { live: Live; todo: Todo;
   if (name === 'first') return { live: { ...EMPTY_LIVE, machine: machine(0.72), series: series(now), processes: live.processes!.filter(p => p.kind === 'app') }, todo: { ...EMPTY_TODO }, answers }
   if (name === 'bare') return { live: { ...live, work: null, sent: [], attention: [], quotas: null, reads: null, session: view(now, { state: null }) }, todo, answers }
   if (name === 'ended') return { live: { ...live, attention: [], session: view(now, { isEnded: true }) }, todo, answers }
+  if (name === 'paused') return { live: { ...live, session: view(now, { state: posted(now, { coach: { ...posted(now).coach!, pausedUntil: now + 25 * MIN } }) }) }, todo, answers }
   if (name !== 'quiet') return { live, todo, answers }
   const state = posted(now, {
     turn: { isRunning: false, startedAt: null, tool: null },
