@@ -15,15 +15,20 @@ const TTL_MS = { '5m': 300_000, '1h': 3_600_000 }
 /** What a question quotes of a command at most. */
 const QUOTED = 200
 
+/** The two waits a call's dialog may be. */
+type Dialog = 'permission prompt' | 'input needed'
+
 type Heard = Pick<SessionState, 'effort' | 'turn' | 'question' | 'focus' | 'focusedAt'> & {
-  /** What the last call left to the person asks, until its dialog closes. */
-  asked: string | null
+  /** What the session waits on, as the engine says it; null while it does not wait. */
+  waitingFor: NonNullable<EngineState['waitingFor']> | null
+  /** The last dialog that opened for a call, until the session stops waiting, and the wait the engine calls it by. */
+  dialog: { waitingFor: Dialog; text: string } | null
   categories: ContextCategory[]
   /** When each subagent ended (ms), by id: `$.agent.list()` does not say. */
   ended: Map<string, number>
 }
 
-const nothing = (): Heard => ({ effort: null, turn: null, question: null, focus: 'unknown', focusedAt: null, asked: null, categories: [], ended: new Map() })
+const nothing = (): Heard => ({ effort: null, turn: null, question: null, focus: 'unknown', focusedAt: null, waitingFor: null, dialog: null, categories: [], ended: new Map() })
 
 let heard = nothing()
 
@@ -86,26 +91,37 @@ export function toolStarted(tool: string): void {
 /** The main thread asks its model again, at `effort`: its tools have ended. */
 export function stepStarted(effort: string | number | undefined): void {
   heard.effort = effort === undefined ? null : String(effort)
-  heard.asked = null
   if (heard.turn?.isRunning) heard.turn = { ...heard.turn, tool: null }
 }
 
-/** A permission check left a call to the person, `AskUserQuestion` among them, or to auto mode's classifier: its dialog, if one opens, asks this. */
-export function asked(tool: string, input: unknown): void {
-  heard.asked = questionOf(tool, input)
+/**
+ * A dialog opened for a call, the main thread's or a subagent's. Heard as the
+ * dialog is drawn, not at the call's permission check: that call may still
+ * queue behind another's dialog, or be settled by auto mode with none.
+ */
+export async function dialogOpened($: $, waitingFor: Dialog, tool: string, input: unknown): Promise<void> {
+  heard.dialog = { waitingFor, text: questionOf(tool, input) }
+  await ask($)
 }
 
 export async function stateChanged($: $, e: EngineState): Promise<void> {
   // A command counts as busy too: only the idle session says that no turn runs.
   if (e.status === 'idle' && !heard.turn?.isRunning) heard.turn = { isRunning: false, startedAt: null, tool: null }
-  if (e.status !== 'waiting') {
-    heard.asked = null
-    heard.question = null
-    return
-  }
+  heard.waitingFor = e.status === 'waiting' ? (e.waitingFor ?? null) : null
+  if (e.status !== 'waiting') heard.dialog = null
+  await ask($)
+}
+
+/** The question asked now, dated from when it was first asked. One whose dialog no surface draws goes by the engine's words. */
+async function ask($: $): Promise<void> {
+  const now = await $.clock.now()
+  const { waitingFor, dialog, question } = heard
   // A dialog the person opened, such as /config, asks nothing.
-  const text = heard.asked ?? (e.waitingFor === 'dialog open' ? null : (e.waitingFor ?? null))
-  heard.question = text === null ? null : { text, at: await $.clock.now() }
+  if (waitingFor === null || waitingFor === 'dialog open') heard.question = null
+  else {
+    const text = dialog !== null && dialog.waitingFor === waitingFor ? dialog.text : waitingFor
+    if (text !== question?.text) heard.question = { text, at: now }
+  }
 }
 
 /** The terminal gained or lost the focus. */

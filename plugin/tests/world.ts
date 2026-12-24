@@ -6,7 +6,7 @@
 import type { On } from 'claude-code'
 import { type Engine, type MockClock, type Plugin, mock } from 'claude-code/testing'
 
-import { API_VERSION } from '../hooks/api'
+import { API_VERSION, proofOf } from '../hooks/api'
 import type { Action, SessionState } from '../hooks/api'
 
 export const NOW = 1_800_000_000_000
@@ -15,7 +15,7 @@ export const ADDRESS = { version: API_VERSION, port: 41234, token: 'secret' }
 export const BASE = 'http://127.0.0.1:41234/v1/sessions'
 export const START = { cwd: '/work/app', surface: 'terminal', isInteractive: true } as const
 
-export type Request = { method: string; url: string; headers: Record<string, string>; state: SessionState }
+export type Request = { method: string; url: string; headers: Record<string, string>; redirect: string | undefined; state: SessionState }
 
 export type World = {
   clock: MockClock
@@ -24,6 +24,8 @@ export type World = {
     session: string
     workspace: string | undefined
     address: object | null
+    /** What listens at the address knows the token, as the worker does. */
+    isWorker: boolean
     /** What the worker answers a post and an end with. */
     status: number
     /** The turns the conversation held as the session started. */
@@ -37,12 +39,15 @@ export type World = {
     config: Record<string, string>
     /** The title registered for the running session, and where it comes from. */
     title: { name: string; nameSource: string } | null
-    /** What git answers for each folder. */
-    git: Record<string, { branch: string; remote: string | null; status: string }>
-    /** What the artifacts server answers, by tool; throws when absent. */
-    artifacts: ((tool: string, args: Record<string, unknown>) => string) | null
+    /** What git answers for each folder; it fails for one left out, and to tell a null status. */
+    git: Record<string, { branch: string; remote: string | null; status: string | null }>
+    /** What the artifacts server answers, by tool, a refusal of its own among them; throws when absent. */
+    artifacts: ((tool: string, args: Record<string, unknown>) => string | { refusal: string }) | null
   }
+  /** What the worker was sent, but for the question that comes first. */
   requests: Request[]
+  /** The requests that ask the worker who it is. */
+  hellos: Request[]
   /** Every call that reads or sends something, by name: none is made outside Orca. */
   calls: string[]
   /** The commands asked of other mods. */
@@ -53,6 +58,8 @@ export type World = {
   state: () => Promise<SessionState>
   /** Answers the poll held open. */
   ask: (...actions: (Action | { type: string })[]) => Promise<void>
+  /** Breaks the poll held open, as a worker that stops does. */
+  stop: () => Promise<void>
 }
 
 const RESULT = { isStdoutTruncated: false, isStderrTruncated: false, stderr: '' }
@@ -63,6 +70,7 @@ export function world(on: On, given: Partial<World['now']> = {}): World {
     session: 's1',
     workspace: 'ws1',
     address: ADDRESS,
+    isWorker: true,
     status: 204,
     turns: 0,
     decision: 'allow',
@@ -75,9 +83,11 @@ export function world(on: On, given: Partial<World['now']> = {}): World {
     ...given,
   }
   const requests: Request[] = []
+  const hellos: Request[] = []
   const calls: string[] = []
   const commands: string[] = []
   let answerPoll: ((text: string) => void) | null = null
+  let breakPoll: (() => void) | null = null
   const called = (name: string) => void calls.push(name)
 
   on('env.get', (_, e) => ({ value: { ORCA_WORKSPACE_ID: now.workspace, HOME: '/home/me', USERPROFILE: '/home/me' }[e.name] }))
@@ -90,17 +100,24 @@ export function world(on: On, given: Partial<World['now']> = {}): World {
     throw new Error('ENOENT')
   })
   on('process.hookEnv', () => ({ value: { CLAUDE_PID: '77' } }))
-  on('http.fetch', (_, e) => {
+  on('http.fetch', async (_, e) => {
     called('http.fetch')
-    const { method = 'GET', headers = {}, body } = e.init ?? {}
+    const { method = 'GET', headers = {}, body, redirect } = e.init ?? {}
+    const nonce = /\/v1\/hello\?nonce=([0-9a-f]{32})$/.exec(e.url)?.[1]
+    if (nonce !== undefined) {
+      hellos.push({ method, url: e.url, headers, redirect, state: body as never })
+      const proof = await proofOf(now.isWorker ? ADDRESS.token : 'another', nonce)
+      return { value: { status: 200, ok: true, headers: {}, text: JSON.stringify({ proof }) } } as never
+    }
     // `$.http.stream` is asked here too, whole: the poll, held open.
     if (method === 'GET') {
-      requests.push({ method, url: e.url, headers, state: undefined as never })
-      return new Promise(resolve => {
+      requests.push({ method, url: e.url, headers, redirect, state: undefined as never })
+      return new Promise((resolve, reject) => {
+        breakPoll = () => reject(new Error('ECONNRESET'))
         answerPoll = text => resolve({ value: { status: 200, ok: true, headers: {}, text } } as never)
       })
     }
-    requests.push({ method, url: e.url, headers, state: body ? JSON.parse(String(body)) : undefined })
+    requests.push({ method, url: e.url, headers, redirect, state: body ? JSON.parse(String(body)) : undefined })
     return { value: { status: now.status, ok: now.status < 300, headers: {}, text: '' } } as never
   })
   on('session.id', () => ({ value: now.session }))
@@ -137,12 +154,15 @@ export function world(on: On, given: Partial<World['now']> = {}): World {
   })
   on('process.run', (_, e) => {
     called(`${e.argv.join(' ')} @ ${plain(e.init?.cwd ?? '')}`)
-    return { value: { ...RESULT, exitCode: 0, stdout: now.git[plain(e.init?.cwd ?? '')]?.status ?? '' } } as never
+    const status = now.git[plain(e.init?.cwd ?? '')]?.status ?? null
+    return { value: { ...RESULT, exitCode: status === null ? 128 : 0, stdout: status ?? '' } } as never
   })
   on('mcp.call', (_, e) => {
     called(`mcp.call ${e.tool}`)
     if (now.artifacts === null) throw new Error('not connected')
-    return { value: { content: [{ type: 'text', text: now.artifacts(e.tool, (e.args ?? {}) as Record<string, unknown>) }] } } as never
+    const answer = now.artifacts(e.tool, (e.args ?? {}) as Record<string, unknown>)
+    const isError = typeof answer !== 'string'
+    return { value: { content: [{ type: 'text', text: isError ? answer.refusal : answer }], isError } } as never
   })
 
   const posts = () => requests.filter(r => r.method === 'POST').map(r => r.state)
@@ -150,13 +170,15 @@ export function world(on: On, given: Partial<World['now']> = {}): World {
     // A change is posted after a delay, and one read beside the post after another.
     for (let i = 0; i < 3; i++) {
       await clock.advance(2_000)
-      await clock.settle()
+      // Digests are computed off the clock: one settling may end before them.
+      for (let j = 0; j < 5; j++) await clock.settle()
     }
   }
   return {
     clock,
     now,
     requests,
+    hellos,
     calls,
     commands,
     posts,
@@ -167,6 +189,11 @@ export function world(on: On, given: Partial<World['now']> = {}): World {
     ask: async (...actions) => {
       await settled()
       answerPoll?.(JSON.stringify({ actions }))
+      await settled()
+    },
+    stop: async () => {
+      await settled()
+      breakPoll?.()
       await settled()
     },
   }
@@ -181,6 +208,10 @@ export const topics: Plugin = {
     on('topics.reply', async (_, e) => ({ value: e.topic === 'Fix the parser' }))
     on('command.run', { command: 'topics-says' }, async ($, e) => {
       await $.state.set({ plugin: 'topics', key: 'register' }, JSON.parse(e.args))
+      return {}
+    })
+    on('command.run', { command: 'refused-says' }, async ($, e) => {
+      await $.state.set({ plugin: 'topics', key: 'refusedReply' }, JSON.parse(e.args))
       return {}
     })
   },
@@ -262,8 +293,16 @@ export async function step($: Engine, effort: 'low' | 'high', agentId?: string):
 }
 
 /** Has a stand-in mod write `value` in its state. */
-export const says = ($: Engine, mod: 'topics' | 'auto-model' | 'trail', value: unknown) =>
+export const says = ($: Engine, mod: 'topics' | 'refused' | 'auto-model' | 'trail', value: unknown) =>
   $.command.run({ command: `${mod}-says`, args: JSON.stringify(value) } as never)
+
+/** Has the terminal draw the dialog of a call, as the engine does when it opens. */
+export const draws = ($: Engine, id: string, tool: string, input: object) =>
+  $.ui.mount(
+    tool === 'AskUserQuestion'
+      ? { plugin: 'orca-cockpit', surface: 'terminal', component: tool, requestId: id, props: { tool, tool_use_id: id, ...input } as never }
+      : { plugin: 'orca-cockpit', surface: 'terminal', component: 'Ask', requestId: `site:ask:${id}`, props: { tool, input, tool_use_id: id } as never },
+  )
 
 /** auto-model's state before the first prompt. */
 export const PICKER = {

@@ -1,7 +1,8 @@
 // The orca-cockpit companion: inside Orca, it streams the session to the
-// worker of the panel beside it (link.ts) and hides the rows the panel shows
-// in their place. Outside Orca (no ORCA_WORKSPACE_ID) it sends nothing and
-// starts no timer: it only puts auto-model's row above topics'.
+// worker of the panel beside it (link.ts) and, while that worker takes it,
+// hides the rows the panel shows in their place. Outside Orca (no
+// ORCA_WORKSPACE_ID) it sends nothing and starts no timer: it only puts
+// auto-model's row above topics'.
 //
 // Each hook tells what changed, never in the way of the event it hears. None
 // is on a `classic.*` event: in an organization, Claude Code keeps those from
@@ -9,14 +10,14 @@
 
 import type { EngineInterface, Register } from 'claude-code'
 
-import { DEBOUNCE_MS, SLOW_MS, changed, close, open } from './link'
+import { DEBOUNCE_MS, SLOW_MS, changed, close, isShownInPanel, open, replyRefused } from './link'
 import { placesMayHaveChanged } from './places'
 import { readReports } from './reads'
-import { asked, enterSession, focusChanged, readCategories, stateChanged, stepStarted, toolStarted, turnEnded, turnStarted } from './session'
+import { dialogOpened, enterSession, focusChanged, readCategories, stateChanged, stepStarted, toolStarted, turnEnded, turnStarted } from './session'
 
 type $ = EngineInterface
 
-/** The rows the panel shows instead of the band, in the order they take outside Orca. */
+/** The rows the panel shows instead of the terminal's band. */
 const ROWS = ['auto-model', 'topics']
 
 /** The Orca workspace the session runs in, null outside Orca; undefined until read. */
@@ -70,13 +71,12 @@ export const register: Register = (on, options) => {
   })
   on('tool.check', async ($, e, next) => {
     const result = await next(e)
-    if (await workspaceOf($)) {
-      if (result.decision === 'ask') asked(e.tool, e.input)
-      // A call the engine makes for the main thread's model, not one a mod asks about.
-      if (e.agentId === undefined && e.tool_use_id !== undefined && next.origin.plugin === 'engine') {
-        toolStarted(e.tool)
-        changed($)
-      }
+    // A call the engine makes for the main thread's model, not one a mod asks about.
+    if ((await workspaceOf($)) && e.agentId === undefined && e.tool_use_id !== undefined && next.origin.plugin === 'engine') {
+      toolStarted(e.tool)
+      // Always the person's to answer, in a dialog that no render tells of.
+      if (e.tool === 'ExitPlanMode' && result.decision === 'ask') await dialogOpened($, 'permission prompt', e.tool, e.input)
+      changed($)
     }
     return result
   })
@@ -88,6 +88,21 @@ export const register: Register = (on, options) => {
       changed($, e.agentId === undefined ? DEBOUNCE_MS : SLOW_MS)
     }
     return result
+  })
+  // The two dialogs a call opens, passed on as they are.
+  on('ui.render', { component: 'Ask' }, async ($, e, next) => {
+    if (await workspaceOf($)) {
+      await dialogOpened($, 'permission prompt', e.props.tool, e.props.input)
+      changed($)
+    }
+    return next(e)
+  })
+  on('ui.render', { component: 'AskUserQuestion' }, async ($, e, next) => {
+    if (await workspaceOf($)) {
+      await dialogOpened($, 'input needed', 'AskUserQuestion', e.props)
+      changed($)
+    }
+    return next(e)
   })
   on('session.state', async ($, e, next) => {
     if (await workspaceOf($)) {
@@ -113,6 +128,11 @@ export const register: Register = (on, options) => {
     changed($)
     return next(e)
   })
+  // Absent from a topics mod that does not tell of it. The engine raises it too, for one kept from before a resume.
+  on('state.set', { plugin: 'topics', key: 'refusedReply' }, async ($, e, next) => {
+    if (e.value && next.origin.plugin === 'topics') replyRefused($, e.value)
+    return next(e)
+  })
   on('state.set', { plugin: 'auto-model', key: 'picker' }, async ($, e, next) => {
     changed($)
     return next(e)
@@ -136,8 +156,9 @@ export const register: Register = (on, options) => {
   })
 
   on('ui.render', { component: 'AbovePromptList' }, async ($, e, next) => {
-    const isInOrca = (await workspaceOf($)) !== null
-    return next({ ...e, props: { ...e.props, rows: isInOrca ? e.props.rows.filter(r => !ROWS.includes(r.plugin)) : modelFirst(e.props.rows) } })
+    // The panel is beside the terminal only: Remote Control and a phone keep the rows.
+    const isInPanel = e.surface === 'terminal' && isShownInPanel()
+    return next({ ...e, props: { ...e.props, rows: isInPanel ? e.props.rows.filter(r => !ROWS.includes(r.plugin)) : modelFirst(e.props.rows) } })
   })
 }
 

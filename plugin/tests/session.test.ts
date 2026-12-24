@@ -3,7 +3,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import { focusAfter, questionOf } from '../hooks/session'
-import { NOW, START, step, world } from './world'
+import { NOW, START, draws, step, world } from './world'
 
 const usage = (input_tokens: number, output_tokens: number) => ({
   input_tokens,
@@ -20,6 +20,7 @@ test("the main thread's turn, its tool, its question and its effort follow the e
   await step($, 'high')
   await $.tool.check({ tool: 'Bash', input: { command: 'npm test' }, tool_use_id: 'u1' } as never)
   await $.session.state({ status: 'waiting', waitingFor: 'permission prompt' })
+  await draws($, 'u1', 'Bash', { command: 'npm test' })
   const asking = await w.state()
   expect(asking.turn).toEqual({ isRunning: true, startedAt: NOW, tool: 'Bash' })
   expect(asking.question).toEqual({ text: 'Allow Bash: npm test?', at: NOW })
@@ -33,22 +34,48 @@ test("the main thread's turn, its tool, its question and its effort follow the e
   expect((await w.state()).turn).toEqual({ isRunning: false, startedAt: null, tool: null })
 })
 
-test('a call allowed without the person is not what a later dialog asks', async ($, on) => {
+test('the question is the one of the dialog on screen, whatever else is checked meanwhile', async ($, on) => {
   const w = world(on, { decision: 'ask' })
+  const text = async () => (await w.state()).question?.text
   await $.session.start(START)
   await $.turn.start({ text: 'hello', turnId: 't' })
-  await $.tool.check({ tool: 'Bash', input: { command: 'npm test' }, tool_use_id: 'u1' } as never)
-  w.now.decision = 'allow'
-  await $.tool.check({ tool: 'Read', input: { file_path: '/work/app/a.ts' }, tool_use_id: 'u2' } as never)
+  // Two calls checked at once: the second waits behind the dialog of the first.
+  await $.tool.check({ tool: 'WebFetch', input: { url: 'https://example.com/' }, tool_use_id: 'u1' } as never)
   await $.session.state({ status: 'waiting', waitingFor: 'permission prompt' })
-  expect((await w.state()).question?.text).toBe('Allow Bash: npm test?')
-  // Auto mode's classifier answered it, no dialog opened, and the model went on.
+  await draws($, 'u1', 'WebFetch', { url: 'https://example.com/' })
+  await $.tool.check({ tool: 'WebFetch', input: { url: 'https://example.org/' }, tool_use_id: 'u2', agentId: 'a1' } as never)
+  expect(await text()).toBe('Allow WebFetch: https://example.com/?')
+  // Answered: the engine goes on waiting, on the next dialog.
+  await draws($, 'u2', 'WebFetch', { url: 'https://example.org/' })
+  expect(await text()).toBe('Allow WebFetch: https://example.org/?')
   await $.session.state({ status: 'busy' })
-  w.now.decision = 'ask'
-  await $.tool.check({ tool: 'Bash', input: { command: 'npm test' }, tool_use_id: 'u3' } as never)
-  await step($, 'low')
+  expect(await text()).toBeUndefined()
+})
+
+test('a call that auto mode settled is not what a later dialog asks', async ($, on) => {
+  const w = world(on, { decision: 'ask' })
+  await $.session.start(START)
+  await $.tool.check({ tool: 'Bash', input: { command: 'npm test' }, tool_use_id: 'u1', agentId: 'a1' } as never)
+  await $.session.state({ status: 'waiting', waitingFor: 'dialog open' })
+  expect((await w.state()).question).toBeNull()
   await $.session.state({ status: 'waiting', waitingFor: 'goal proposal' })
   expect((await w.state()).question?.text).toBe('goal proposal')
+})
+
+test('a question put to the person and a plan to approve are told, and a dialog no surface draws goes by the words of the engine', async ($, on) => {
+  const w = world(on, { decision: 'ask' })
+  const text = async () => (await w.state()).question?.text
+  await $.session.start(START)
+  await $.session.state({ status: 'waiting', waitingFor: 'input needed' })
+  await draws($, 'u1', 'AskUserQuestion', { questions: [{ question: 'Tea or coffee?', header: 'Drink', options: [{ label: 'Tea', description: '' }, { label: 'Coffee', description: '' }], multiSelect: false }] })
+  expect(await text()).toBe('Tea or coffee?')
+  await $.session.state({ status: 'busy' })
+  await $.tool.check({ tool: 'ExitPlanMode', input: { plan: '# Plan' }, tool_use_id: 'u2' } as never)
+  await $.session.state({ status: 'waiting', waitingFor: 'permission prompt' })
+  expect(await text()).toBe('Approve the plan?')
+  await $.session.state({ status: 'idle' })
+  await $.session.state({ status: 'waiting', waitingFor: 'permission prompt' })
+  expect(await text()).toBe('permission prompt')
 })
 
 test("a subagent's calls, requests and turns leave the main thread's as they are", async ($, on) => {

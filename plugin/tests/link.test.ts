@@ -77,6 +77,31 @@ test('without a worker nothing is sent, and it is found at a later change', { pl
   expect((await w.state()).topics.map(t => t.label)).toEqual(['Later'])
 })
 
+test('what listens at the address gets nothing before it proves that it knows the token', { plugins: MODS }, async ($, on) => {
+  const w = world(on, { isWorker: false })
+  await $.session.start(START)
+  await w.state()
+  await $.session.end({ reason: 'other', sessionId: 's1', resume: {} } as never)
+  expect(w.requests).toEqual([])
+  // Asked with nothing that tells of the token or of the session, by a nonce of its own each time.
+  expect(w.hellos.length).toBe(2)
+  expect(new Set(w.hellos.map(h => h.url)).size).toBe(2)
+  for (const h of w.hellos) expect([Object.keys(h.headers), h.state]).toEqual([[], undefined])
+
+  w.now.isWorker = true
+  await $.session.start(START)
+  await w.state()
+  expect(seen(w.requests)).toEqual(['GET /s1/actions', 'POST /s1'])
+})
+
+test('no request follows a redirect', async ($, on) => {
+  const w = world(on)
+  await $.session.start(START)
+  await w.state()
+  await $.session.end({ reason: 'other', sessionId: 's1', resume: {} } as never)
+  expect([...w.hellos, ...w.requests].map(r => r.redirect)).toEqual(['manual', 'manual', 'manual', 'manual'])
+})
+
 test('a worker of another version is left alone', async ($, on) => {
   const w = world(on, { address: { ...ADDRESS, version: ADDRESS.version + 1 } })
   await $.session.start(START)
@@ -171,6 +196,20 @@ test('a refused action says why, until the next one', { plugins: MODS }, async (
   })
   await w.ask({ type: 'reply', topic: 'Fix the parser', text: 'yes' })
   expect((await w.state()).refusal).toBeNull()
+})
+
+test('a refused reply names its topic, at once or when the turn it waited for ends', { plugins: MODS }, async ($, on) => {
+  const w = world(on)
+  await $.session.start(START)
+  await w.ask({ type: 'reply', topic: 'Another', text: 'yes' })
+  expect((await w.state()).refusal).toMatchObject({ action: 'reply', topic: 'Another', reason: 'No open topic has this name' })
+  await w.ask({ type: 'reply', topic: 'Fix the parser', text: 'yes' })
+  expect((await w.state()).refusal).toBeNull()
+  await says($, 'refused', { at: NOW + 5, topic: 'Fix the parser', text: 'yes', reason: 'A task is due' })
+  expect((await w.state()).refusal).toEqual({ at: NOW + 5, action: 'reply', topic: 'Fix the parser', reason: 'A task is due' })
+  // Forgotten by the mod, it was told all the same.
+  await says($, 'refused', null)
+  expect((await w.state()).refusal?.topic).toBe('Fix the parser')
 })
 
 test('an action whose mod is absent is refused in words', async ($, on) => {
