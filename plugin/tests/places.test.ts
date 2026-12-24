@@ -56,6 +56,28 @@ test('git is read again after a turn, and after a changing tool where it worked,
   expect(statusRuns(w.calls)).toEqual(['/work/app', '/work/app', '/work/lib'])
 })
 
+test('what git did not tell stays as it last did, and is unknown until it told', { plugins: MODS }, async ($, on) => {
+  const w = world(on)
+  const place = async () => {
+    const [p] = (await w.state()).places
+    return p && [p.name, p.branch, p.staged, p.modified, p.untracked]
+  }
+  const end = () => $.turn.complete({ answer: '', durationMs: 5, isAborted: false, turnId: 't', reason: 'answer' })
+  await $.session.start(START)
+  await says($, 'trail', [entry('/work/app', NOW, { active: true })])
+  expect(await place()).toEqual(['app', null, null, null, null])
+  w.now.git['/work/app'] = repo('main', ' M a.ts\n')
+  await end()
+  expect(await place()).toEqual(['widget', 'main', 0, 1, 0])
+  // The status alone fails, then git altogether.
+  w.now.git['/work/app'] = { ...repo('fix'), status: null }
+  await end()
+  expect(await place()).toEqual(['widget', 'fix', 0, 1, 0])
+  w.now.git = {}
+  await end()
+  expect(await place()).toEqual(['widget', 'fix', 0, 1, 0])
+})
+
 test('past the bound, the places only read leave before those written in', () => {
   const read = Array.from({ length: 20 }, (_, i) => entry(`/read/${i}`, 100 - i))
   const chosen = chosenFrom([...read, entry('/written', 5, { writers: ['main'] }), entry('/here', 1, { active: true })]).map(e => e.path)

@@ -55,29 +55,29 @@ async function readPlace($: $, e: Entry): Promise<void> {
   reading.add(e.path)
   try {
     const at = await $.clock.now()
-    // Outside git there is nothing to read but the name.
-    const copy = e.repo === null ? null : await $.vcs.detect({ path: e.path }).catch(() => null)
-    readings.set(e.path, {
-      at,
-      name: nameOf(e, copy?.remote ?? null),
-      branch: copy?.branch ?? null,
-      remote: copy?.remote ?? null,
-      ...(copy === null ? NO_CHANGES : await changes($, e.path)),
-    })
+    if (e.repo === null) {
+      // Outside git there is nothing to read but the name.
+      readings.set(e.path, { at, name: nameOf(e, null), branch: null, remote: null, staged: 0, modified: 0, untracked: 0 })
+      return
+    }
+    const [copy, counts] = await Promise.all([$.vcs.detect({ path: e.path }).catch(() => null), changes($, e.path)])
+    // What git did not tell this time stays as it last did.
+    const was = readings.get(e.path)
+    const { branch, remote } = copy ?? was ?? { branch: null, remote: null }
+    const { staged, modified, untracked } = counts ?? was ?? { staged: null, modified: null, untracked: null }
+    readings.set(e.path, { at, name: nameOf(e, remote), branch, remote, staged, modified, untracked })
   } finally {
     reading.delete(e.path)
   }
 }
 
-const NO_CHANGES = { staged: 0, modified: 0, untracked: 0 }
-
-// `$.vcs.status` answers only for the session's own repository, and does not tell staged from modified.
+// Null when git did not answer. `$.vcs.status` answers only for the session's own repository, and does not tell staged from modified.
 async function changes($: $, path: string) {
   try {
     const r = await $.process.run(['git', '--no-optional-locks', 'status', '--porcelain'], { cwd: path, timeoutMs: GIT_TIMEOUT_MS })
-    return r.exitCode === 0 ? countsFrom(String(r.stdout)) : NO_CHANGES
+    return r.exitCode === 0 ? countsFrom(String(r.stdout)) : null
   } catch {
-    return NO_CHANGES
+    return null
   }
 }
 
