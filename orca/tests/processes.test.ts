@@ -1,9 +1,11 @@
 import { assert, test } from 'orca/testing'
 
 import { nameOf, statOf, totalTicks } from '../src/sources/machine/linux-processes'
+import { roleOf } from '../src/sources/machine/role'
 import { readingOf, startProcesses, terminalsOf, windowsProcesses } from '../src/sources/processes'
 import type { Process, ProcessReading } from '../src/sources/processes'
 
+const part = (name: string, cpu: number, memoryMib: number, count = 1) => ({ name, cpu, memoryMib, count })
 const proc = (pid: number, parent: number, name: string, cpu = 0, memoryMib = 0): Process => ({ pid, parent, name, cpu, memoryMib })
 
 test('an agent is one row for its whole tree, the rest is grouped by name', () => {
@@ -22,16 +24,70 @@ test('an agent is one row for its whole tree, the rest is grouped by name', () =
       { terminalId: 'term_a', pid: 10, agent: 'Fix the login' },
       { terminalId: 'term_b', pid: 20, agent: null },
       { terminalId: 'term_gone', pid: 99, agent: 'Ended' },
-    ]
+    ],
+    10_000
   )
   assert.deepEqual(rows, [
-    { name: 'Fix the login', kind: 'agent', sessionId: null, terminalId: 'term_a', cpu: 5.5, memoryMib: 605, count: 3 },
-    { name: 'browser', kind: 'app', sessionId: null, cpu: 5, memoryMib: 3000, count: 2 },
-    { name: 'node', kind: 'app', sessionId: null, cpu: 0.5, memoryMib: 50, count: 1 },
-    { name: 'bash', kind: 'app', sessionId: null, cpu: 0, memoryMib: 5, count: 1 },
-    { name: 'init', kind: 'app', sessionId: null, cpu: 0, memoryMib: 0, count: 1 },
+    { name: 'Fix the login', kind: 'agent', sessionId: null, terminalId: 'term_a', cpu: 5.5, memoryMib: 605, count: 3, parts: [part('claude', 2, 500), part('node', 3.5, 100), part('bash', 0, 5)] },
+    { name: 'browser', kind: 'app', sessionId: null, cpu: 5, memoryMib: 3000, count: 2, parts: [part('browser', 5, 3000, 2)] },
+    { name: 'node', kind: 'app', sessionId: null, cpu: 0.5, memoryMib: 50, count: 1, parts: [] },
+    { name: 'bash', kind: 'app', sessionId: null, cpu: 0, memoryMib: 5, count: 1, parts: [] },
+    { name: 'init', kind: 'app', sessionId: null, cpu: 0, memoryMib: 0, count: 1, parts: [] },
   ])
   assert.deepEqual(byTerminal, { term_a: { cpu: 5.5, memoryMib: 605, processes: 3 }, term_b: { cpu: 0, memoryMib: 5, processes: 1 } })
+})
+
+test('a browser is told apart by what its processes are for, and a Node script by its name', () => {
+  const processes = [
+    proc(1, 0, 'browser', 1, 300),
+    { ...proc(2, 1, 'browser', 0, 400), kind: 'pages' },
+    { ...proc(3, 1, 'browser', 0, 500), kind: 'pages' },
+    { ...proc(4, 1, 'browser', 20, 100), kind: 'graphics' },
+    proc(10, 0, 'bash'),
+    { ...proc(11, 10, 'node', 0, 50), script: 'vite' },
+    { ...proc(12, 10, 'browser', 0, 90), kind: 'pages' },
+    proc(13, 10, 'browser', 0, 10),
+  ]
+  const { rows } = readingOf(processes, [{ terminalId: 't', pid: 10, agent: 'Agent' }], 10_000)
+  assert.deepEqual(rows.map(r => r.parts), [
+    // 20% of the processors is more than 9% of the memory.
+    [part('graphics', 20, 100), part('pages', 0, 900, 2), part('main process', 1, 300)],
+    // An agent's browser is one part.
+    [part('browser', 0, 100, 2), part('vite', 0, 50), part('bash', 0, 0)],
+  ])
+})
+
+test('eight parts at most, the rest as one', () => {
+  const tree = (n: number) => [proc(1, 0, 'shell'), ...Array.from({ length: n - 1 }, (_, i) => proc(i + 2, 1, `p${i}`, 0, 100 - i))]
+  const names = (n: number) => readingOf(tree(n), [{ terminalId: 't', pid: 1, agent: 'Agent' }], 10_000).rows[0]!.parts
+  assert.deepEqual([names(8).length, names(8).at(-1)!.name], [8, 'shell'])
+  assert.deepEqual([names(10).length, names(10).at(-1)], [8, part('3 more', 0, 93 + 92, 3)])
+})
+
+test('what a process is for is read from its command line, and nothing else of it shows', () => {
+  const kind = (line: string, comm?: string) => roleOf('browser', line, comm).kind
+  assert.equal(kind('/opt/b/browser --type=renderer --lang=en'), 'pages')
+  assert.equal(kind('/opt/b/browser --type=renderer --extension-process --lang=en'), 'extensions')
+  assert.equal(kind('/opt/b/browser\0--type=gpu-process\0--x\0'), 'graphics')
+  assert.equal(kind('/opt/b/browser --type=utility --utility-sub-type=network.mojom.NetworkService'), 'network service')
+  assert.equal(kind('/opt/b/browser --type=utility --utility-sub-type=a token'), 'utility')
+  assert.equal(kind('/opt/b/tool\0--type=hunter2\0'), undefined)
+  assert.equal(kind('/opt/b/tool\0--type=constructor\0'), undefined)
+  assert.equal(kind('/opt/b/browser -contentproc -isForBrowser -appDir /opt/b/browser 16 tab', 'Isolated Web Co'), 'pages')
+  assert.equal(kind('/opt/b/browser -contentproc -isForBrowser -appDir /opt/b/browser 2 tab', 'WebExtensions'), 'extensions')
+  assert.equal(kind('/opt/b/browser\0https://example.org/tab\0'), undefined)
+  const script = (...args: string[]) => roleOf('node', ['/usr/bin/node', ...args, ''].join('\0')).script
+  assert.equal(script('/w/node_modules/vite/bin/vite.js', '--port', '1'), 'vite')
+  assert.equal(script('/w/node_modules/.bin/some-server'), 'some-server')
+  assert.equal(script('/w/node_modules/@acme/tool/dist/cli.js'), 'tool')
+  assert.equal(script('--watch', 'apps/worker/dist/main.js', '--token=hunter2'), 'worker')
+  assert.equal(script('--import', 'file:///w/hook.mjs', 'scripts/sync.ts'), 'sync')
+  assert.equal(script('-e', 'fetch("https://example.org/hunter2.js")'), undefined)
+  assert.equal(script('--eval', 'hunter2.js'), undefined)
+  assert.equal(script('hunter2'), undefined)
+  assert.equal(script('/w/' + 'x'.repeat(40) + '.js'), undefined)
+  assert.equal(roleOf('node', '"C:\\Program Files\\nodejs\\node.exe" "C:\\w\\node_modules\\vite\\bin\\vite.js" --port 1').script, 'vite')
+  assert.deepEqual(roleOf('python3', 'python3\0/w/main.py\0'), {})
 })
 
 test('only the first programs by processor or by memory are kept', () => {
@@ -84,10 +140,10 @@ test('linux: programs are named as people know them', () => {
 test('windows: the idle time is left out and names lose their extension', () => {
   assert.deepEqual(
     windowsProcesses([
-      { pid: 0, parentPid: 0, name: 'System Idle Process', cpu: 91, memRss: 8 },
-      { pid: 4100, parentPid: 900, name: 'Code.exe', cpu: 1.5, memRss: 204800 },
+      { pid: 0, parentPid: 0, name: 'System Idle Process', cpu: 91, memRss: 8, command: '' },
+      { pid: 4100, parentPid: 900, name: 'Code.exe', cpu: 1.5, memRss: 204800, command: '"C:\\Program Files\\Code\\Code.exe" --type=renderer --lang=en' },
     ]),
-    [{ pid: 4100, parent: 900, name: 'Code', cpu: 1.5, memoryMib: 200 }]
+    [{ pid: 4100, parent: 900, name: 'Code', kind: 'pages', cpu: 1.5, memoryMib: 200 }]
   )
 })
 
