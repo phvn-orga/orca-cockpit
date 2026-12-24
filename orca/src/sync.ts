@@ -17,11 +17,16 @@ export const oneAtATime = (run: () => Promise<void>): (() => Promise<void>) => {
       return running
     }
     running = (async () => {
-      do {
-        isAskedAgain = false
-        await run()
-      } while (isAskedAgain)
-    })().finally(() => (running = null))
+      try {
+        do {
+          isAskedAgain = false
+          await run()
+        } while (isAskedAgain)
+      } finally {
+        // In the same step as the last check: asked after it, a new run starts.
+        running = null
+      }
+    })()
     return running
   }
 }

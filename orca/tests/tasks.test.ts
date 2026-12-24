@@ -120,6 +120,29 @@ test('every change is drawn at once, then Todoist is read again', async () => {
   await w.running.stop()
 })
 
+test('a reading that began before a change does not undo it, and another follows', async () => {
+  const w = await side([task({ id: 'a' }), task({ id: 'b' })])
+  const { read } = w.todoist
+  let give = () => {}
+  // What Todoist held when it was asked, given once the test says so.
+  w.todoist.read = async () => {
+    const held = await read()
+    await new Promise<void>(done => (give = done))
+    return held
+  }
+  const synced = w.request('todoist.sync')
+  await wait()
+  await w.request('task.close', { id: 'b' })
+  await w.request('task.add', { text: 'New' })
+  const before = { posts: w.posts.length, active: w.active.length }
+  give()
+  await wait()
+  assert.deepEqual([w.ids(), w.posts.length, w.active.length, w.reads()], [['a', 'q'], before.posts, before.active, 3])
+  give()
+  assert.deepEqual([await synced, w.ids(), w.active.at(-1)], [{ ok: true }, ['a', 'q'], ['a', 'q']])
+  await w.running.stop()
+})
+
 test('a refused change draws nothing new', async () => {
   const w = await side([task({ id: 'a' })], { closeTask: true, quickAdd: true, deleteTask: true })
   assert.deepEqual([await w.request('task.close', { id: 'a' }), await w.request('task.add', { text: 'x' }), await w.request('task.delete', { id: 'a', isNow: true })], [{ ok: false }, { ok: false, task: null }, { ok: false }])
