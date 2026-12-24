@@ -1,0 +1,12 @@
+{
+  "name": "orca-cockpit",
+  "owner": { "name": "phvn-orga" },
+  "allowCrossMarketplaceDependenciesOn": ["topics", "auto-model", "cache-keeper", "session-trail", "ci-watch", "coach"],
+  "plugins": [
+    {
+      "name": "orca-cockpit",
+      "source": "./plugin",
+      "description": "The Claude Code side of the orca-cockpit panel for Orca."
+    }
+  ]
+}
