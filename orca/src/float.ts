@@ -123,8 +123,11 @@ export function drawMenu() {
 let toastEl: HTMLElement
 let toastTimer: ReturnType<typeof setTimeout> | undefined
 
-/** Says a word at the bottom for a moment, with a way back when `undo` is given. */
-export function toast(text: string, undo?: () => void, tone: 'good' | 'bad' = 'good') {
+let isLasting = false
+
+/** Says a word at the bottom for a moment, with a way back when `undo` is given; `isKept` leaves it until the person does something. */
+export function toast(text: string, undo?: () => void, tone: 'good' | 'bad' = 'good', isKept = false) {
+  isLasting = isKept
   toastEl.innerHTML = `${icon(tone === 'good' ? 'check' : 'circle-alert', 14, 2.2)}<span>${esc(text)}</span>${undo ? '<button class="b q">Undo</button>' : ''}`
   toastEl.style.setProperty('--c', `var(--${tone})`)
   toastEl.hidden = false
@@ -132,8 +135,10 @@ export function toast(text: string, undo?: () => void, tone: 'good' | 'bad' = 'g
   const button = $('button', toastEl)
   if (button) button.onclick = () => (hide(), undo?.())
   clearTimeout(toastTimer)
-  toastTimer = setTimeout(hide, undo ? UNDO_MS : 5000)
+  if (!isKept) toastTimer = setTimeout(hide, undo ? UNDO_MS : 5000)
 }
+
+const leaveToast = () => void (isLasting && (toastEl.hidden = true))
 
 /** Puts the floating layer in the panel and listens. Called once. */
 export function startFloat(root: HTMLElement) {
@@ -160,8 +165,10 @@ export function startFloat(root: HTMLElement) {
     showTip(el.dataset.tip ?? '', el)
   })
   root.addEventListener('focusout', hideTip)
+  root.addEventListener('keydown', leaveToast)
   root.addEventListener('pointerdown', e => {
     hideTip()
+    leaveToast()
     if (menu && !isInMenu(e.target) && !menu.anchor()?.contains(e.target as Node)) closeMenu()
   })
   // The page moved under them.

@@ -42,6 +42,10 @@ export const clock = (ms: number) => {
 export const dayClock = (ms: number, now: number) =>
   new Date(ms).toDateString() === new Date(now).toDateString() ? clock(ms) : `${new Date(ms).toLocaleDateString('en-GB', { weekday: 'short' })} ${clock(ms)}`
 
+/** The same for a time past, by its date once its weekday could be another week's: `12 Dec 14:00`. */
+export const pastClock = (ms: number, now: number) =>
+  now - ms < 6 * 86_400_000 ? dayClock(ms, now) : `${new Date(ms).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} ${clock(ms)}`
+
 /** `claude-opus-5-5` reads `Opus 5.5`, `opus` reads `Opus`; anything else stays as it is. */
 export const modelName = (id: string) => {
   const m = /^(?:claude-)?([a-z]+)(?:-(\d+)(?:-(\d{1,2}))?)?(?:-\d{8})?(?:\[.*\])?$/.exec(id)

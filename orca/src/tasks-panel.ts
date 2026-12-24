@@ -3,12 +3,13 @@
 
 import './protocol'
 import type { SessionState } from './api'
-import { addRequest, changeOf, draftOf, dueOf, fieldsOfTask, inboxOf, newDraft, readDraft, withChange, withPick } from './compose'
+import { addRequest, changeOf, draftOf, dueOf, fieldsOfTask, inboxOf, isTouched, newDraft, readDraft, withChange, withPick } from './compose'
 import type { Account, Draft, Fields } from './compose'
 import { $, byName, toggleFold } from './dom'
 import type { Change, Due, Task } from './model'
 import type { SendTo } from './protocol'
 import { bandsOf, blockingIn, daysBetween, dueParts, dueText, localClock, pausedIn, pressingOf } from './today'
+import { whenAsked } from './ui'
 import type { Need, PanelContext, TabPart } from './ui'
 import { OFFERS_AT, coachSheet, isSameRules, offersAt, offersMenu, rulesOf, settingOf, withOffer } from './view/coach'
 import type { SettingKey, Sheet } from './view/coach'
@@ -33,10 +34,11 @@ const hourOf = (text: string) => {
 export function createTasksPanel(ctx: PanelContext): TabPart {
   const folded = new Set<string>()
   const done = new Set<string>()
-  const ui: TasksUi = { view: 'today', folded, label: null, adding: null, editing: null, menu: null, done }
+  const editing = new Map<string, Draft>()
+  const ui: TasksUi = { view: 'today', folded, label: null, adding: null, editing, menu: null, done }
   let sheet: Sheet | null = null
-  /** The edited task as it stood, its description whole: what saving compares the card with. */
-  let edited: Task | null = null
+  /** The edited tasks as they stood, their description whole: what saving compares their card with. */
+  const edited = new Map<string, Task>()
   /** Tasks drawn as a change on its way to Todoist leaves them. */
   const pending = new Map<string, Task>()
   let closeFloat: (() => void) | null = null
@@ -64,6 +66,7 @@ export function createTasksPanel(ctx: PanelContext): TabPart {
       paused: pausedIn(list, state?.coach ?? null, ctx.now()),
       sent: ctx.live().sent,
       coach: state ? (state.coach ?? undefined) : null,
+      pausing: ctx.asked().pause && { isOn: ctx.asked().pause!.value === 'on', when: whenAsked(state) },
       more: ctx.todo().moreTasks,
       status: ctx.todo().status,
       readAt: ctx.todo().tasksAt,
@@ -152,18 +155,29 @@ export function createTasksPanel(ctx: PanelContext): TabPart {
   // ---- The card ----
 
   const setDraft = (draft: Draft) => {
-    ui[draft.taskId === null ? 'adding' : 'editing'] = draft
+    if (draft.taskId === null) ui.adding = draft
+    else editing.set(draft.taskId, draft)
     ctx.draw()
+  }
+
+  const openEdit = (was: Task, draft: Draft) => {
+    edited.set(was.id, was)
+    setDraft(draft)
+  }
+
+  /** Another card opens, or another view: the edits where nothing changed close, the others stay. */
+  const closeUntouched = () => {
+    for (const [id, draft] of editing) if (!isTouched(draft, edited.get(id) ?? null)) editing.delete(id)
   }
 
   const startEdit = async (id: string) => {
     // The panel holds the first line of a description only: saving from it would cut the rest.
     const task = await orca.plugin.request('task.get', { id }).catch(() => null)
     if (!task) return refused('This task could not be read, try again')
-    edited = task
-    ui.adding = null
-    ui.editing = draftOf(task, account())
-    drawAndFocus('edt')
+    if (ui.adding && !isTouched(ui.adding, null)) ui.adding = null
+    closeUntouched()
+    if (!editing.has(id)) openEdit(task, draftOf(task, account()))
+    drawAndFocus(`edt-${id}`)
   }
 
   const endCard = (draft: Draft) => {
@@ -174,7 +188,7 @@ export function createTasksPanel(ctx: PanelContext): TabPart {
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
       ctx.draw()
     } else {
-      ui.editing = null
+      editing.delete(draft.taskId)
       drawAndFocus(`edit-${draft.taskId}`)
     }
   }
@@ -191,7 +205,7 @@ export function createTasksPanel(ctx: PanelContext): TabPart {
     if (!task) {
       refused(`Todoist refused: ${read.title}`)
       // What was typed comes back, unless another task is being typed by now.
-      if (!ui.adding) setDraft(draft)
+      if (!ui.adding || !isTouched(ui.adding, null)) setDraft(draft)
       return
     }
     show(!!task.due)
@@ -204,13 +218,12 @@ export function createTasksPanel(ctx: PanelContext): TabPart {
   const submit = async (draft: Draft) => {
     if (draft.taskId === null) return add(draft)
     const read = readDraft(draft, account(), today())
-    const was = edited
+    const was = edited.get(draft.taskId)
     if (!read.title || !was) return
     const change = changeOf(was, draft, read, account())
     endCard(draft)
-    if (!Object.keys(change).length || (await update(was, change)) || ui.editing) return
-    edited = was
-    setDraft(draft)
+    if (!Object.keys(change).length || (await update(was, change)) || editing.has(was.id)) return
+    openEdit(was, draft)
   }
 
   const remove = async (draft: Draft) => {
@@ -225,7 +238,9 @@ export function createTasksPanel(ctx: PanelContext): TabPart {
 
   // ---- The menus ----
 
-  const draftOfCard = (card: 'new' | 'edit') => (card === 'new' ? ui.adding : ui.editing)
+  const draftOfCard = (card: string) => (card === 'new' ? ui.adding : (editing.get(card) ?? null))
+  /** The draft of the card an element is in; that of a new task outside any. */
+  const draftAt = (el: Element) => draftOfCard(el.closest<HTMLElement>('[data-card]')?.dataset.card ?? 'new')
   /** What a menu changes, as it stands; null once it is gone. */
   const fieldsIn = (to: Menu['to']): Fields | null => {
     if ('taskId' in to) {
@@ -366,10 +381,6 @@ export function createTasksPanel(ctx: PanelContext): TabPart {
 
   // ---- The coach ----
 
-  const pause = async (length: string | null) => {
-    if (!(await ctx.act({ type: 'coachPause', length })).ok) refused('The session does not answer')
-  }
-
   const closeSheet = () => {
     closeOffers()
     sheet = null
@@ -478,7 +489,7 @@ export function createTasksPanel(ctx: PanelContext): TabPart {
   const setView = (view: TasksUi['view']) => {
     closeMenu()
     ui.view = view
-    ui.editing = null
+    closeUntouched()
     // The card of a new task takes the place of the way to the backlog.
     drawAndFocus(view === 'today' && ui.adding ? 'qa' : 'bkl')
     drawThen(() => byName('bkl')?.closest('.scroll')?.scrollTo(0, 0))
@@ -488,7 +499,7 @@ export function createTasksPanel(ctx: PanelContext): TabPart {
 
   const onClick = (target: Element): boolean => {
     // A click beside an empty card puts it away.
-    if (ui.adding && !ui.adding.text.trim() && !target.closest('.cmp,.pop')) endCard(ui.adding)
+    if (ui.adding && !isTouched(ui.adding, null) && !target.closest('.cmp,.pop')) endCard(ui.adding)
     const el = target.closest<HTMLElement>('[data-a],[data-x]')
     if (!el) {
       if (!(target instanceof HTMLInputElement) || target.dataset.in !== 'rule') return false
@@ -507,10 +518,10 @@ export function createTasksPanel(ctx: PanelContext): TabPart {
     }
     const { a: action = '', v: value = '', id = '' } = el.dataset
     if (ui.menu && choose(ui.menu, action, el)) return true
-    const draft = el.closest('[data-f="card-new"]') ? ui.adding : ui.editing
+    const draft = draftAt(el)
     switch (action) {
       case 'menu':
-        openMenu(value as MenuKind, id ? { taskId: id } : { card: el.dataset.to as 'new' | 'edit' })
+        openMenu(value as MenuKind, id ? { taskId: id } : { card: el.dataset.to ?? 'new' })
         return true
       case 'done':
         void complete(id)
@@ -541,7 +552,7 @@ export function createTasksPanel(ctx: PanelContext): TabPart {
         return true
       case 'pause':
       case 'resume':
-        void pause(action === 'pause' ? '1h' : null)
+        ctx.choose('pause', action === 'pause' ? 'on' : 'off', { type: 'coachPause', length: action === 'pause' ? '1h' : null })
         return true
       case 'settings': {
         const coach = session()?.coach
@@ -580,7 +591,7 @@ export function createTasksPanel(ctx: PanelContext): TabPart {
 
   const onInput = (el: HTMLInputElement | HTMLTextAreaElement): boolean => {
     const { menu } = ui
-    const draft = el.closest('[data-f="card-edit"]') ? ui.editing : ui.adding
+    const draft = draftAt(el)
     switch (el.dataset.in) {
       case 'title':
         setDraft(draft ? { ...draft, text: el.value } : newDraft(account(), el.value))
@@ -631,7 +642,7 @@ export function createTasksPanel(ctx: PanelContext): TabPart {
     if (el instanceof HTMLInputElement && el.dataset.in === 'rule' && onRuleKey(e, el)) return true
     const { menu } = ui
     if (e.key === 'Enter' && el.dataset.in === 'title') {
-      const draft = el.closest('[data-f="card-edit"]') ? ui.editing : ui.adding
+      const draft = draftAt(el)
       if (draft) void submit(draft)
       return true
     }
@@ -641,7 +652,8 @@ export function createTasksPanel(ctx: PanelContext): TabPart {
     }
     if (e.key !== 'Escape') return false
     // With a menu open, the shell closes it and keeps the key.
-    const draft = ui.editing ?? ui.adding
+    const open = [ui.adding, ...editing.values()].filter(d => d !== null)
+    const draft = el.closest('[data-card]') ? draftAt(el) : open.length === 1 ? open[0] : null
     if (sheet) closeSheet()
     else if (draft) endCard(draft)
     else return false
@@ -662,7 +674,7 @@ export function createTasksPanel(ctx: PanelContext): TabPart {
     const isRule = el.dataset.in === 'rule'
     if (e.type === 'focusin') {
       if (el.dataset.in === 'title' && !ui.adding) {
-        ui.editing = null
+        closeUntouched()
         ui.adding = newDraft(account())
         drawAndFocus('qa')
         return true
@@ -692,7 +704,7 @@ export function createTasksPanel(ctx: PanelContext): TabPart {
     if (ready.length) queueMicrotask(() => ready.forEach(act => act()))
     if (!ctx.todo().tasks) return noTasks(ctx.todo().status)
     settleSave()
-    if (ui.editing && !taskOf(ui.editing.taskId ?? '')) ui.editing = null
+    for (const id of editing.keys()) if (!taskOf(id)) editing.delete(id)
     if (ui.menu && !fieldsIn(ui.menu.to)) queueMicrotask(() => closeMenu(false))
     const d = data()
     const coach = session()?.coach

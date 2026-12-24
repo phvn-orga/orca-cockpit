@@ -13,7 +13,7 @@ import { icon } from '../icons'
 import type { IconName } from '../icons'
 import type { Task } from '../model'
 import { dueParts, isPaused, localClock } from '../today'
-import { tip } from '../ui'
+import { spinner, tip } from '../ui'
 
 export type RuleSet = { block: string[]; except: string[] }
 export type SettingKey = keyof RuleSet
@@ -209,12 +209,16 @@ export const pauseOf = (coach: SessionCoach, now: number) => {
   return `Paused until ${clock(until)}${localClock(until).day === localClock(now).day ? '' : ' tomorrow'}`
 }
 
+/** A pause (`isOn`) or its end that was asked for, and when it applies. */
+export type Pausing = { isOn: boolean; when: string }
+
 /** The coach's row. `coach` is null without a live session that says how it stands. */
-export const coachRow = (coach: SessionCoach | null, blocking: number, now: number) => {
+export const coachRow = (coach: SessionCoach | null, blocking: number, now: number, pausing?: Pausing) => {
   const row = (text: string, buttons: string, color = '') => `<div class="co" data-s="coach"><b>Coach</b><em${color ? ` style="--c:${color}"` : ''}>${text}</em>${buttons}</div>`
   if (!coach) return row('Waiting for a Claude Code session', '')
   const settings = `<button class="ib" data-a="settings" data-f="set" aria-label="Coach settings" ${tip('Coach settings')}>${icon('settings', 15)}</button>`
-  const pause = (label: string, action: string) => `<button class="b q" data-a="${action}" data-f="pause">${label}</button>`
+  const pause = (label: string, action: string) => `<button class="b q" data-a="${action}" data-f="pause"${pausing ? ' disabled' : ''}>${label}</button>`
+  if (pausing) return row(`<span role="status">${spinner()}${pausing.isOn ? 'Pauses' : 'Resumes'} ${pausing.when}</span>`, (pausing.isOn ? pause('Pause 1h', 'pause') : pause('Resume', 'resume')) + settings)
   const paused = pauseOf(coach, now)
   if (paused) return row(paused, pause('Resume', 'resume') + settings)
   if (coach.isFree) return row('Off for this conversation', pause('Resume', 'resume') + settings)

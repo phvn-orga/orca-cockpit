@@ -215,6 +215,7 @@ button.ag:hover { background: var(--hov); }
 .box p { margin: 0 0 8px; line-height: 1.5; }
 .box h4 { margin: 12px 0 4px; font-size: 12px; font-weight: 550; color: var(--mut); }
 .acts2 { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.box .wai { display: flex; align-items: center; gap: 7px; margin: 8px 0 0; }
 .held { padding: 9px 10px; margin: 2px 0 10px; border: 1px solid var(--line2); border-radius: var(--r); background: var(--bg); }
 .held b { display: flex; align-items: center; gap: 6px; font-weight: 600; }
 .held > b svg { color: var(--warni); }
@@ -223,6 +224,7 @@ button.ag:hover { background: var(--hov); }
 .thr i { position: absolute; inset: 0 auto 0 0; border-radius: 9px; background: var(--warni); }
 .thr u { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--fg); }
 .pick { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto 14px; gap: 8px; align-items: center; width: calc(100% + 12px); margin: 0 -6px; padding: 5px 6px; border-radius: var(--rs); transition: background-color var(--mo); }
+.days .pick { grid-template-columns: 82px minmax(0, 1fr) auto 14px; }
 .pick:hover { background: var(--hov); }
 .pick time { color: var(--mut); }
 .box .pd { margin: 2px 0 8px; padding: 9px 11px; border: 1px solid var(--line2); border-radius: var(--r); background: var(--bg); }
@@ -257,6 +259,9 @@ button.ag:hover { background: var(--hov); }
 .sent { display: flex; gap: 8px; margin-top: 10px; color: var(--mut); overflow-wrap: anywhere; white-space: pre-line; }
 .sent svg { margin-top: 3px; color: var(--good); }
 .sent b { display: block; font-weight: 550; color: var(--fg); }
+.sent > .sp { margin-top: 4px; }
+.sent.bad svg { color: var(--bad); }
+.sent q { display: block; margin-top: 4px; color: var(--fg); user-select: text; }
 .ask :is(.rbt, .rpl) { width: 100%; margin: 0; border: 0; border-top: 1px solid var(--line); border-radius: 0; }
 .ask .rbt { height: 34px; }
 .ask .rbt:focus-visible { outline-offset: -2px; }
@@ -289,6 +294,7 @@ button.wt:hover { background: var(--hov); }
 .pl .row > span:nth-child(2) { color: var(--mut); width: 78px; flex: none; }
 .pl .row .v { margin-left: 0; flex: 1; color: var(--fg); }
 .pl .row .v > :last-child:not(:first-child) { margin-left: auto; }
+.pl .row :is(b, .t) { flex: none; }
 .pl .row b { font-size: 12px; }
 .pl .det .st span:last-child { margin-left: auto; color: var(--mut); white-space: nowrap; }
 .pl .det .b { margin-top: 8px; }
@@ -301,7 +307,8 @@ button.wt:hover { background: var(--hov); }
 .sec[data-k=tasks] .gh { height: 30px; background: var(--body); border-bottom: 1px solid var(--line); }
 .sec[data-k=tasks] .g + .g .gh, .sec[data-k=tasks] .gb + * { border-top: 1px solid var(--line); }
 .co { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 6px 0 12px; border-bottom: 1px solid var(--line); font-size: 12px; }
-.co b { font-weight: 600; }
+.co b { flex: none; font-weight: 600; }
+.co em span { display: flex; align-items: center; gap: 7px; white-space: nowrap; }
 .co em { margin-right: auto; font-style: normal; color: var(--c, var(--mut)); font-weight: 550; }
 .addr { display: flex; align-items: stretch; border-bottom: 1px solid var(--line); }
 .addr .cmp { flex: 1; }
@@ -525,6 +532,7 @@ button.pr:hover { background: var(--hov); }
 .tip { position: absolute; z-index: 11; width: max-content; max-width: min(260px, calc(100% - 16px)); padding: 5px 8px; border-radius: var(--rs); background: var(--fg); color: var(--bg); font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; pointer-events: none; }
 .toast { position: absolute; left: 50%; bottom: calc(var(--foot, 80px) + 14px); translate: -50%; z-index: 10; display: flex; align-items: center; gap: 8px; width: max-content; max-width: calc(100% - 24px); min-height: 36px; padding: 6px 12px; border-radius: var(--rl); background: var(--pop); color: var(--orca-popover-foreground); border: 1px solid var(--line2); box-shadow: 0 12px 28px -10px rgb(0 0 0 / .5); }
 .toast > svg { color: var(--c); }
+.toast > span { white-space: pre-line; overflow-wrap: anywhere; }
 .toast .b { margin-right: -6px; }
 .hl { animation: hl 1.8s cubic-bezier(.22, 1, .36, 1); }
 @keyframes hl { 0%, 55% { box-shadow: inset 0 0 0 2px var(--foc); background-color: var(--sel); } }

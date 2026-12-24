@@ -115,3 +115,10 @@ test('the suggestions name their groups once, with the one Enter takes selected'
   assert.match(html, /id="ac-1"[^>]*aria-selected="true"/)
   assert.equal(html.match(/aria-selected="true"/g)?.length, 1)
 })
+
+test('a pause asked for shows until the session makes it, and is not asked twice', () => {
+  const row = coachRow(coach(), 1, NOW, { isOn: true, when: 'after this turn' })
+  assert.match(row, /Pauses after this turn/)
+  assert.match(row, /data-a="pause"[^>]* disabled/)
+  assert.match(coachRow(coach({ pausedUntil: NOW + 3_600_000 }), 1, NOW, { isOn: false, when: 'in a moment' }), /Resumes in a moment.*data-a="resume"[^>]* disabled/)
+})

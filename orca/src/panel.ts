@@ -5,14 +5,17 @@
 // variables.
 
 import './protocol'
-import type { Action } from './api'
+import type { Action, SessionRefusal } from './api'
 import { isModel } from './api'
+import { stillAsked, withAsk } from './asked'
+import type { AskedKey } from './asked'
 import type { Domain } from './assess'
 import { $, byName, morph, toggleFold } from './dom'
 import { closeMenu, checkTip, drawMenu, hideTip, isInMenu, isMenuOpen, openMenu, showPoint, startFloat, toast } from './float'
 import { ago } from './format'
 import { EMPTY_LIVE, EMPTY_TODO } from './model'
-import type { Attention, Live, Todo } from './model'
+import type { Attention, Live, SessionView, Todo } from './model'
+import { dropReply, noReplies, refuseReply, replyKey, startReply, takeBack } from './replies'
 import type { Curve } from './spark'
 import { STYLE } from './styles'
 import { createTasksPanel } from './tasks-panel'
@@ -22,7 +25,7 @@ import type { Metric, SortBy } from './view/machine'
 import { needsYou } from './view/needs'
 import { quotasFoot, quotasOf } from './view/quotas'
 import { readsBadge, readsTab } from './view/reads'
-import { replyKey, sessionTab, topicKey } from './view/session'
+import { sessionTab, topicKey } from './view/session'
 import type { SessionUi } from './view/session'
 import { FRAME, badge, isTab, nextTab, sessionMark, tabBar } from './view/shell'
 import { dot } from './ui'
@@ -45,10 +48,11 @@ const opened = new Set<string>()
 /** What the person folded or unfolded, by key; the groups (`g-`) are kept across restarts. */
 let folds: Record<string, boolean> = {}
 const isOpen = (key: string, byDefault = false) => folds[key] ?? byDefault
-const sessionUi: SessionUi = { isOpen, replying: null, drafts: {}, sent: {}, asked: {}, cpu: [] }
-/** The session the CPU readings and the refusal below are about. */
+const sessionUi: SessionUi = { ...noReplies(), isOpen, asked: {}, cpu: [] }
+/** The session the CPU readings are about. */
 let shownId: string | null = null
-let refusedAt = 0
+/** When each session's last refusal heard was: one that came while another was shown is told on the way back. */
+const heard = new Map<string, number>()
 /** A topic to open once its session is the one shown. */
 let answering: { sessionId: string; topic: string } | null = null
 
@@ -172,20 +176,24 @@ async function ask(action: Action, done = '') {
   return ok
 }
 
-/** Shows what the person chose until the session's next state says it, or for a few seconds. */
-async function choose(key: keyof SessionUi['asked'], value: string, action: Action) {
-  sessionUi.asked[key] = value
+/** Shows what the person chose until the session's state says it, or its refusal. */
+async function choose(key: AskedKey, value: string, action: Action) {
+  const v = live.session
+  // Asked already, it waits for the session: a second press would queue it twice.
+  if (!v || sessionUi.asked[v.sessionId]?.[key]?.value === value) return
+  const asked = withAsk(sessionUi.asked[v.sessionId] ?? {}, key, value, v.state)
+  sessionUi.asked[v.sessionId] = asked
   draw()
-  const clear = () => {
-    if (sessionUi.asked[key] !== value) return
-    delete sessionUi.asked[key]
-    draw()
-  }
-  if (await ask(action)) setTimeout(clear, 4000)
-  else clear()
+  if (await ask(action)) return
+  const { [key]: now, ...others } = sessionUi.asked[v.sessionId] ?? {}
+  if (now === asked[key]) sessionUi.asked[v.sessionId] = others
+  draw()
 }
 
-const openPage = (url: string) => void orca.plugin.request('open', { url }).catch(() => ({ ok: false })).then(({ ok }) => ok || toast('Orca could not open the page', undefined, 'bad'))
+async function openPage(url: string) {
+  const { ok, reason = 'Orca could not open the page' } = await orca.plugin.request('open', { url }).catch(() => ({ ok: false, reason: undefined }))
+  if (!ok) toast(reason, undefined, 'bad')
+}
 
 const pick = (sessionId: string) => void orca.plugin.request('session.pick', { sessionId, isFocused: true }).catch(() => ({ ok: false })).then(({ ok }) => ok || toast('Orca could not show this session', undefined, 'bad'))
 
@@ -197,7 +205,7 @@ function needOf(a: Attention, now: number): Need {
   const need = { id: a.id, title: a.title, detail: [a.detail, since].filter(Boolean).join(', ') }
   if (a.kind === 'checks') {
     const { url } = a
-    return { ...need, icon: 'x', tone: 'bad', button: url ? 'Open run' : 'Show', run: () => (url ? openPage(url) : (pick(a.sessionId), show('session'))) }
+    return { ...need, icon: 'x', tone: 'bad', button: url ? 'Open run' : 'Show', run: () => (url ? void openPage(url) : (pick(a.sessionId), show('session'))) }
   }
   const { topic } = a
   if (topic === null) return { ...need, icon: 'user', tone: 'warn', button: 'Answer', run: () => (pick(a.sessionId), show('session')) }
@@ -237,24 +245,39 @@ function openReply(key: string) {
 }
 
 function closeReply(key: string) {
-  sessionUi.replying = null
-  sessionUi.drafts[key] = ''
+  dropReply(sessionUi, key)
   drawNow()
   byName(`rb-${key}`)?.focus({ preventScroll: true })
 }
 
 async function sendReply(key: string) {
-  const text = (sessionUi.drafts[key] ?? '').trim()
   const v = live.session
-  if (!text || !v || !key.startsWith(`${v.sessionId}:`)) return
-  if (!(await ask({ type: 'reply', topic: key.slice(v.sessionId.length + 1), text }, 'Reply sent to the session'))) return
-  sessionUi.sent[key] = { text, at: Date.now() }
-  closeReply(key)
+  if (!v || !key.startsWith(`${v.sessionId}:`)) return
+  const topic = key.slice(v.sessionId.length + 1)
+  const reply = startReply(sessionUi, key, Date.now(), v.state?.topics.find(t => t.label === topic)?.updatedAt ?? 0)
+  if (!reply) return
+  draw()
+  const isTaken = await ask({ type: 'reply', topic, text: reply.text })
+  reply.isSending = false
+  if (!isTaken) takeBack(sessionUi, key, [reply], 'The session does not answer')
+  // The field stays for what was typed meanwhile, or came back.
+  if (sessionUi.replying === key && !sessionUi.drafts[key] && !sessionUi.failed[key]) closeReply(key)
+  else draw()
+}
+
+/** A reply came back: its topic unfolds, and a word stays until the person acts, whatever tab they are on. */
+function showRefused(v: SessionView, { topic = '', reason }: SessionRefusal, text: string) {
+  const found = v.state?.topics.find(t => t.label === topic)
+  folds['g-topics'] = true
+  folds[topicKey(v.sessionId, topic)] = true
+  if (found?.state === 'done') folds['topics-done'] = true
+  // A topic that is gone has no field to give the text back in.
+  toast(`Reply to “${topic}” not sent. ${reason}${found ? '' : `\n${text}`}`, undefined, 'bad', true)
 }
 
 // ---- Events ----
 
-const ctx: PanelContext = { live: () => live, todo: () => todo, now: () => Date.now(), draw, drawNow: () => drawNow(true), toast, act, float: openMenu, show }
+const ctx: PanelContext = { live: () => live, todo: () => todo, now: () => Date.now(), draw, drawNow: () => drawNow(true), toast, act, choose: (...asked) => void choose(...asked), asked: () => sessionUi.asked[live.session?.sessionId ?? ''] ?? {}, float: openMenu, show }
 const tasks: TabPart = createTasksPanel(ctx)
 
 /** Folds or unfolds what a button holds. */
@@ -279,7 +302,7 @@ const ACTIONS: Record<string, (value: string, el: HTMLElement) => void> = {
   need: v => needs.find(n => n.id === v)?.run(),
   open: (_, el) => {
     if (el.dataset.read) opened.add(el.dataset.read)
-    openPage(el.dataset.url ?? '')
+    void openPage(el.dataset.url ?? '')
     draw()
   },
   session: v => {
@@ -289,7 +312,7 @@ const ACTIONS: Record<string, (value: string, el: HTMLElement) => void> = {
   },
   task: v => tasks.reveal(v),
   pin: v => void (isModel(v) && choose('pin', v, { type: 'pin', model: v })),
-  unpin: () => void ask({ type: 'auto' }, 'Back to auto'),
+  unpin: () => void choose('pin', '', { type: 'auto' }),
   again: () => void ask({ type: 'askAgain' }, 'The classifier reads the last prompt again'),
   warm: v => void choose('warm', v, { type: 'keepWarm', isOn: v !== 'off', limit: v === 'off' ? null : v }),
   unfollow: v => void ask({ type: 'closePlace', path: v }, 'This session no longer follows it'),
@@ -355,8 +378,7 @@ function onLeave(e: Event) {
   const key = (e.target as HTMLElement).dataset.reply
   const to = (e as FocusEvent).relatedTarget
   if (key === undefined || sessionUi.replying !== key || sessionUi.drafts[key]?.trim() || (to instanceof Element && to.closest('.rpl')) || !document.hasFocus()) return
-  sessionUi.replying = null
-  sessionUi.drafts[key] = ''
+  dropReply(sessionUi, key)
   draw()
 }
 
@@ -379,33 +401,49 @@ function onEvent(e: Event) {
 
 // ---- What comes in ----
 
+/** When the worker last said anything of the state (ms). It does with every reading of the machine, each two seconds. */
+let heardAt = 0
+let isReading = false
+/** How long its silence lasts before it is asked: it was not up yet, or another took its place and does not know a panel is open. */
+const SILENCE_MS = 10_000
+
+/** Asks the worker for what it knows, unless it says it by itself. */
+async function read(now = Date.now()) {
+  if (isReading || now - heardAt < (isRead ? SILENCE_MS : 1000)) return
+  isReading = true
+  await Promise.all([orca.plugin.request('state').then(receive, () => {}), isTodoRead || orca.plugin.request('todoist').then(receiveTodo, () => {})]).finally(() => (isReading = false))
+}
+
 /** How many readings the session's small CPU curve covers. */
 const CPU_READINGS = 30
 
 function receive(next: Live) {
   live = next
   isRead = true
+  heardAt = Date.now()
   const v = live.session
   const refusal = v?.state?.refusal
   if (v?.sessionId !== shownId) {
     shownId = v?.sessionId ?? null
     sessionUi.cpu = []
-    sessionUi.asked = {}
-    refusedAt = refusal?.at ?? 0
   }
   if (v?.resources) sessionUi.cpu = [...sessionUi.cpu, v.resources.cpu].slice(-CPU_READINGS)
-  if (refusal && refusal.at > refusedAt) {
-    refusedAt = refusal.at
-    toast(refusal.reason, undefined, 'bad')
+  if (v && refusal) {
+    const text = refuseReply(sessionUi, v.sessionId, refusal)
+    if (text !== null) showRefused(v, refusal, text)
+    // The one a session is first seen with is old news.
+    else if (refusal.at > (heard.get(v.sessionId) ?? refusal.at)) toast(refusal.reason, undefined, 'bad')
   }
-  const { asked } = sessionUi
-  if (asked.pin && v?.state?.autoModel?.pin === asked.pin) delete asked.pin
+  if (v) heard.set(v.sessionId, Math.max(heard.get(v.sessionId) ?? 0, refusal?.at ?? 0))
+  if (v && sessionUi.asked[v.sessionId]) sessionUi.asked[v.sessionId] = stillAsked(sessionUi.asked[v.sessionId]!, v, Date.now())
   draw()
   answerTopic()
 }
 
+let isTodoRead = false
 function receiveTodo(next: Todo) {
   todo = next
+  isTodoRead = true
   draw()
 }
 
@@ -444,8 +482,7 @@ function start() {
   orca.plugin.on('state', receive)
   orca.plugin.on('todoist', receiveTodo)
   orca.plugin.on('notice', n => toast(n.text, undefined, 'bad'))
-  void orca.plugin.request('state').then(receive, () => {})
-  void orca.plugin.request('todoist').then(receiveTodo, () => {})
+  void read()
 
   // Orca says when the focused workspace or one of its agents changed: the worker reads them again.
   let syncing: ReturnType<typeof setTimeout> | undefined
@@ -458,7 +495,7 @@ function start() {
   sync()
 
   // Durations and countdowns move with the clock.
-  setInterval(draw, 1000)
+  setInterval(() => (void read(), draw()), 1000)
   document.addEventListener('visibilitychange', () => (hideTip(), draw()))
 }
 

@@ -5,7 +5,8 @@
 // `data-f` names an element across redraws, for the morphing and the focus;
 // `data-x` is the key of what a button folds; `data-tip` its tooltip.
 
-import type { Action } from './api'
+import type { Action, SessionState } from './api'
+import type { Asked, AskedKey } from './asked'
 import { esc } from './format'
 import { icon } from './icons'
 import type { Live, Todo } from './model'
@@ -26,6 +27,10 @@ export type PanelContext = {
   toast(text: string, undo?: () => void, tone?: 'good' | 'bad'): void
   /** Queues an action on the session shown, or on any live one for `coachRefresh`. */
   act(action: Action): Promise<{ ok: boolean }>
+  /** The same for what the session's state will show: awaited until it does, or until it refuses. */
+  choose(key: AskedKey, value: string, action: Action): void
+  /** What the session shown is still to do of it. */
+  asked(): Asked
   /** Opens a menu next to an element; `html` is asked again at each draw; the returned function closes it. */
   float(anchor: () => Element | null, html: () => string, onClose?: () => void): () => void
   /** Shows a tab, and scrolls to an element inside it. */
@@ -52,6 +57,8 @@ export type IsOpen = (key: string, byDefault?: boolean) => boolean
 export const chevron = `<span class="cv">${icon('chevron-down', 14)}</span>`
 export const spinner = (color = '') => `<i class="sp"${color ? ` style="color:${color}"` : ''}></i>`
 export const tip = (text: string) => `data-tip="${esc(text)}"`
+/** When what was asked of a session applies: its commands wait for the turn to end. */
+export const whenAsked = (state: Pick<SessionState, 'turn'> | null) => (state?.turn?.isRunning ? 'after this turn' : 'in a moment')
 /** A small label; `html` is markup. */
 export const tag = (html: string, color = '') => `<span class="t"${color ? ` style="--c:${color}"` : ''}>${html}</span>`
 export const count = (n: number) => `<span class="n">${n}</span>`
