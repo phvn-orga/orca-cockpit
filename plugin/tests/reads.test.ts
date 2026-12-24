@@ -11,7 +11,7 @@ const listed = (title: string, rel = 'mine') => ({ slug: `slug-${title}`, title,
 
 /** An artifacts server of one report, its articles read by the ids given at each call. */
 const server = (read: () => string[]) => (tool: string, args: Record<string, unknown>) => {
-  if (tool === 'list_artifacts') return JSON.stringify({ artifacts: [listed('Reading 2027-W02'), listed('Notes')], note: 'More follow.' })
+  if (tool === 'list_artifacts') return JSON.stringify({ artifacts: [listed('Reading 2027-W02'), listed('Reading list'), listed('Notes')], note: 'More follow.' })
   if (args.slug !== 'slug-Reading 2027-W02') throw new Error('unknown')
   if (tool === 'read_file') {
     const articles = [{ id: 'a', title: 'An article', section: 'News', first: true }, { id: 'b', title: 'Another', section: 'Tools' }, { title: 'no id' }]

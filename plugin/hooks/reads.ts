@@ -87,6 +87,8 @@ export function reportsOf(answer: any, prefix: string): Listed[] {
     if (a?.rel !== 'mine' || typeof a.title !== 'string' || !a.title.startsWith(prefix)) continue
     if (typeof a.slug !== 'string' || typeof a.url !== 'string') continue
     const week = a.title.slice(prefix.length).trim()
+    // Another artifact may start the same way.
+    if (!/^\d{4}-W\d{2}$/.test(week)) continue
     if (!byWeek.has(week)) byWeek.set(week, { week, slug: a.slug, url: a.url })
   }
   return [...byWeek.values()].sort((a, b) => (a.week < b.week ? 1 : -1)).slice(0, MAX_REPORTS)
