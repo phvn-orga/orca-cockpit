@@ -1,0 +1,35 @@
+{
+  "manifestVersion": 2,
+  "id": "cockpit",
+  "name": "orca-cockpit",
+  "version": "0.1.0",
+  "description": "Beside the agents: what needs you, each session's work, your tasks, the machine and the Claude quotas.",
+  "engines": { "orca": ">=1.4.321" },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "orca/src/worker.ts",
+  "contributes": {
+    "panels": [
+      { "id": "cockpit", "title": "Cockpit", "icon": "gauge", "entry": "orca/src/panel.ts", "ui": "html", "whenHidden": "keep" }
+    ],
+    "commands": [{ "id": "open", "title": "Show the cockpit" }],
+    "statusBarItems": [
+      { "id": "needs", "icon": "bell", "tone": "warning", "tooltip": "What waits for you in the agents' sessions", "command": "open" }
+    ],
+    "events": [
+      { "on": "workspace.changed" },
+      { "on": "workspace.created" },
+      { "on": "workspace.removed" },
+      { "on": "agent.status.changed" }
+    ]
+  },
+  "capabilities": [
+    { "kind": "storage:own" },
+    { "kind": "workspace:read" },
+    { "kind": "workspace:write" },
+    { "kind": "workspace:create" },
+    { "kind": "agent:read" },
+    { "kind": "agent:launch" },
+    { "kind": "terminal:send" }
+  ]
+}

@@ -1,0 +1,7 @@
+node_modules/
+# Written by Orca and by Claude Code when they load the plugin
+.orca/
+plugin/.claude-plugin/types/
+.claude/settings.local.json
+# Notes of the design tool, kept on the machine
+.impeccable/
