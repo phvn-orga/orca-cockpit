@@ -15,8 +15,13 @@
 //   POST   /v1/sessions/{id}          body: SessionState      -> 204
 //   GET    /v1/sessions/{id}/actions  long poll               -> 200 ActionsReply
 //   DELETE /v1/sessions/{id}          the session ended       -> 204
+//   GET    /v1/hello?nonce={hex}      no token                -> 200 HelloReply
 //
-// Every request carries TOKEN_HEADER, the address file's token, and
+// The address file outlives a worker that was killed, and another program may
+// then hold its port. So a session first asks /v1/hello with a random nonce,
+// and sends its token and its state only to what answers `proofOf` both.
+//
+// Every other request carries TOKEN_HEADER, the address file's token, and
 // VERSION_HEADER, the sender's API_VERSION. The worker answers 401 to a wrong
 // token and 426 to another version, and a session leaves alone an address
 // file of another version: an unknown version is refused, never guessed at.
@@ -60,6 +65,8 @@ export const addressFrom = (text: string): Address | null => {
 
 export const baseUrl = (a: Address): string => `http://${API_HOST}:${a.port}`
 export const sessionPath = (sessionId: string): string => `/v1/sessions/${encodeURIComponent(sessionId)}`
+/** `nonce` in hexadecimal, 32 to 128 digits, new at each request. */
+export const helloPath = (nonce: string): string => `/v1/hello?nonce=${nonce}`
 export const actionsPath = (sessionId: string): string => `${sessionPath(sessionId)}/actions`
 
 export const headersFor = (a: Address): Record<string, string> => ({
@@ -68,10 +75,22 @@ export const headersFor = (a: Address): Record<string, string> => ({
   'content-type': 'application/json',
 })
 
-export type Route = { name: 'state' | 'actions' | 'end'; sessionId: string }
+export type Route = { name: 'state' | 'actions' | 'end'; sessionId: string } | { name: 'hello'; nonce: string }
+
+export type HelloReply = { proof: string }
+
+/** What only a holder of the token can answer to a nonce: its HMAC-SHA-256 under the token, in hexadecimal. */
+export const proofOf = async (token: string, nonce: string): Promise<string> => {
+  const bytes = (text: string) => new TextEncoder().encode(text)
+  const key = await crypto.subtle.importKey('raw', bytes(token), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
+  const signed = await crypto.subtle.sign('HMAC', key, bytes(nonce))
+  return [...new Uint8Array(signed)].map(b => b.toString(16).padStart(2, '0')).join('')
+}
 
 /** The route a request names, or null. `path` may carry a query string, which is ignored. */
 export const routeOf = (method: string, path: string): Route | null => {
+  const hello = /^\/v1\/hello\?nonce=([0-9a-f]{32,128})$/.exec(path)
+  if (hello) return method.toUpperCase() === 'GET' ? { name: 'hello', nonce: hello[1] as string } : null
   const m = /^\/v1\/sessions\/([^/?#]+)(\/actions)?(?:[?#].*)?$/.exec(path)
   if (!m) return null
   let sessionId: string
@@ -259,9 +278,10 @@ export type SessionPlace = {
   isCurrent: boolean
   /** The session wrote there, rather than only read. */
   isWritten: boolean
-  staged: number
-  modified: number
-  untracked: number
+  /** How many files; the three are null together when git never said, which is not the same as no change. */
+  staged: number | null
+  modified: number | null
+  untracked: number | null
 }
 
 /** The coach mod: what blocks, and its two settings as written. */
@@ -286,7 +306,13 @@ export type ReadReport = { week: string; url: string; headline: string; articles
 export type TerminalFocus = 'focused' | 'blurred' | 'unknown'
 
 /** The panel's last action that was refused, and why, in words for the person. */
-export type SessionRefusal = { at: number; action: Action['type']; reason: string }
+export type SessionRefusal = {
+  at: number
+  action: Action['type']
+  reason: string
+  /** The topic of a refused `reply`. The refusal can come long after the action: a reply waits for the running turn to end. */
+  topic?: string
+}
 
 /**
  * Everything a session tells the worker, whole at each post: the worker keeps
