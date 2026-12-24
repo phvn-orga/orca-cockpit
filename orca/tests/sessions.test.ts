@@ -1,7 +1,7 @@
 import { assert, test } from 'orca/testing'
 
-import { ENTRY_KEEP_MS, awaitedOf, pickNow, sessionsOf, viewOf, withEnd, withState } from '../src/sessions'
-import type { Around, Entries } from '../src/sessions'
+import { ENTRY_KEEP_MS, awaitedOf, pickNow, sessionsOf, viewOf, withEnd, withFront, withState } from '../src/sessions'
+import type { Around, Entries, Fronts } from '../src/sessions'
 import { agent, checks, entry, place, roster, state, topic, unread } from './worker-fixtures'
 
 const AROUND: Around = { place: unread, awaited: () => ({}), resourcesOf: () => null }
@@ -49,6 +49,44 @@ test('a session that does not say counts as used when it was last active', () =>
   const agents = [agent('quiet', { stateStartedAt: 900 }), agent('asked', { stateStartedAt: 100 }), agent('blurred', { stateStartedAt: 100 })]
   const entries: Entries = new Map([['asked', entry({ turn: { isRunning: true, startedAt: 950, tool: null } })], ['blurred', blurred(920)]])
   assert.deepEqual(ids(sessionsOf(roster({ w1: agents }), 'w1', entries)), ['asked', 'blurred', 'quiet'])
+})
+
+/** What Orca said of w1's terminals in front, one reading after another, from 1000 on. */
+const front = (...readings: string[][]): Fronts => readings.reduce<Fronts>((all, ids, i) => withFront(all, 'w1', ids.map(id => `term-${id}`), 1000 + i), new Map())
+
+test('the tab in front comes first when its session does not say, whatever the others do', () => {
+  const list = (fronts: Fronts, entries: Entries = new Map()) => ids(sessionsOf(roster({ w1: [agent('a'), agent('b', { stateStartedAt: 9000 }), agent('c')] }), 'w1', entries, fronts))
+  assert.deepEqual(list(front(['a'])), ['a', 'b', 'c'])
+  assert.deepEqual(list(front(['a'], ['c'])), ['c', 'a', 'b'])
+  // The one left says it lost the focus, and had it last.
+  assert.deepEqual(list(front(['a'], ['c']), new Map([['a', blurred(990)]])), ['c', 'a', 'b'])
+  assert.deepEqual(list(front(['a'], ['c'], ['a']), new Map([['a', focused(1002)]])), ['a', 'c', 'b'])
+  // A plain terminal in front: the last session stays.
+  assert.deepEqual(list(front(['b'], ['c'], ['shell'])), ['c', 'b', 'a'])
+})
+
+test("a session's own word passes what Orca says of a group with a file in front", () => {
+  const list = sessionsOf(roster({ w1: [agent('first', { stateStartedAt: 9000 }), agent('left')] }), 'w1', new Map([['first', blurred(500)], ['left', blurred(900)]]), front(['left'], ['first']))
+  assert.deepEqual(ids(list), ['left', 'first'])
+})
+
+test('of several groups, the one gone to last comes first, else the most active', () => {
+  const list = (fronts: Fronts) => ids(sessionsOf(roster({ w1: [agent('a', { stateStartedAt: 1 }), agent('b', { stateStartedAt: 2 }), agent('c', { stateStartedAt: 9000 })] }), 'w1', new Map(), fronts))
+  assert.deepEqual(list(front(['a', 'b'])), ['b', 'a', 'c'])
+  assert.deepEqual(list(front(['c', 'b'], ['a', 'b'])), ['a', 'b', 'c'])
+})
+
+test('a pick ends when Orca shows another tab, not when another session works', () => {
+  const picked = { sessionId: 'b', at: 1000, workspaceId: 'w1' }
+  const now = (fronts: Fronts) => pickNow(sessionsOf(roster({ w1: [agent('a', { stateStartedAt: 9000 }), agent('b'), agent('c')] }), 'w1', new Map(), fronts), 'w1', picked, fronts)
+  assert.equal(now(front(['a'])), picked)
+  assert.equal(now(front(['a'], ['b'])), picked)
+  assert.equal(now(front(['a'], ['c'])), null)
+})
+
+test('a reading that says the same changes nothing', () => {
+  const first = front(['a'])
+  assert.equal(withFront(first, 'w1', ['term-a'], 5000), first)
 })
 
 test("the panel shows the focused workspace's session, whatever the others do", () => {

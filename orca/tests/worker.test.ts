@@ -8,6 +8,7 @@ import { actionsFrom, actionsPath, addressFrom, addressPath, baseUrl, headersFor
 import type { SessionPlace, SessionState } from '../src/api'
 import type { Live, Machine } from '../src/model'
 import { EMPTY_LIVE } from '../src/model'
+import { FRONT_MS } from '../src/sources/front'
 import type { Todoist } from '../src/todoist'
 import activate, { POST_MAX, SERIES_KEEP, SOURCES, deactivate, forPanel, withReading } from '../src/worker'
 import { agent, checks, entry, place, state, task, topic, unread, until, wait } from './worker-fixtures'
@@ -44,6 +45,7 @@ const start = async (options: { agents?: Record<string, ReturnType<typeof agent>
   const followed: { places: SessionPlace[]; awaited: unknown[]; work: string | null } = { places: [], awaited: [], work: null }
   const emits = {} as { machine: (m: Machine) => void; processes: (p: any) => void; forge: () => void }
   let failed: string | null = null
+  let inFront: string | null = null
   let onWrite = () => {}
   const begin = (name: string) => (running.add(name), () => void running.delete(name))
   const sources: typeof SOURCES = {
@@ -65,6 +67,11 @@ const start = async (options: { agents?: Record<string, ReturnType<typeof agent>
     },
     runCli: async (command, args) => {
       ran.push([command, ...args])
+      if (args[0] === 'terminal' && inFront) {
+        const panes = { type: 'terminal', handle: inFront, leafId: 'l' }
+        const root = { type: 'group', activeTabId: 't', tabs: [{ tabId: 't', activeLeafId: 'l', panes }] }
+        return { code: 0, stdout: JSON.stringify({ ok: true, result: { visualLayouts: [{ root }] } }), stderr: '', isMissing: false }
+      }
       const plugins = [
         { pluginKey: 'local.cockpit', status: 'pending' },
         { pluginKey: 'acme.cockpit', status: 'running' },
@@ -95,6 +102,9 @@ const start = async (options: { agents?: Record<string, ReturnType<typeof agent>
     poll,
     context,
     end: (sessionId: string) => fetch(baseUrl(at) + sessionPath(sessionId), { method: 'DELETE', headers: headersFor(at) }),
+    /** The person goes to a terminal. */
+    goTo: (terminalId: string) => void (inFront = terminalId),
+    asked: () => ran.filter(r => r[1] === 'terminal').length,
     fail: (branch: string) => void (failed = branch),
     live: () => worker.request('state'),
     states: () => worker.posts.filter(p => p.event === 'state').map(p => p.payload as Live),
@@ -258,6 +268,44 @@ onWorker('a session picked in another workspace shows, its terminal in front whe
   await w.worker.request('session.pick', { sessionId: 'a', isFocused: true })
   assert.deepEqual([(await w.live()).session!.sessionId, w.host.callsOf('terminal.focus')], ['a', [{ terminalId: 'term-a' }]])
 })
+
+onWorker(
+  'the panel follows the tab in front, whether its session says its focus or not, and a pick holds until the next one',
+  async w => {
+    const shows = (id: string) => until(() => w.states().at(-1)?.session?.sessionId === id, `the panel shows ${id}`)
+    await w.post('a', { focus: 'focused', focusedAt: 1000 })
+    w.goTo('term-a')
+    assert.equal((await w.live()).session!.sessionId, 'a')
+    // Its activity is no visit.
+    w.agents.w1 = [agent('a'), agent('c', { stateStartedAt: Date.now() }), agent('d')]
+    await w.worker.emit('agent.status.changed', { workspaceId: 'raw', workspaceListId: 'w1', paneKey: 'p', state: 'working', receivedAt: 1 })
+    await w.post('a', { focus: 'blurred', focusedAt: 1000 })
+    assert.equal((await w.live()).session!.sessionId, 'a')
+    w.goTo('term-c')
+    await shows('c')
+    w.goTo('term-d')
+    await shows('d')
+    await w.worker.request('session.pick', { sessionId: 'a' })
+    await wait(FRONT_MS + 200)
+    assert.deepEqual([(await w.live()).session!.sessionId, (await w.live()).session!.isManual], ['a', true])
+    w.goTo('term-c')
+    await shows('c')
+  },
+  { agents: { w1: [agent('a'), agent('c'), agent('d')], w2: [agent('b')] } },
+)
+
+onWorker(
+  'Orca is not asked what is in front when every session says its focus, or one is alone',
+  async w => {
+    await w.post('a', { focus: 'focused', focusedAt: 2 })
+    await w.post('c', { focus: 'blurred', focusedAt: 1 })
+    await w.live()
+    await w.worker.emit('workspace.changed', { context: w.context('w2') })
+    await wait(FRONT_MS + 200)
+    assert.equal(w.asked(), 0)
+  },
+  { agents: { w1: [agent('a'), agent('c')], w2: [agent('b')] } },
+)
 
 onWorker('an action reaches a session that listens, and no other', async w => {
   await w.post('a', {})

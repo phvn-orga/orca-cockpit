@@ -20,6 +20,18 @@ export const holdPowerShell = () => {
   }
 }
 
+/**
+ * Every process, as the package reads them. It asks in a command of two lines,
+ * which the session only runs once an empty line follows: without one, neither
+ * this command nor any later one is ever answered.
+ */
+export const readProcesses = async () => {
+  const asked = si.processes()
+  // The package writes its command within the current tick.
+  setImmediate(() => void powerShell(''))
+  return (await asked).list
+}
+
 const DISKS = 'Get-CimInstance Win32_PerfRawData_PerfDisk_PhysicalDisk | Select-Object Name,DiskReadBytesPersec,DiskWriteBytesPersec | ConvertTo-Json -Compress'
 // The package's own reading never comes back on a machine without a default route.
 const GATEWAY = "(Get-NetRoute -DestinationPrefix '0.0.0.0/0' | Sort-Object { $_.RouteMetric + $_.InterfaceMetric } | Select-Object -First 1).NextHop"
@@ -35,27 +47,43 @@ export const diskCounters = (json: string): { name: string; bytes: number[] }[] 
     .map(d => ({ name: d.Name.replace(/^\d+ (?=\S)/, ''), bytes: [d.DiskReadBytesPersec, d.DiskWriteBytesPersec] }))
 }
 
-type Nic = Pick<si.Systeminformation.NetworkInterfacesData, 'iface' | 'type' | 'operstate' | 'internal' | 'virtual'>
-type Stats = Pick<si.Systeminformation.NetworkStatsData, 'iface' | 'rx_sec' | 'tx_sec'>
+// The package keeps one adapter for each hardware address, which a virtual
+// one can share with the card it runs on, and gives no rate for a name with a
+// space (`Ethernet 2`).
+const NICS =
+  '@{ adapters = @(Get-NetAdapter -Physical | Select-Object Name,NdisPhysicalMedium,InterfaceOperationalStatus); counters = @(Get-NetAdapterStatistics | Select-Object Name,ReceivedBytes,SentBytes) } | ConvertTo-Json -Compress -Depth 3'
+
+type RawNics = {
+  adapters: { Name: string; NdisPhysicalMedium: number; InterfaceOperationalStatus: number }[]
+  counters: { Name: string; ReceivedBytes: number; SentBytes: number }[]
+}
+
+/** Windows' numbers for what an adapter runs on: 1 and 9 are Wi-Fi, 10 is Bluetooth. */
+const WIFI = [1, 9]
+const BLUETOOTH = 10
+
+/** The physical network adapters, with their bytes received and sent since boot: none for one that is off. */
+export const nicCounters = (json: string) => {
+  const { adapters, counters }: RawNics = JSON.parse(json)
+  return adapters
+    .filter(a => a.NdisPhysicalMedium !== BLUETOOTH)
+    .map(a => {
+      const c = counters.find(c => c.Name === a.Name)
+      return {
+        name: a.Name,
+        kind: WIFI.includes(a.NdisPhysicalMedium) ? ('wifi' as const) : ('ethernet' as const),
+        link: a.InterfaceOperationalStatus === 1 ? 'up' : 'down',
+        bytes: c && [c.ReceivedBytes, c.SentBytes],
+      }
+    })
+}
+
 type Wifi = Pick<si.Systeminformation.WifiConnectionData, 'iface' | 'signalLevel' | 'txRate'>
 
-export const physicalNics = <T extends Nic>(nics: readonly T[]) => nics.filter(n => !n.internal && !n.virtual && (n.type === 'wired' || n.type === 'wireless'))
-
-export const interfacesOf = (nics: readonly Nic[], stats: readonly Stats[], wifi: readonly Wifi[]): Machine['network']['interfaces'] =>
-  nics.map(nic => {
-    // The package gives null, not a rate, at the first reading.
-    const rate = stats.find(s => s.iface === nic.iface)
-    const kibPerSecond = (bytes: number | null | undefined) => (typeof bytes === 'number' ? tenth(bytes / 1024) : undefined)
-    const link = wifi.find(w => w.iface === nic.iface)
-    return {
-      name: nic.iface,
-      kind: nic.type === 'wireless' ? 'wifi' : 'ethernet',
-      link: nic.operstate,
-      rx_kib_s: kibPerSecond(rate?.rx_sec),
-      tx_kib_s: kibPerSecond(rate?.tx_sec),
-      ...(link ? { wifi: { signal_dbm: link.signalLevel ?? undefined, tx_mbit_s: link.txRate ?? undefined } } : {}),
-    }
-  })
+export const wifiOf = (connections: readonly Wifi[], name: string): Machine['network']['interfaces'][number]['wifi'] => {
+  const link = connections.find(w => w.iface === name)
+  return link && { signal_dbm: link.signalLevel ?? undefined, tx_mbit_s: link.txRate ?? undefined }
+}
 
 export const gpusOf = (controllers: readonly si.Systeminformation.GraphicsControllerData[]): Machine['gpus'] =>
   controllers.map((c, i) => ({
@@ -64,7 +92,8 @@ export const gpusOf = (controllers: readonly si.Systeminformation.GraphicsContro
     usage: c.utilizationGpu,
     temp_c: c.temperatureGpu,
     vram_used_mib: c.memoryUsed,
-    vram_total_mib: c.memoryTotal ?? c.vram ?? undefined,
+    // A virtual machine's card says 0.
+    vram_total_mib: c.memoryTotal ?? (c.vram || undefined),
   }))
 
 export const createWindows = (): Platform => {
@@ -75,15 +104,19 @@ export const createWindows = (): Platform => {
     const counters = diskCounters(await powerShell(DISKS))
     const now = Date.now()
     return counters.map(({ name, bytes }) => {
-      const rate = rates(name, bytes, now)
+      const rate = rates(`disk ${name}`, bytes, now)
       return { name, read_kib_s: rate?.[0], write_kib_s: rate?.[1] }
     })
   }, EVERY_MS)
   const wifi = poll(() => si.wifiConnections(), 15_000)
   const interfaces = poll(async () => {
-    const nics = physicalNics([await si.networkInterfaces(false)].flat())
-    const stats = nics.length ? await si.networkStats(nics.map(n => n.iface).join(',')) : []
-    return interfacesOf(nics, stats, wifi.value() ?? [])
+    const nics = nicCounters(await powerShell(NICS))
+    const now = Date.now()
+    return nics.map(({ bytes, ...nic }) => {
+      const rate = bytes && rates(`net ${nic.name}`, bytes, now)
+      const link = wifiOf(wifi.value() ?? [], nic.name)
+      return { ...nic, rx_kib_s: rate?.[0], tx_kib_s: rate?.[1], ...(link ? { wifi: link } : {}) }
+    })
   }, EVERY_MS)
   // Only NVIDIA's own tool gives readings that change: the others are asked once.
   let controllers: si.Systeminformation.GraphicsControllerData[] | undefined

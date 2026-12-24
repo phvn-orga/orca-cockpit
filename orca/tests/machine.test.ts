@@ -7,7 +7,7 @@ import { poll } from '../src/sources/machine/poll'
 import { probeOf, repliesOf } from '../src/sources/machine/probes'
 import { createRates } from '../src/sources/machine/units'
 import * as windows from '../src/sources/machine/windows'
-import type { Machine } from '../src/model'
+import { firstReading } from './first-reading'
 
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 
@@ -107,26 +107,25 @@ test('windows: disks by their letters, one or several', () => {
   assert.equal(windows.diskCounters('{"Name":"0 C:","DiskReadBytesPersec":1,"DiskWriteBytesPersec":2}').length, 1)
 })
 
-test('windows: physical interfaces with their rates and Wi-Fi link', () => {
-  const nic = (iface: string, type: string, more = {}) => ({ iface, type, operstate: 'up', internal: false, virtual: false, ...more })
-  const nics = windows.physicalNics([nic('Wi-Fi', 'wireless'), nic('Ethernet', 'wired'), nic('vEthernet (WSL)', 'wired', { virtual: true }), nic('Loopback Pseudo-Interface 1', '', { internal: true })])
-  const stats = [
-    { iface: 'Wi-Fi', rx_sec: 2048, tx_sec: 1024 },
-    { iface: 'Ethernet', rx_sec: null as unknown as number, tx_sec: null as unknown as number },
-  ]
-  assert.deepEqual(JSON.parse(JSON.stringify(windows.interfacesOf(nics, stats, [{ iface: 'Wi-Fi', signalLevel: -58, txRate: 866 }]))), [
-    { name: 'Wi-Fi', kind: 'wifi', link: 'up', rx_kib_s: 2, tx_kib_s: 1, wifi: { signal_dbm: -58, tx_mbit_s: 866 } },
-    { name: 'Ethernet', kind: 'ethernet', link: 'up' },
+test('windows: network adapters with their counters, and the Wi-Fi link of the connected one', () => {
+  const json =
+    '{"counters":[{"Name":"Wi-Fi","ReceivedBytes":2048,"SentBytes":1024},{"Name":"vEthernet (WSL)","ReceivedBytes":1,"SentBytes":1}],' +
+    '"adapters":[{"Name":"Wi-Fi","NdisPhysicalMedium":9,"InterfaceOperationalStatus":1},{"Name":"Ethernet 2","NdisPhysicalMedium":14,"InterfaceOperationalStatus":2},{"Name":"Bluetooth Network Connection","NdisPhysicalMedium":10,"InterfaceOperationalStatus":2}]}'
+  assert.deepEqual(windows.nicCounters(json), [
+    { name: 'Wi-Fi', kind: 'wifi', link: 'up', bytes: [2048, 1024] },
+    { name: 'Ethernet 2', kind: 'ethernet', link: 'down', bytes: undefined },
   ])
+  const connected = [{ iface: 'Wi-Fi', signalLevel: -58, txRate: 866 }]
+  assert.deepEqual(windows.wifiOf(connected, 'Wi-Fi'), { signal_dbm: -58, tx_mbit_s: 866 })
+  assert.equal(windows.wifiOf(connected, 'Ethernet 2'), undefined)
 })
 
-test('the machine this runs on gives a first reading', async () => {
-  const machine = await new Promise<Machine>(resolve => {
-    const stop = startMachine(m => {
-      stop()
-      resolve(m)
-    })
-  })
+test('the machine this runs on is read whole', async () => {
+  const isWindows = process.platform === 'win32'
+  // Windows answers one question after the other, and a rate takes two answers.
+  const machine = await firstReading(startMachine, m => m.memory.total_mib !== undefined && m.filesystems.length > 0 && (!isWindows || (m.disks.some(d => d.read_kib_s !== undefined) && m.network.interfaces.some(n => n.rx_kib_s !== undefined))))
   assert.ok(machine.cpu.usage! >= 0 && machine.cpu.usage! <= 100)
   assert.ok(machine.cpu.cores!.length > 0)
+  assert.ok(machine.memory.available_mib! > 0 && machine.memory.available_mib! <= machine.memory.total_mib!)
+  assert.ok(machine.filesystems.every(f => f.available_mib <= f.total_mib))
 })
