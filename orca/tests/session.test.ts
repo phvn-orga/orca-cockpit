@@ -3,18 +3,19 @@ import { assert, test } from 'orca/testing'
 import type { SessionState, SessionTopic } from '../src/api'
 import { EMPTY_TODO } from '../src/model'
 import type { Live, SessionView } from '../src/model'
+import { noReplies } from '../src/replies'
 import { activityOf, contextRows, modelOf, repoOf, sessionTab, topicKey } from '../src/view/session'
 import type { SessionUi } from '../src/view/session'
-import { autoModel, posted, scene, topic, view } from './sample'
+import { autoModel, place, posted, scene, topic, view } from './sample'
 
 const now = Date.now()
 const { live, todo } = scene('busy', now)
-const ui = (over: Partial<SessionUi> = {}, folds: Record<string, boolean> = {}): SessionUi => ({ isOpen: (key, byDefault = false) => folds[key] ?? byDefault, replying: null, drafts: {}, sent: {}, asked: {}, cpu: [], ...over })
+const ui = (over: Partial<SessionUi> = {}, folds: Record<string, boolean> = {}): SessionUi => ({ ...noReplies(), isOpen: (key, byDefault = false) => folds[key] ?? byDefault, asked: {}, cpu: [], ...over })
 const draw = (session: SessionView | null, u = ui(), over: Partial<Live> = {}) => sessionTab({ ...live, session, ...over }, todo, u, now)
 const withState = (over: Partial<SessionState>, more: Partial<SessionView> = {}) => view(now, { state: posted(now, over), ...more })
 /** The tab with one topic, unfolded. */
 const drawTopic = (over: Parameters<typeof topic>[2], state: Parameters<typeof topic>[1] = 'waiting', u: Partial<SessionUi> = {}, more: Partial<SessionView> = {}) =>
-  draw(withState({ topics: [topic('One', state, over)] }, more), ui(u, { [topicKey('s1', 'One')]: true }))
+  draw(withState({ topics: [topic('One', state, over)] }, more), ui(u, { [topicKey('s1', 'One')]: true, 'topics-done': true }))
 
 test('says what the session does: a question first, then its own turn, then Orca’s word', () => {
   const question = { at: 5, header: '', text: '' }
@@ -64,9 +65,37 @@ test('always shows the words of a waiting topic, and what its kind allows', () =
 })
 
 test('shows a reply sent until the topic changes', () => {
-  const sent = { 's1:One': { text: 'Go on', at: now } }
+  const sent = { 's1:One': [{ text: 'Go on', at: now, isSending: false }] }
   assert.ok(drawTopic({ updatedAt: now - 1 }, 'active', { sent }).includes('Go on'))
   assert.ok(!drawTopic({ updatedAt: now + 1 }, 'active', { sent }).includes('Go on'))
+})
+
+test('says a reply was not sent, on a topic closed meanwhile too', () => {
+  const failed = (isBack: boolean) => ({ 's1:One': { text: 'Go on', reason: 'No open topic has this name', isBack } })
+  const back = drawTopic({}, 'done', { failed: failed(true), drafts: { 's1:One': 'Go on' } })
+  assert.ok(back.includes('<b>Not sent</b>No open topic has this name') && back.includes('>Go on</textarea>') && !back.includes('<q>'))
+  assert.ok(drawTopic({}, 'active', { failed: failed(false), drafts: { 's1:One': 'Another' } }).includes('<q>Go on</q>'))
+  assert.ok(!drawTopic({}, 'done').includes('data-a="reply"'))
+})
+
+test('never shows as clean a place git said nothing of', () => {
+  const drawn = (n: number | null) => draw(withState({}, { places: [place('web', { isCurrent: true, staged: n, modified: n, untracked: n })] }))
+  assert.ok(drawn(null).includes('Changes unknown') && !drawn(0).includes('Changes unknown'))
+})
+
+test('tells a pull request its branch moved on from', () => {
+  const pr = { number: 9, state: 'merged', isDraft: false, base: 'main', url: 'https://example.com/9', hasMoved: true } as const
+  const drawn = (isOpen: boolean) => draw(withState({}, { places: [place('web', { isCurrent: true, pr })] }), ui({}, { 'g-places': isOpen }))
+  assert.ok(drawn(true).includes('into main, new commits since'))
+  // Folded, the band names the work that goes on, not what was merged.
+  assert.ok(drawn(false).includes('pay-in-three-parts') && !drawn(false).includes('#9'))
+})
+
+test('dates the picks of another day', () => {
+  const [d] = autoModel(now).history
+  const drawn = (at: number) => draw(withState({ autoModel: autoModel(now, { history: [{ ...d!, at }] }) }), ui({}, { 's1:model': true }))
+  assert.match(drawn(now), /<time>\d\d:\d\d</)
+  assert.match(drawn(now - 9 * 86_400_000), /class="days".*<time>\d+ \S+ \d\d:\d\d</)
 })
 
 test('leaves out what is not known', () => {

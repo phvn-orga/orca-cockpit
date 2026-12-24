@@ -4,27 +4,23 @@
 
 import type { ContextCategory, ModelName, SessionAgent, SessionCache, SessionDecision, SessionHeld, SessionTopic, WorkSize } from '../api'
 import { MODELS } from '../api'
-import { capital, clock, compact, countdown, dayClock, esc, modelName, plural, size, spent } from '../format'
+import { capital, clock, compact, countdown, dayClock, esc, modelName, pastClock, plural, size, spent } from '../format'
 import { icon } from '../icons'
 import type { IconName } from '../icons'
 import type { AgentState, ForgeStatus, JobState, Live, Place, PlaceChecks, PlacePr, SessionChoice, SessionView, Todo, Work, WorkItem } from '../model'
+import { replyKey, unread } from '../replies'
+import type { Replies, SentReply } from '../replies'
 import { spark } from '../spark'
 import { chevron, choice, count, dot, empty, fold, group, meter, opens, spinner, tag, tip } from '../ui'
 import type { IsOpen } from '../ui'
 
-export type SessionUi = {
+export type SessionUi = Replies & {
   isOpen: IsOpen
-  /** The reply being written, by `replyKey`: the one whose field is open, what each holds, and what was sent and when. */
-  replying: string | null
-  drafts: Record<string, string>
-  sent: Record<string, { text: string; at: number }>
   /** What the person just chose, shown until the session answers. */
   asked: { warm?: string; pin?: string }
   /** The session's recent CPU readings, oldest first. */
   cpu: number[]
 }
-
-export const replyKey = (sessionId: string, topic: string) => `${sessionId}:${topic}`
 
 // ---- What the session does ----
 
@@ -143,20 +139,20 @@ function heldBox(held: SessionHeld, kept: string) {
 /** How many past decisions show, the latest. */
 const PICKS_SHOWN = 6
 
-const past = (d: SessionDecision, isOpen: IsOpen, key: string) => {
+const past = (d: SessionDecision, isOpen: IsOpen, key: string, now: number) => {
   const isHeld = d.heldReason !== null && d.source === 'auto'
   const mark = isHeld ? heldTag() : d.source === 'pin' ? pinned() : '<span></span>'
   const note = isHeld ? heldText(d.wanted, d.kept, d.heldReason ?? '') : d.wanted !== d.kept ? `The classifier wanted ${modelName(d.wanted)}` : ''
   return fold(
     isOpen(`${key}${d.at}`),
     `${key}${d.at}`,
-    `<time>${clock(d.at)}</time><span class="el">${modelName(d.kept)} · ${d.effort}</span>${mark}${chevron}`,
+    `<time>${pastClock(d.at, now)}</time><span class="el">${modelName(d.kept)} · ${d.effort}</span>${mark}${chevron}`,
     `<div class="pd">${[d.modelReason, note && `${note}.`, d.effortReason].filter(Boolean).map(p => `<p>${esc(p)}</p>`).join('')}<div class="kv">Work size${sizeOf(d.size)}</div></div>`,
     'pick',
   )
 }
 
-function model(v: SessionView, ui: SessionUi) {
+function model(v: SessionView, ui: SessionUi, now: number) {
   const { model: runs, effort } = modelOf(v)
   const auto = v.state?.autoModel ?? null
   if (!runs && !auto) return ''
@@ -186,7 +182,7 @@ function model(v: SessionView, ui: SessionUi) {
     (effort ? `<div class="kv">Effort<b>${esc(effort)}</b></div>` : '') +
     (pick?.effortReason ? `<p class="mu">${esc(pick.effortReason)}</p>` : '') +
     (pick?.size ? `<div class="kv">Work size judged${sizeOf(pick.size)}</div>` : '') +
-    (history.length ? `<h4>Last picks</h4>${history.map(d => past(d, ui.isOpen, `${v.sessionId}:pick:`)).join('')}` : '') +
+    (history.length ? `<h4>Last picks</h4><div${history.some(d => pastClock(d.at, now) !== clock(d.at)) ? ' class="days"' : ''}>${history.map(d => past(d, ui.isOpen, `${v.sessionId}:pick:`, now)).join('')}</div>` : '') +
     `<h4>Pin a model</h4>${choice(MODELS.map(m => [m, modelName(m)]), pin, 'pin', 'Pin a model', v.isEnded)}` +
     `<div class="acts2">${pin ? `<button class="b" data-a="unpin" data-f="unpin"${off}>Back to auto</button>` : ''}<button class="b" data-a="again" data-f="again"${off}>${icon('repeat', 13)}Ask the classifier again</button></div></div>`
   return fold(isOpen, key, `${head}${chevron}`, box, 'md')
@@ -263,7 +259,7 @@ const pullRequest = (p: Place) => {
   const [label, color, ic] = prOf(p.pr)
   return (
     `<button class="row" ${opens(p.pr.url)} data-f="pr-${esc(p.path)}" aria-label="Open pull request #${p.pr.number}, ${label}">${icon(ic, 14)}<span>Pull request</span>` +
-    `<span class="v"><b>#${p.pr.number}</b>${tag(label, color)}<span class="mu el">into ${esc(p.pr.base)}</span><span class="mu">${icon('external-link', 13)}</span></span></button>`
+    `<span class="v"><b>#${p.pr.number}</b>${tag(label, color)}<span class="mu el">into ${esc(p.pr.base)}${p.pr.hasMoved ? ', new commits since' : ''}</span><span class="mu">${icon('external-link', 13)}</span></span></button>`
   )
 }
 
@@ -289,7 +285,7 @@ const checks = (p: Place, c: PlaceChecks, isOpen: IsOpen, key: string, now: numb
 const CHANGES = [['+', 'var(--good)', 'staged'], ['~', 'var(--warn)', 'modified'], ['?', 'var(--mut)', 'untracked']] as const
 
 function place(p: Place, v: SessionView, isOpen: IsOpen, now: number) {
-  const changes = CHANGES.map(([sign, color, kind]) => (p[kind] ? `<span style="color:${color}" ${tip(`${plural(p[kind], 'file')} ${kind}`)}>${sign}${p[kind]}</span>` : '')).join('')
+  const changes = p.staged === null ? `<span class="mu" ${tip('Git did not say what changed here')}>Changes unknown</span>` : CHANGES.map(([sign, color, kind]) => (p[kind] ? `<span style="color:${color}" ${tip(`${plural(p[kind], 'file')} ${kind}`)}>${sign}${p[kind]}</span>` : '')).join('')
   const leave = p.isCurrent || v.isEnded ? '' : `<button class="ib" data-a="unfollow" data-v="${esc(p.path)}" data-f="uf-${esc(p.path)}" aria-label="Stop following ${esc(p.name)}" ${tip('Stop following this place')}>${icon('x', 14)}</button>`
   const where = p.branch ? `${icon('git-branch', 13)}<span class="el" ${tip(p.branch)}>${esc(p.branch)}</span>` : `<span class="el" ${tip(p.path)}>${esc(p.path)}</span>`
   return (
@@ -303,7 +299,7 @@ function workspace(v: SessionView, ui: SessionUi, now: number) {
   const main = v.places.find(p => p.isCurrent) ?? v.places[0]!
   const others = v.places.filter(p => p !== main)
   const isOpen = ui.isOpen('g-places', true)
-  const summary = isOpen ? '' : main.pr ? `#${main.pr.number}${main.checks ? checksTag(main.checks) : ''}` : esc(main.branch ?? main.name)
+  const summary = isOpen ? '' : main.pr && !main.pr.hasMoved ? `#${main.pr.number}${main.checks ? checksTag(main.checks) : ''}` : esc(main.branch ?? main.name)
   const rest = others.length
     ? fold(
         ui.isOpen('places-more'),
@@ -362,13 +358,16 @@ function waitBox(t: SessionTopic, v: SessionView, now: number) {
 function reply(t: SessionTopic, v: SessionView, ui: SessionUi) {
   if (v.isEnded) return ''
   const key = replyKey(v.sessionId, t.label)
-  const sent = ui.sent[key]
+  const failed = ui.failed[key]
+  // A closed topic takes no reply, but shows the one that came back.
+  if (t.state === 'done' && !failed) return ''
   const draft = ui.drafts[key] ?? ''
   const k = esc(key)
-  // The register changes once the agent read the reply, not before: what was sent shows until then.
-  const said = sent && t.updatedAt <= sent.at ? `<div class="sent">${icon('check', 13, 2.2)}<span><b>Sent to the session</b>${esc(sent.text)}</span></div>` : ''
+  const said = (s: SentReply) => `<div class="sent">${s.isSending ? spinner() : icon('check', 13, 2.2)}<span><b>${s.isSending ? 'Sending' : 'Sent to the session'}</b>${esc(s.text)}</span></div>`
+  const refused = failed ? `<div class="sent bad" role="alert">${icon('circle-alert', 13, 2.2)}<span><b>Not sent</b>${esc(failed.reason)}${failed.isBack ? '' : `<q>${esc(failed.text)}</q>`}</span></div>` : ''
   return (
-    said +
+    unread(ui, key, t.updatedAt).map(said).join('') +
+    refused +
     (ui.replying === key || draft
       ? `<div class="rpl"><textarea data-reply="${k}" data-f="rp-${k}" rows="1" placeholder="Reply to this topic" aria-label="Reply to the topic ${esc(t.label)}">${esc(draft)}</textarea><button class="ib" data-a="send" data-v="${k}" data-f="snd-${k}" aria-label="Send the reply"${draft.trim() ? '' : ' disabled'}>${icon('arrow-right', 15)}</button></div>`
       : `<button class="rbt" data-a="reply" data-v="${k}" data-f="rb-${k}">${icon('reply', 14)}Reply</button>`)
@@ -381,7 +380,7 @@ export const topicKey = (sessionId: string, topic: string) => `${sessionId}:topi
 function topic(t: SessionTopic, v: SessionView, ui: SessionUi, now: number) {
   const [label, ic] = TOPIC[t.state]
   const key = topicKey(v.sessionId, t.label)
-  const answer = t.state === 'done' ? '' : reply(t, v, ui)
+  const answer = reply(t, v, ui)
   const body =
     `<div class="det">${t.state === 'waiting' ? waitBox(t, v, now) : ''}` +
     (t.asks.length ? `<div class="ask">${t.asks.map(a => `<div class="q">${a.question ? `<small>${esc(a.step)}</small>` : ''}<b>${esc(a.question || a.step)}</b></div>`).join('')}${answer}</div>` : '') +
@@ -483,7 +482,7 @@ function costs(v: SessionView, ui: SessionUi, now: number) {
 export const sessionTab = (live: Live, todo: Todo, ui: SessionUi, now: number) => {
   const v = live.session
   if (!v) return empty('No session yet', 'Start <code>claude</code> in a terminal of Orca and it shows here.')
-  const card = (live.work ? work(live.work, ui.isOpen('epic')) : '') + sentTasks(v, live, todo) + model(v, ui) + context(v, ui)
+  const card = (live.work ? work(live.work, ui.isOpen('epic')) : '') + sentTasks(v, live, todo) + model(v, ui, now) + context(v, ui)
   return (
     `${picker(v, live.sessions, ui.isOpen('picker'), now)}<div${v.isEnded ? ' class="ended"' : ''} data-f="detail">${card && `<div class="eng">${card}</div>`}` +
     (v.state ? '' : empty('Nothing from this session yet', 'It sends its data through the orca-cockpit plugin of Claude Code. If this stays, install the plugin there and start the session again.')) +

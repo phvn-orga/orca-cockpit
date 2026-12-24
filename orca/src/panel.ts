@@ -5,14 +5,15 @@
 // variables.
 
 import './protocol'
-import type { Action } from './api'
+import type { Action, SessionRefusal } from './api'
 import { isModel } from './api'
 import type { Domain } from './assess'
 import { $, byName, morph, toggleFold } from './dom'
 import { closeMenu, checkTip, drawMenu, hideTip, isInMenu, isMenuOpen, openMenu, showPoint, startFloat, toast } from './float'
 import { ago } from './format'
 import { EMPTY_LIVE, EMPTY_TODO } from './model'
-import type { Attention, Live, Todo } from './model'
+import type { Attention, Live, SessionView, Todo } from './model'
+import { dropReply, noReplies, refuseReply, replyKey, startReply, takeBack } from './replies'
 import type { Curve } from './spark'
 import { STYLE } from './styles'
 import { createTasksPanel } from './tasks-panel'
@@ -22,7 +23,7 @@ import type { Metric, SortBy } from './view/machine'
 import { needsYou } from './view/needs'
 import { quotasFoot, quotasOf } from './view/quotas'
 import { readsBadge, readsTab } from './view/reads'
-import { replyKey, sessionTab, topicKey } from './view/session'
+import { sessionTab, topicKey } from './view/session'
 import type { SessionUi } from './view/session'
 import { FRAME, badge, isTab, nextTab, sessionMark, tabBar } from './view/shell'
 import { dot } from './ui'
@@ -45,7 +46,7 @@ const opened = new Set<string>()
 /** What the person folded or unfolded, by key; the groups (`g-`) are kept across restarts. */
 let folds: Record<string, boolean> = {}
 const isOpen = (key: string, byDefault = false) => folds[key] ?? byDefault
-const sessionUi: SessionUi = { isOpen, replying: null, drafts: {}, sent: {}, asked: {}, cpu: [] }
+const sessionUi: SessionUi = { ...noReplies(), isOpen, asked: {}, cpu: [] }
 /** The session the CPU readings and the refusal below are about. */
 let shownId: string | null = null
 let refusedAt = 0
@@ -185,7 +186,10 @@ async function choose(key: keyof SessionUi['asked'], value: string, action: Acti
   else clear()
 }
 
-const openPage = (url: string) => void orca.plugin.request('open', { url }).catch(() => ({ ok: false })).then(({ ok }) => ok || toast('Orca could not open the page', undefined, 'bad'))
+async function openPage(url: string) {
+  const { ok, reason = 'Orca could not open the page' } = await orca.plugin.request('open', { url }).catch(() => ({ ok: false, reason: undefined }))
+  if (!ok) toast(reason, undefined, 'bad')
+}
 
 const pick = (sessionId: string) => void orca.plugin.request('session.pick', { sessionId, isFocused: true }).catch(() => ({ ok: false })).then(({ ok }) => ok || toast('Orca could not show this session', undefined, 'bad'))
 
@@ -197,7 +201,7 @@ function needOf(a: Attention, now: number): Need {
   const need = { id: a.id, title: a.title, detail: [a.detail, since].filter(Boolean).join(', ') }
   if (a.kind === 'checks') {
     const { url } = a
-    return { ...need, icon: 'x', tone: 'bad', button: url ? 'Open run' : 'Show', run: () => (url ? openPage(url) : (pick(a.sessionId), show('session'))) }
+    return { ...need, icon: 'x', tone: 'bad', button: url ? 'Open run' : 'Show', run: () => (url ? void openPage(url) : (pick(a.sessionId), show('session'))) }
   }
   const { topic } = a
   if (topic === null) return { ...need, icon: 'user', tone: 'warn', button: 'Answer', run: () => (pick(a.sessionId), show('session')) }
@@ -237,19 +241,34 @@ function openReply(key: string) {
 }
 
 function closeReply(key: string) {
-  sessionUi.replying = null
-  sessionUi.drafts[key] = ''
+  dropReply(sessionUi, key)
   drawNow()
   byName(`rb-${key}`)?.focus({ preventScroll: true })
 }
 
 async function sendReply(key: string) {
-  const text = (sessionUi.drafts[key] ?? '').trim()
   const v = live.session
-  if (!text || !v || !key.startsWith(`${v.sessionId}:`)) return
-  if (!(await ask({ type: 'reply', topic: key.slice(v.sessionId.length + 1), text }, 'Reply sent to the session'))) return
-  sessionUi.sent[key] = { text, at: Date.now() }
-  closeReply(key)
+  if (!v || !key.startsWith(`${v.sessionId}:`)) return
+  const topic = key.slice(v.sessionId.length + 1)
+  const reply = startReply(sessionUi, key, Date.now(), v.state?.topics.find(t => t.label === topic)?.updatedAt ?? 0)
+  if (!reply) return
+  draw()
+  const isTaken = await ask({ type: 'reply', topic, text: reply.text })
+  reply.isSending = false
+  if (!isTaken) takeBack(sessionUi, key, [reply], 'The session does not answer')
+  // The field stays for what was typed meanwhile, or came back.
+  if (sessionUi.replying === key && !sessionUi.drafts[key] && !sessionUi.failed[key]) closeReply(key)
+  else draw()
+}
+
+/** A reply came back: its topic unfolds, and a word stays until the person acts, whatever tab they are on. */
+function showRefused(v: SessionView, { topic = '', reason }: SessionRefusal, text: string) {
+  const found = v.state?.topics.find(t => t.label === topic)
+  folds['g-topics'] = true
+  folds[topicKey(v.sessionId, topic)] = true
+  if (found?.state === 'done') folds['topics-done'] = true
+  // A topic that is gone has no field to give the text back in.
+  toast(`Reply to “${topic}” not sent. ${reason}${found ? '' : `\n${text}`}`, undefined, 'bad', true)
 }
 
 // ---- Events ----
@@ -279,7 +298,7 @@ const ACTIONS: Record<string, (value: string, el: HTMLElement) => void> = {
   need: v => needs.find(n => n.id === v)?.run(),
   open: (_, el) => {
     if (el.dataset.read) opened.add(el.dataset.read)
-    openPage(el.dataset.url ?? '')
+    void openPage(el.dataset.url ?? '')
     draw()
   },
   session: v => {
@@ -355,8 +374,7 @@ function onLeave(e: Event) {
   const key = (e.target as HTMLElement).dataset.reply
   const to = (e as FocusEvent).relatedTarget
   if (key === undefined || sessionUi.replying !== key || sessionUi.drafts[key]?.trim() || (to instanceof Element && to.closest('.rpl')) || !document.hasFocus()) return
-  sessionUi.replying = null
-  sessionUi.drafts[key] = ''
+  dropReply(sessionUi, key)
   draw()
 }
 
@@ -394,9 +412,11 @@ function receive(next: Live) {
     refusedAt = refusal?.at ?? 0
   }
   if (v?.resources) sessionUi.cpu = [...sessionUi.cpu, v.resources.cpu].slice(-CPU_READINGS)
-  if (refusal && refusal.at > refusedAt) {
-    refusedAt = refusal.at
-    toast(refusal.reason, undefined, 'bad')
+  if (v && refusal) {
+    const text = refuseReply(sessionUi, v.sessionId, refusal)
+    if (text !== null) showRefused(v, refusal, text)
+    else if (refusal.at > refusedAt) toast(refusal.reason, undefined, 'bad')
+    refusedAt = Math.max(refusedAt, refusal.at)
   }
   const { asked } = sessionUi
   if (asked.pin && v?.state?.autoModel?.pin === asked.pin) delete asked.pin
