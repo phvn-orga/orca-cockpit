@@ -42,6 +42,7 @@ const start = async (options: { agents?: Record<string, ReturnType<typeof agent>
   })
   const running = new Set<string>()
   const ran: string[][] = []
+  let refusal: string | undefined
   const followed: { places: SessionPlace[]; awaited: unknown[]; work: string | null } = { places: [], awaited: [], work: null }
   const emits = {} as { machine: (m: Machine) => void; processes: (p: any) => void; forge: () => void }
   let failed: string | null = null
@@ -67,6 +68,7 @@ const start = async (options: { agents?: Record<string, ReturnType<typeof agent>
     },
     runCli: async (command, args) => {
       ran.push([command, ...args])
+      if (refusal) return { code: null, stdout: '', stderr: refusal, isMissing: false, refusal }
       if (args[0] === 'terminal' && inFront) {
         const panes = { type: 'terminal', handle: inFront, leafId: 'l' }
         const root = { type: 'group', activeTabId: 't', tabs: [{ tabId: 't', activeLeafId: 'l', panes }] }
@@ -105,6 +107,8 @@ const start = async (options: { agents?: Record<string, ReturnType<typeof agent>
     /** The person goes to a terminal. */
     goTo: (terminalId: string) => void (inFront = terminalId),
     asked: () => ran.filter(r => r[1] === 'terminal').length,
+    /** No command runs any more, for this reason. */
+    refuse: (reason: string) => void (refusal = reason),
     fail: (branch: string) => void (failed = branch),
     live: () => worker.request('state'),
     states: () => worker.posts.filter(p => p.event === 'state').map(p => p.payload as Live),
@@ -348,6 +352,8 @@ onWorker("a press on the status bar's item shows this plugin's panel", async w =
 onWorker('opens a page in the focused workspace, and nothing that is not one', async w => {
   assert.deepEqual([await w.worker.request('open', { url: 'https://example.com/a' }), await w.worker.request('open', { url: 'file:///etc/hosts' })], [{ ok: true }, { ok: false }])
   assert.deepEqual(w.ran, [['orca', 'tab', 'create', '--url', 'https://example.com/a', '--focus', '--worktree', 'w1']])
+  w.refuse('Not this one')
+  assert.deepEqual(await w.worker.request('open', { url: 'https://example.com/a' }), { ok: false, reason: 'Not this one' })
 })
 
 test('what goes to the panel fits what Orca posts', () => {

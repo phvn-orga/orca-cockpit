@@ -386,8 +386,8 @@ export default function activate(orca: OrcaWorkerApi, sources: typeof SOURCES = 
   // The CLI resolves the workspace from its working directory, which is Orca's own here: it is named instead.
   panels.handle('open', async ({ url }) => {
     if (!/^https:\/\//.test(url)) return { ok: false }
-    const { code } = await run(cli(), ['tab', 'create', '--url', url, '--focus', ...(focused ? ['--worktree', focused] : [])])
-    return { ok: code === 0 }
+    const { code, refusal } = await run(cli(), ['tab', 'create', '--url', url, '--focus', ...(focused ? ['--worktree', focused] : [])])
+    return { ok: code === 0, ...(refusal ? { reason: refusal } : {}) }
   })
   // What a press on the status bar's item runs.
   orca.commands.register('open', async () => {
