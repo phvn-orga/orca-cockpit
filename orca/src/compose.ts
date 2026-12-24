@@ -204,6 +204,10 @@ export const readDraft = (draft: Draft, account: Account, today: string): Readin
   return { title, fields: f, isRead: Object.keys(said).length > 0 }
 }
 
+/** Whether a card holds something to lose: `was` is the task it edits, null for a new one. */
+export const isTouched = (draft: Draft, was: Task | null) =>
+  draft.locked.length > 0 || draft.text.trim() !== (was?.content ?? '').trim() || draft.description.trim() !== (was?.description ?? '').trim()
+
 /** `draft` with a menu's choice, which the line no longer changes. */
 export const withPick = (draft: Draft, part: Partial<Fields>): Draft => ({
   ...draft,

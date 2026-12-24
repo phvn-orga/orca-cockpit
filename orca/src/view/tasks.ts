@@ -16,8 +16,8 @@ import { coachRow, pauseOf, rulesOf, verdictFor } from './coach'
 export type MenuKind = 'project' | 'date' | 'label' | 'priority' | 'agent'
 export type Menu = {
   kind: MenuKind
-  /** What it changes: the new task's card, the edited one's, or a task of the list by its id. */
-  to: { card: 'new' | 'edit' } | { taskId: string }
+  /** What it changes: a card, `new` or the id of the task it edits, or a task of the list by its id. */
+  to: { card: string } | { taskId: string }
   /** The month the calendar shows, by its first day. */
   month: string
   /** What is typed in the menu: the project looked for, or the hour. */
@@ -34,7 +34,8 @@ export type TasksUi = {
   /** The label the backlog is narrowed to. */
   label: string | null
   adding: Draft | null
-  editing: Draft | null
+  /** The cards open on a task, by its id: one that holds changes stays when another opens. */
+  editing: ReadonlyMap<string, Draft>
   menu: Menu | null
   /** Checked off, still shown for a moment. */
   done: ReadonlySet<string>
@@ -65,7 +66,7 @@ const PRIORITIES: [value: number, color: string, name: string][] = [
   [1, 'var(--mut)', 'No priority'],
 ]
 const priorityColor = (value: number) => PRIORITIES.find(p => p[0] === value)?.[1] ?? 'var(--mut)'
-export const menuId = (kind: MenuKind, to: Menu['to']) => `${kind}-${'card' in to ? to.card : to.taskId}`
+export const menuId = (kind: MenuKind, to: Menu['to']) => `${kind}-${'card' in to ? `card-${to.card}` : to.taskId}`
 /** The `data-f` of the button a menu opens from. */
 export const anchorOf = (menu: Menu) => menuId(menu.kind, menu.to)
 const isOpen = (ui: TasksUi, id: string) => ui.menu !== null && anchorOf(ui.menu) === id
@@ -75,13 +76,13 @@ export const openCount = (bands: Bands, done: ReadonlySet<string>) =>
 
 // ---- The card ----
 
-const chips = (f: Fields, card: 'new' | 'edit', { account, now }: TasksData, ui: TasksUi) => {
+const chips = (f: Fields, card: string, { account, now }: TasksData, ui: TasksUi) => {
   const project = account.projects.find(p => p.id === f.projectId)
   const section = account.sections.find(s => s.id === f.sectionId)?.name
   const isPlaced = f.projectId !== inboxOf(account.projects) || !!section
   const chip = (kind: MenuKind, ic: IconName, text: string, isOn: boolean, color = '') => {
     const id = menuId(kind, { card })
-    return `<button class="chip${isOn ? ' on' : ''}"${color ? ` style="--c:${esc(color)}"` : ''} data-a="menu" data-v="${kind}" data-to="${card}" data-f="${id}" aria-expanded="${isOpen(ui, id)}">${icon(ic, 13)}<span class="el">${esc(text)}</span></button>`
+    return `<button class="chip${isOn ? ' on' : ''}"${color ? ` style="--c:${esc(color)}"` : ''} data-a="menu" data-v="${kind}" data-to="${esc(card)}" data-f="${esc(id)}" aria-expanded="${isOpen(ui, id)}">${icon(ic, 13)}<span class="el">${esc(text)}</span></button>`
   }
   return (
     chip('project', 'inbox', `${project?.name ?? 'Inbox'}${section ? ` / ${section}` : ''}`, isPlaced, project?.color) +
@@ -105,13 +106,15 @@ const hint = (draft: Draft, title: string, f: Fields, { account, coach, now }: T
 /** One card for both: a new task and an edited one differ by Delete and the name of the button. */
 const card = (draft: Draft, data: TasksData, ui: TasksUi) => {
   const isNew = draft.taskId === null
+  const key = draft.taskId ?? 'new'
+  const id = esc(key)
   const { title, fields } = readDraft(draft, data.account, localClock(data.now).day)
   return (
-    `<div class="cmp o" data-f="card-${isNew ? 'new' : 'edit'}"><div class="bd"><textarea class="c-t" data-f="${isNew ? 'qa' : 'edt'}" data-in="title" rows="1" placeholder="Task name" aria-label="Task name">${esc(draft.text)}</textarea>` +
-    `<textarea class="c-d" data-f="${isNew ? 'new' : 'edit'}-n" data-in="description" rows="1" placeholder="Description" aria-label="Description">${esc(draft.description)}</textarea>` +
-    `<div class="cb-r">${chips(fields, isNew ? 'new' : 'edit', data, ui)}</div><div class="hint">${hint(draft, title, fields, data)}</div><div class="c-bar">` +
-    (isNew ? '<span></span>' : `<button class="b dng" data-a="delete" data-f="del">${icon('trash', 13)}Delete</button>`) +
-    `<button class="b q" data-a="cancel" data-f="qc">Cancel</button><button class="b pri" data-a="submit" data-f="qs"${title ? '' : ' disabled'}>${isNew ? 'Add task' : 'Save'}</button></div></div></div>`
+    `<div class="cmp o" data-card="${id}" data-f="card-${id}"><div class="bd"><textarea class="c-t" data-f="${isNew ? 'qa' : `edt-${id}`}" data-in="title" rows="1" placeholder="Task name" aria-label="Task name">${esc(draft.text)}</textarea>` +
+    `<textarea class="c-d" data-f="n-${id}" data-in="description" rows="1" placeholder="Description" aria-label="Description">${esc(draft.description)}</textarea>` +
+    `<div class="cb-r">${chips(fields, key, data, ui)}</div><div class="hint">${hint(draft, title, fields, data)}</div><div class="c-bar">` +
+    (isNew ? '<span></span>' : `<button class="b dng" data-a="delete" data-f="del-${id}">${icon('trash', 13)}Delete</button>`) +
+    `<button class="b q" data-a="cancel" data-f="qc-${id}">Cancel</button><button class="b pri" data-a="submit" data-f="qs-${id}"${title ? '' : ' disabled'}>${isNew ? 'Add task' : 'Save'}</button></div></div></div>`
   )
 }
 
@@ -123,7 +126,8 @@ const adder = (data: TasksData, ui: TasksUi) =>
 // ---- The list ----
 
 const row = (t: Task, data: TasksData, ui: TasksUi) => {
-  if (ui.editing?.taskId === t.id) return card(ui.editing, data, ui)
+  const draft = ui.editing.get(t.id)
+  if (draft) return card(draft, data, ui)
   const id = esc(t.id)
   const name = esc(t.content)
   const isDone = ui.done.has(t.id)
