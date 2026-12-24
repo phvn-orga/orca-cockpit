@@ -23,9 +23,10 @@ import { orcaCli, runCli } from './run'
 import { createSend } from './send'
 import { startApi } from './server'
 import type { ApiServer } from './server'
-import { awaitedOf, pickNow, sessionsOf, viewOf, withEnd, withState } from './sessions'
-import type { Entries, Pick, Roster, Session } from './sessions'
+import { awaitedOf, isSilent, pickNow, sessionsOf, viewOf, withEnd, withFront, withState } from './sessions'
+import type { Entries, Fronts, Pick, Roster, Session } from './sessions'
 import { createForge } from './sources/forge'
+import { createFront } from './sources/front'
 import { startMachine } from './sources/machine'
 import { startProcesses } from './sources/processes'
 import type { ProcessReading } from './sources/processes'
@@ -113,6 +114,7 @@ export default function activate(orca: OrcaWorkerApi, sources: typeof SOURCES = 
   /** The focused workspace, as `workspace.list` names it; empty when none is. */
   let focused = ''
   let pick: Pick | null = null
+  let fronts: Fronts = new Map()
   let sessions: Session[] = []
   let session: SessionView | null = null
   /** What the panel last showed of each workspace: an ended session stays until another takes its place. */
@@ -170,7 +172,13 @@ export default function activate(orca: OrcaWorkerApi, sources: typeof SOURCES = 
     work = value
     publish()
   })
-  const running: (() => void)[] = [() => forge.stop(), () => workSource.stop()]
+  const front = createFront(run, cli, (workspaceId, inFront) => {
+    const next = withFront(fronts, workspaceId, inFront, Date.now())
+    if (next === fronts) return
+    fronts = next
+    show()
+  })
+  const running: (() => void)[] = [() => forge.stop(), () => workSource.stop(), () => front.stop()]
   /** The panel is open for the first time: what it alone shows is read from now on. */
   const watch = () => {
     if (isWatched) return
@@ -203,8 +211,11 @@ export default function activate(orca: OrcaWorkerApi, sources: typeof SOURCES = 
   /** Works out what shows from what the sources last said. */
   function show() {
     if (stopped) return
-    sessions = sessionsOf(roster, focused, entries)
-    pick = pickNow(sessions, focused, pick)
+    sessions = sessionsOf(roster, focused, entries, fronts)
+    pick = pickNow(sessions, focused, pick, fronts)
+    const here = sessions.filter(s => s.workspaceId === focused)
+    // Nobody looks, one session has no other to give way to, and those that say their focus need no one else.
+    front.follow(isWatched && (here.length > 1 || pick) && here.some(isSilent) ? focused : null)
     const around = { place: (p: SessionState['places'][number]): Place => forge.place(p), awaited: () => forge.awaited(), resourcesOf: (terminalId: string) => processes?.byTerminal[terminalId] ?? null }
     session = viewOf(sessions, focused, pick, entries, shown.get(focused) ?? null, around)
     if (session && !pick) shown.set(focused, session)
@@ -234,6 +245,7 @@ export default function activate(orca: OrcaWorkerApi, sources: typeof SOURCES = 
       const open = list.workspaces.filter(w => w.id === focused || w.status?.terminalCount !== 0)
       roster = new Map(await Promise.all(open.map(async w => [w.id, { name: w.name, agents: await agentsOf(w.id) }] as const)))
       for (const id of shown.keys()) if (!list.workspaces.some(w => w.id === id)) shown.delete(id)
+      fronts = new Map([...fronts].filter(([id]) => list.workspaces.some(w => w.id === id)))
     }
     show()
   })
@@ -274,6 +286,7 @@ export default function activate(orca: OrcaWorkerApi, sources: typeof SOURCES = 
   void startApi({
     file: addressPath(homedir()),
     onState(sessionId, posted) {
+      const before = entries.get(sessionId)?.state
       entries = withState(entries, sessionId, posted, Date.now())
       const next = withQuotas(quotas, posted.quotas)
       if (next !== quotas) {
@@ -285,6 +298,7 @@ export default function activate(orca: OrcaWorkerApi, sources: typeof SOURCES = 
         void storage.set('reads', reads).catch(() => {})
       }
       show()
+      if (posted.focus !== before?.focus) front.soon()
       if (sessions.some(s => s.sessionId === sessionId) || unlisted.has(sessionId)) return
       unlisted.add(sessionId)
       void readAll()
@@ -342,7 +356,10 @@ export default function activate(orca: OrcaWorkerApi, sources: typeof SOURCES = 
 
   // ---- The panel's other requests ----
   panels.handle('state', () => {
-    watch()
+    if (!isWatched) {
+      watch()
+      show()
+    }
     return forPanel(live())
   })
   panels.handle('session.sync', async () => {
@@ -353,6 +370,8 @@ export default function activate(orca: OrcaWorkerApi, sources: typeof SOURCES = 
   panels.handle('session.pick', async ({ sessionId, isFocused }) => {
     const picked = sessions.find(s => s.sessionId === sessionId)
     if (!picked) return { ok: false }
+    // A tab gone to just before the pick must not pass for one gone to after it.
+    if (focused) await front.read(focused)
     pick = { sessionId, at: Date.now(), workspaceId: focused }
     show()
     if (isFocused && picked.terminalId) await host.call('terminal.focus', { terminalId: picked.terminalId }).catch(() => null)
