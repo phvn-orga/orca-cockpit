@@ -1,2 +1,103 @@
 # orca-cockpit
-An Orca plugin and its Claude Code companion: a panel beside the agents with each session's state, the machine, the quotas and the day's tasks.
+
+A panel beside your agents in [Orca](https://github.com/stablyai/orca): which session needs you, what each one is doing, your tasks, your machine and your Claude quotas.
+
+It comes as two parts that work together:
+
+- an **Orca plugin**, the panel and the worker that collects its data,
+- a **Claude Code plugin**, the companion, through which each session sends what it knows.
+
+> [!IMPORTANT]
+> Orca is required. Outside it, nothing is drawn.
+
+## What you see
+
+| Part | Content |
+|---|---|
+| **Needs you** | Questions, failed checks, topics awaiting an answer, tasks that block or are late. A status bar item counts them when the panel is closed. |
+| **Session** | The session in front: its issue or epic, model, context, topics (with a reply field), subagents, the repositories it worked in with their pull requests and checks, cost and prompt cache. |
+| **Tasks** | Your Todoist tasks of the day, what comes next and the backlog. Add one in a line, send one to an agent, set what the coach blocks on. |
+| **Machine** | CPU, memory, GPU and network, and which programs use them. |
+| **Reads** | Weekly reading reports from your claude.ai artifacts. |
+| **Quotas** | The 5-hour and weekly windows, always at the bottom. |
+
+The panel takes the colours of your Orca theme.
+
+## Requirements
+
+- Orca 1.4.321 or later, on Linux or Windows.
+- Claude Code with mods support.
+- [GitHub CLI](https://cli.github.com), signed in (`gh auth login`), for pull requests and checks. Azure DevOps repositories show their branch and changes only.
+- A [Todoist API token](https://app.todoist.com/app/settings/integrations/developer) for the tasks, optional.
+
+## Install
+
+### 1. The Orca plugin
+
+```bash
+orca-ide plugin install https://github.com/phvn-orga/orca-cockpit --ref main
+```
+
+`--ref main` lets `orca-ide plugin update` follow new versions: without it, Orca keeps the commit installed. Orca asks you to approve what the plugin may do. On Windows the CLI is `orca`.
+
+### 2. The Claude Code plugin
+
+The companion reads six mods and installs them with it, so add their marketplaces first:
+
+```bash
+for mod in topics auto-model cache-keeper session-trail ci-watch coach orca-cockpit; do
+  claude plugin marketplace add "https://github.com/phvn-orga/$mod.git"
+done
+claude plugin install orca-cockpit@orca-cockpit
+```
+
+<details>
+<summary>PowerShell</summary>
+
+```powershell
+'topics','auto-model','cache-keeper','session-trail','ci-watch','coach','orca-cockpit' | ForEach-Object {
+  claude plugin marketplace add "https://github.com/phvn-orga/$_.git"
+}
+claude plugin install orca-cockpit@orca-cockpit
+```
+
+</details>
+
+Restart your sessions, then open the panel with the **Show the cockpit** command.
+
+> [!NOTE]
+> Inside Orca, the companion hides the `topics` and `auto-model` rows above the prompt, since the panel shows them. They come back if the panel stops answering.
+
+## Configure
+
+**Todoist.** Put your token in `~/.config/todoist/api-token`, readable by you alone, or point `TODOIST_TOKEN_FILE` to it. The panel and the [coach](https://github.com/phvn-orga/coach) mod use the same file.
+
+**Coach rules.** The settings button of the Tasks tab edits what blocks your prompts. They are the coach's own settings: the same as in `/config`.
+
+**Weekly reads.** Set `reports` to the beginning of the titles of your report artifacts; the rest of each title is the week. With `Weekly reading `, the artifact `Weekly reading 2026-W01` is read. Each report lists its articles in an `articles.json` file.
+
+```bash
+claude plugin configure orca-cockpit@orca-cockpit
+```
+
+## Good to know
+
+- Quotas are read from a session's answers: usage made elsewhere shows at the next one.
+- Token totals are unknown in a conversation started before the companion was installed.
+- A session sends its data to the worker on `127.0.0.1`. It first checks that the worker knows the token written in `~/.cache/orca-cockpit/api.json`, and sends nothing otherwise.
+
+## Develop
+
+```bash
+git clone https://github.com/phvn-orga/orca-cockpit.git
+cd orca-cockpit
+
+orca-ide plugin dev load .          # the panel, reloaded as you edit
+claude --plugin-dir ./plugin        # a session with the companion
+
+orca-ide plugin test orca           # tests of the Orca side
+claude plugin test plugin           # tests of the companion
+node orca/tests/harness.mjs         # the panel in a browser, on sample data
+```
+
+`orca/src/api.ts` is the contract between the two parts; `plugin/hooks/api.ts` is its identical copy. [DESIGN.md](DESIGN.md) holds the interface rules and [PRODUCT.md](PRODUCT.md) the purpose.
