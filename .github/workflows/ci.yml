@@ -18,6 +18,9 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: lts/*
+      # Latest Claude Code: the plugin is checked against the engine installs run.
+      - run: npx -y @anthropic-ai/claude-code plugin validate plugin
+      - run: npx -y @anthropic-ai/claude-code plugin test plugin
       # Orca's test kit and types come from its own repository, at the version orca-plugin.json asks for: its app is not needed.
       - uses: actions/checkout@v7
         with:
@@ -34,3 +37,5 @@ jobs:
           repository: phvn-orga/coach
           path: .coach
       - run: node scripts/check-coach-rules.mjs .coach
+      # The contract between the Orca worker and the sessions exists twice.
+      - run: git diff --no-index --exit-code orca/src/api.ts plugin/hooks/api.ts
