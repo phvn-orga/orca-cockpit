@@ -138,7 +138,7 @@ button.row:hover { background: var(--hov); }
 .row .spk { width: 64px; flex: none; }
 .v { margin-left: auto; display: inline-flex; align-items: center; gap: 7px; color: var(--mut); font-size: 12px; white-space: nowrap; flex: none; }
 .v b { color: var(--fg); font-weight: 600; font-size: 13px; }
-.fin { display: flex; align-items: center; gap: 7px; width: 100%; padding: 5px 10px; font-size: 12px; font-weight: 550; color: var(--mut); border-radius: var(--r); }
+.fin { display: flex; align-items: center; gap: 7px; width: 100%; white-space: nowrap; padding: 5px 10px; font-size: 12px; font-weight: 550; color: var(--mut); border-radius: var(--r); }
 .fin:hover { color: var(--fg); }
 .gb > *, .gb :is(.tp, .row, .tsk, .pr, .fin) { border-radius: 0; }
 .gb :is(.tp, .row, .tsk, .pr, .fin) { padding-left: var(--px); padding-right: var(--px); }
