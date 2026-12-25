@@ -296,16 +296,15 @@ button.wt:hover { background: var(--hov); }
 .pl .row .v > :last-child:not(:first-child) { margin-left: auto; }
 .pl .row :is(b, .t) { flex: none; }
 .pl .row b { font-size: 12px; }
+.pl .row.lv > span:nth-child(2) { width: auto; }
 .pl .det .st span:last-child { margin-left: auto; color: var(--mut); white-space: nowrap; }
 .pl .det .b { margin-top: 8px; }
 .oth .pl + .pl { border-top: 1px solid var(--line2); }
-.pl.oth1 { position: relative; padding: 0; }
+.pl.oth1 { padding: 0; }
 .osm { display: block; width: 100%; padding: 8px var(--px); }
 button.osm { transition: background-color var(--mo); }
 button.osm:hover { background: var(--hov); }
 button.osm[aria-expanded=true] { --mut: var(--mut2); background: var(--head); }
-.lv > .osm { padding-right: 40px; }
-.oth1 > .ib { position: absolute; top: 4px; right: 6px; }
 .osm :is(.l1, .l2, .st2) { display: flex; align-items: center; gap: 8px; }
 .osm b { font-weight: 600; }
 .osm .l1 > svg { color: var(--mut); }

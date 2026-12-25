@@ -130,9 +130,9 @@ test('writes what comes from outside as text', () => {
   assert.ok(!html.includes('<img'))
 })
 
-test('folds each other place into one entry, left from there without unfolding it', () => {
-  const places = [place('web', { isCurrent: true }), place('api', {}), place('docs', {})]
-  const html = draw(withState({}, { places }), ui({}, { 'g-places': true, 'places-more': true }))
-  assert.equal(html.split('data-a="unfollow"').length - 1, 2)
-  assert.ok(html.includes('data-x="place:/work/api"') || html.includes(`data-x="place:${places[1]!.path}"`))
+test('folds each other place into one entry, left from what it unfolds to', () => {
+  const places = [place('web', { isCurrent: true }), place('api', {}), place('docs', { status: null })]
+  const count = (isOpen: boolean) => draw(withState({}, { places }), ui({}, { 'g-places': true, 'places-more': true, [`place:${places[1]!.path}`]: isOpen, [`place:${places[2]!.path}`]: isOpen })).split('data-a="unfollow"').length - 1
+  assert.equal(count(false), 0)
+  assert.equal(count(true), 2)
 })
