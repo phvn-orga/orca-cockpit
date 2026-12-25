@@ -1,0 +1,324 @@
+// Invented data for the harness and the tests of the views: a payment feature in
+// a web shop, two other sessions, a machine with a disk almost full.
+
+import type { SessionAutoModel, SessionDecision, SessionState, SessionTopic } from '../src/api'
+import { EMPTY_LIVE, EMPTY_TODO } from '../src/model'
+import type { Attention, Live, Machine, Place, PlaceJob, Series, SessionChoice, SessionView, Task, Todo, Work } from '../src/model'
+
+const MIN = 60_000
+const HOUR = 60 * MIN
+const DAY = 24 * HOUR
+
+const decision = (at: number, over: Partial<SessionDecision> = {}): SessionDecision => ({
+  at,
+  size: 'large',
+  wanted: 'opus',
+  kept: 'opus',
+  heldReason: null,
+  effort: 'high',
+  modelReason: 'The change spans the payment flow and its tests.',
+  effortReason: 'Several files depend on each other.',
+  source: 'auto',
+  ...over,
+})
+
+export const autoModel = (now: number, over: Partial<SessionAutoModel> = {}): SessionAutoModel => ({
+  pin: null,
+  isPicking: false,
+  pick: { model: 'opus', effort: 'high', reason: 'The change spans the payment flow and its tests, and a wrong amount would reach customers.', size: 'large', effortReason: 'Several files depend on each other, so the plan needs checking before writing.' },
+  applied: { model: 'opus', effort: 'high', source: 'auto' },
+  held: null,
+  history: [
+    decision(now - 90 * MIN, { modelReason: 'The refund rules were still to be decided.' }),
+    decision(now - 44 * MIN, { size: 'small', wanted: 'haiku', heldReason: '346k tokens in context, over the 40k a switch allows', effort: 'medium', modelReason: 'The next step only renames a label.' }),
+    decision(now - 11 * MIN),
+  ],
+  agents: [
+    { id: 'a1', description: 'Review the refund path', subagentType: 'general-purpose', model: 'claude-opus-5-6', effort: 'high', source: 'classifier', reason: 'A second reading of money handling calls for the strongest model.', at: now - 160_000, endedAt: null, tokens: 61_000 },
+    { id: 'a2', description: 'Run the payment tests', subagentType: 'general-purpose', model: 'claude-haiku-5-5', effort: 'low', source: 'classifier', reason: 'Running a known command and reading its result is light work.', at: now - 48_000, endedAt: null, tokens: 12_000 },
+    { id: 'a3', description: 'Find every price display', subagentType: 'Explore', model: null, effort: null, source: 'classifier', reason: '', at: now - 2_000, endedAt: null, tokens: null },
+    { id: 'a4', description: 'Read the old schedule', subagentType: 'Explore', model: 'claude-haiku-5-5', effort: 'low', source: 'classifier', reason: 'Reading.', at: now - 10 * MIN, endedAt: now - 9 * MIN, tokens: 9_000 },
+  ],
+  spent: { calls: 12, failures: 0, usd: 0.02 },
+  ...over,
+})
+
+export const topic = (label: string, state: SessionTopic['state'], over: Partial<SessionTopic> = {}): SessionTopic => ({ label, state, history: [], next: [], asks: [], model: 'haiku', effort: 'low', waitingOn: null, wait: null, updatedAt: 0, ...over })
+
+const topics = (now: number): SessionTopic[] => [
+  topic('Price rounding in the cart', 'done', { history: ['Fixed the rounding', 'Merged #125'] }),
+  topic('Instalment schedule', 'active', { model: 'opus', effort: 'high', next: ['Round the last instalment so the total matches', 'Cover the refund of a partial payment', 'Open the pull request'], history: ['Added the schedule to the order', 'Wrote the tests of the split'] }),
+  topic('Wording of the payment step', 'awaiting', {
+    asks: [
+      { step: 'Choose between the two labels', question: '“Pay in 3 parts” or “3 payments, the first today”?' },
+      { step: 'Say whether the fees line stays', question: 'It is empty for most orders. Keep it or hide it?' },
+    ],
+    next: ['Apply the wording in the three languages'],
+    history: ['Drafted two labels'],
+    updatedAt: now - 6 * MIN,
+  }),
+  topic('Address form crash', 'waiting', { model: 'sonnet', next: ['Merge once the checks pass'], history: ['Reproduced the crash', 'Fixed the empty postcode'], waitingOn: 'the checks of #131', wait: { kind: 'ci', repo: 'shop/storefront', pr: 131 } }),
+  topic('Refund wording in the emails', 'waiting', { next: ['Merge once it is approved'], history: ['Opened the pull request'], waitingOn: 'a review of #125', wait: { kind: 'review', repo: 'shop/emails', pr: 125 } }),
+  topic('Price audit of the catalogue', 'waiting', { model: 'sonnet', effort: 'medium', next: ['Fix what they report'], history: ['Started the subagents'], waitingOn: 'the three subagents to finish', wait: { kind: 'agents' } }),
+  topic('Nightly load test', 'waiting', { next: ['Read the report'], history: ['Started the run'], waitingOn: 'the load test running in the cloud', wait: { kind: 'run', url: 'https://example.com/runs/7' } }),
+  topic('Currency in the exports', 'waiting', { model: 'sonnet', next: ['Change the export columns'], waitingOn: 'the other session to finish the export schema', wait: { kind: 'other' } }),
+]
+
+export const posted = (now: number, over: Partial<SessionState> = {}): SessionState => ({
+  workspace: 'w1',
+  at: now,
+  title: 'Pay in three parts',
+  model: 'claude-opus-5-6',
+  effort: 'high',
+  turn: { isRunning: true, startedAt: now - 72_000, tool: 'Bash' },
+  workMs: 51 * MIN,
+  question: null,
+  autoModel: autoModel(now),
+  cache: { isKeptWarm: true, limitMs: 4 * HOUR, stopsAt: now + 238 * MIN, expiresAt: now + 41 * MIN + 18_000, ttl: '1h' },
+  topics: topics(now),
+  context: {
+    percent: 38.2,
+    tokens: 382_000,
+    window: 1_000_000,
+    categories: [
+      { id: 'system_tools', name: 'System tools', tokens: 58_000, kind: 'used' },
+      { id: 'mcp_tools', name: 'MCP tools', tokens: 41_000, kind: 'used' },
+      { id: 'memory_files', name: 'Memory files', tokens: 21_000, kind: 'used' },
+      { id: 'skills', name: 'Skills', tokens: 18_000, kind: 'used' },
+      { id: 'messages', name: 'Messages', tokens: 244_000, kind: 'used' },
+      { id: 'free_space', name: 'Free space', tokens: 618_000, kind: 'free' },
+    ],
+  },
+  usage: { tokens: { input: 212_000, output: 96_000, cacheWrite: 1_100_000, cacheRead: 18_400_000 }, usd: 21.4 },
+  quotas: null,
+  places: [],
+  coach: { blocking: [{ id: '1', title: 'Water the plants', since: '00:05', rule: 'timed' }], readAt: now - MIN, pausedUntil: null, isFree: false, block: 'timed', except: '@info' },
+  reads: null,
+  refusal: null,
+  focus: 'unknown',
+  focusedAt: null,
+  ...over,
+})
+
+const job = (name: string, state: PlaceJob['state'], startedAt: number | null = null, ms: number | null = null): PlaceJob => ({ name, state, startedAt, finishedAt: startedAt !== null && ms !== null ? startedAt + ms : null })
+
+export const place = (name: string, over: Partial<Place> = {}): Place => ({
+  path: `/work/${name}`,
+  name,
+  branch: 'pay-in-three-parts',
+  remote: `git@github.com:shop/${name}.git`,
+  isCurrent: false,
+  isWritten: true,
+  staged: 0,
+  modified: 0,
+  untracked: 0,
+  pr: null,
+  checks: null,
+  status: 'ok',
+  ...over,
+})
+
+const places = (now: number): Place[] => {
+  const start = now - 190_000
+  return [
+    place('storefront', {
+      isCurrent: true,
+      staged: 3,
+      modified: 5,
+      untracked: 1,
+      pr: { number: 131, state: 'open', isDraft: false, base: 'main', url: 'https://github.com/shop/storefront/pull/131' },
+      checks: {
+        state: 'running',
+        startedAt: start,
+        finishedAt: null,
+        url: 'https://github.com/shop/storefront/actions/runs/1',
+        jobs: [job('Lint', 'passed', start, 22_000), job('Unit tests', 'passed', start, 91_000), job('End-to-end', 'running', start), job('Windows build', 'pending')],
+        moreJobs: 0,
+      },
+    }),
+    place('price-library', { modified: 1, pr: { number: 47, state: 'open', isDraft: true, base: 'main', url: 'https://github.com/shop/price-library/pull/47' }, checks: { state: 'passed', startedAt: start, finishedAt: start + 40_000, url: 'https://github.com/shop/price-library/actions/runs/2', jobs: [job('Unit tests', 'passed', start, 40_000)], moreJobs: 0 } }),
+    place('emails', { status: 'signed_out' }),
+    place('notes', { branch: null, remote: null, status: null }),
+  ]
+}
+
+export const choiceOf = (now: number, over: Partial<SessionChoice> = {}): SessionChoice => ({ sessionId: 's1', title: 'Pay in three parts', workspace: 'storefront', agentState: 'working', stateStartedAt: now - 72_000, activeAt: now, focus: null, focusedAt: null, ...over })
+
+export const view = (now: number, over: Partial<SessionView> = {}): SessionView => ({
+  ...choiceOf(now),
+  terminalId: 't1',
+  isEnded: false,
+  state: posted(now),
+  receivedAt: now,
+  resources: { cpu: 6.2, memoryMib: 1434, processes: 7 },
+  places: places(now),
+  awaited: { 'shop/emails#125': { pr: { number: 125, state: 'open', isDraft: false, base: 'main', url: 'https://github.com/shop/emails/pull/125' }, checks: null, status: 'ok' } },
+  isManual: false,
+  ...over,
+})
+
+const work: Work = {
+  title: 'Pay in three parts, everywhere',
+  repo: 'shop/roadmap',
+  number: 12,
+  url: 'https://github.com/shop/roadmap/issues/12',
+  state: 'progress',
+  children: [
+    { title: 'Checkout: pay in three parts', repo: 'shop/storefront', number: 128, url: 'https://github.com/shop/storefront/issues/128', state: 'progress' },
+    { title: 'Split a price into parts', repo: 'shop/price-library', number: 31, url: 'https://github.com/shop/price-library/issues/31', state: 'done' },
+    { title: 'Guide of the new payment', repo: 'shop/docs-site', number: 90, url: 'https://github.com/shop/docs-site/issues/90', state: 'todo' },
+  ],
+}
+
+export const machine = (diskUsed: number): Machine => ({
+  cpu: { usage: 24, cores: [62, 48, 31, 22, 18, 71, 12, 9, 24, 33, 15, 8, 41, 27, 6, 11, 19, 5, 13, 22], temp_c: 61, load: [4.1, 3.6, 2.9] },
+  memory: { total_mib: 64_512, available_mib: 25_300, swap_total_mib: 8192, swap_used_mib: 920 },
+  gpus: [{ id: 'g0', name: 'Integrated graphics', usage: 8, temp_c: 52, vram_used_mib: 1229, vram_total_mib: 4096, gtt_used_mib: 2150, gtt_total_mib: 31_744 }],
+  disks: [{ name: 'nvme0n1', temp_c: 45, read_kib_s: 1843, write_kib_s: 6349 }],
+  filesystems: [
+    { mount: '/', total_mib: 968_704, available_mib: Math.round(968_704 * (1 - diskUsed)) },
+    { mount: '/data', total_mib: 3_774_874, available_mib: 2_621_440 },
+  ],
+  network: {
+    interfaces: [{ name: 'wlan0', kind: 'wifi', link: 'up', rx_kib_s: 2458, tx_kib_s: 310, wifi: { signal_dbm: -52, rx_mbit_s: 1201, tx_mbit_s: 1201 } }],
+    probes: { gateway: { rtt_ms: 3, loss: 0 }, internet: { rtt_ms: 14, loss: 0 } },
+  },
+  pressure: { cpu: { some: 0.4 }, memory: { some: 0 }, io: { some: 0.2 } },
+})
+
+export const series = (now: number): Series => {
+  const n = 120
+  const wave = (value: number, by: number, turn: number) => Array.from({ length: n }, (_, i) => Math.round((i === n - 1 ? value : value + by * Math.sin(i * 0.2 + turn) * Math.cos(i * 0.07)) * 10) / 10)
+  return { at: Array.from({ length: n }, (_, i) => now - (n - 1 - i) * 5000), cpu: wave(24, 9, 0), ram: wave(61, 1.2, 1), gpu: wave(8, 4, 2), ping: wave(14, 5, 3).map((v, i) => (i > 40 && i < 46 ? null : v)), disk: wave(8192, 3000, 4) }
+}
+
+const attention = (now: number): Attention[] => [
+  { id: 'question:s2', kind: 'question', sessionId: 's2', title: 'Which languages should the index cover?', detail: 'search-index', at: now - 4 * MIN, topic: null, url: null },
+  { id: 'checks:s2', kind: 'checks', sessionId: 's2', title: 'Lint failed on #66', detail: 'search-index', at: now - 2 * MIN, topic: null, url: 'https://github.com/shop/search-index/actions/runs/3' },
+  { id: 'topic:s1:wording', kind: 'topic', sessionId: 's1', title: 'Wording of the payment step', detail: '2 answers awaited · storefront', at: now - 6 * MIN, topic: 'Wording of the payment step', url: null },
+]
+
+const article = (id: string, title: string, section: string, isFirst = false, isRead = false) => ({ id, title, section, isFirst, isRead })
+
+const reports = [
+  {
+    week: '2026-W52',
+    url: 'https://example.com/reads/52',
+    headline: 'Why tests turn flaky, and what the compiler does with your loops',
+    articles: [
+      article('a1', 'A field guide to flaky tests', 'Testing', true),
+      article('a2', 'How compilers schedule instructions', 'Systems', true),
+      article('a3', 'Reading a flame graph', 'Testing'),
+      article('a4', 'A short history of file watchers', 'Systems', false, true),
+      article('a5', 'What changed in the CSS specs this month', 'Web platform'),
+    ],
+  },
+  { week: '2026-W51', url: 'https://example.com/reads/51', headline: 'Small databases that outgrow their server', articles: [article('b1', 'When one file is enough of a database', 'Data', true, true), article('b2', 'Indexes you will never use', 'Data')] },
+  { week: '2026-W50', url: 'https://example.com/reads/50', headline: 'The cost of a dependency, measured over two years', articles: [article('c1', 'Two years of updates, counted', 'Tooling', true, true)] },
+]
+
+const samples = (from: number, to: number, percent: number) => Array.from({ length: 24 }, (_, i) => ({ at: from + ((to - from) * (i + 1)) / 25, percent: Math.round(percent * ((i + 1) / 25) * 10) / 10 }))
+
+const task = (id: string, content: string, over: Partial<Task> = {}): Task => ({ id, content, priority: 1, labels: [], due: null, isRecurring: false, description: '', recurrence: null, projectId: 'inbox', sectionId: null, parentId: null, order: 0, ...over })
+
+const todoist = (now: number): Todo => {
+  const day = (by: number) => {
+    const d = new Date(now + by * DAY)
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  }
+  return {
+    status: 'ok',
+    tasks: [
+      task('1', 'Water the plants', { due: `${day(0)}T00:05:00`, isRecurring: true, recurrence: 'every day at 0:05', projectId: 'home' }),
+      task('2', 'Send the supplier the signed quote', { due: day(-2), priority: 4, projectId: 'admin', description: 'The signed copy is in the shared folder.' }),
+      task('3', 'Return the library books', { due: day(-1), labels: ['errand'], projectId: 'home' }),
+      task('4', 'Reply about the workshop date', { due: `${day(0)}T23:50:00`, priority: 3, projectId: 'admin' }),
+      task('5', 'Read the release notes', { due: day(0), labels: ['info'] }),
+      task('6', 'Book the train for the talk', { due: day(2), priority: 2, projectId: 'projects' }),
+      task('7', 'Compare two backup tools', { priority: 2, labels: ['info'], projectId: 'projects' }),
+      task('8', 'Sort the photos of the summer', { labels: ['flexible'], projectId: 'home' }),
+      task('9', 'Write the talk outline', { priority: 3, description: 'Three parts, ten minutes each.', projectId: 'projects', sectionId: 'talk' }),
+    ],
+    tasksAt: now - MIN,
+    projects: [
+      { id: 'inbox', name: 'Inbox', color: '#808080', isInbox: true },
+      { id: 'home', name: 'Home', color: '#2f9e8f', isInbox: false },
+      { id: 'admin', name: 'Admin', color: '#c9a227', isInbox: false },
+      { id: 'projects', name: 'Projects', color: '#4d8ff0', isInbox: false },
+    ],
+    sections: [
+      { id: 'garden', projectId: 'home', name: 'Garden' },
+      { id: 'talk', projectId: 'projects', name: 'Talk' },
+    ],
+    labels: [
+      { name: 'flexible', color: '#a77be0' },
+      { name: 'info', color: '#4d8ff0' },
+      { name: 'errand', color: '#e07b9a' },
+    ],
+    moreTasks: 0,
+  }
+}
+
+const busy = (now: number): Live => ({
+  machine: machine(0.91),
+  series: series(now),
+  processes: [
+    { name: 'Pay in three parts', kind: 'agent', sessionId: 's1', terminalId: 't1', cpu: 1.2, memoryMib: 434, count: 7, parts: [{ name: 'claude', cpu: 0.7, memoryMib: 312, count: 1 }, { name: 'node', cpu: 0.4, memoryMib: 90, count: 2 }, { name: 'git', cpu: 0.1, memoryMib: 32, count: 4 }] },
+    { name: 'Browser', kind: 'app', sessionId: null, cpu: 5.4, memoryMib: 6210, count: 34, parts: [{ name: 'Renderer', cpu: 3.9, memoryMib: 4880, count: 32 }, { name: 'GPU process', cpu: 1.1, memoryMib: 790, count: 1 }, { name: 'Network service', cpu: 0.4, memoryMib: 540, count: 1 }] },
+    { name: 'Database containers', kind: 'app', sessionId: null, cpu: 3.1, memoryMib: 2870, count: 9, parts: [{ name: 'postgres', cpu: 2.4, memoryMib: 1910, count: 8 }, { name: 'search engine', cpu: 0.7, memoryMib: 960, count: 1 }] },
+    { name: 'Orca', kind: 'app', sessionId: null, cpu: 2.2, memoryMib: 1980, count: 12, parts: [{ name: 'Window', cpu: 1.3, memoryMib: 1120, count: 1 }, { name: 'Terminals', cpu: 0.6, memoryMib: 520, count: 8 }, { name: 'Plugins', cpu: 0.3, memoryMib: 340, count: 3 }] },
+    { name: 'Compiler', kind: 'app', sessionId: null, cpu: 1.9, memoryMib: 800, count: 1, parts: [] },
+    { name: 'Rebuild the search index', kind: 'agent', sessionId: 's2', terminalId: 't2', cpu: 0.3, memoryMib: 620, count: 2, parts: [{ name: 'claude', cpu: 0.2, memoryMib: 560, count: 1 }, { name: 'node', cpu: 0.1, memoryMib: 60, count: 1 }] },
+    { name: 'Reorganise the guides', kind: 'agent', sessionId: 's3', terminalId: 't3', cpu: 0.1, memoryMib: 480, count: 1, parts: [] },
+  ],
+  quotas: { at: now - 2 * MIN, windows: [{ name: 'five_hour', percent: 42, resetsAt: now + 128 * MIN }, { name: 'seven_day', percent: 53, resetsAt: now + 1.8 * DAY }] },
+  quotaHistory: { five_hour: samples(now + 128 * MIN - 5 * HOUR, now, 42), seven_day: samples(now + 1.8 * DAY - 7 * DAY, now, 53) },
+  reads: { at: now, reports },
+  work,
+  attention: attention(now),
+  sessions: [
+    choiceOf(now),
+    choiceOf(now, { sessionId: 's2', title: 'Rebuild the search index', workspace: 'search-index', agentState: 'blocked', stateStartedAt: now - 4 * MIN }),
+    choiceOf(now, { sessionId: 's3', title: 'Reorganise the guides', workspace: 'docs-site', agentState: 'done', stateStartedAt: now - 26 * MIN }),
+  ],
+  session: view(now),
+  sent: [{ taskId: '5', at: now - 20 * MIN, title: 'Pay in three parts', workspaceId: 'w1', terminalId: 't1', sessionId: 's1' }],
+})
+
+/** `busy`: everything at once. `quiet`: nothing waits, a model is held, the quotas are old. `ended`: the session is gone. `bare`: a session that posts nothing. `paused`: the coach is. `first`: nothing yet. */
+export const scene = (name: string, now = Date.now()): { live: Live; todo: Todo; answers: Record<string, unknown> } => {
+  const live = busy(now)
+  const answers = {
+    'task.targets': {
+      agents: live.sessions.map((s, i) => ({ terminalId: `t${i + 1}`, title: s.title, agent: 'claude', state: s.agentState, stateStartedAt: s.stateStartedAt })),
+      types: [{ id: 'claude', name: 'Claude' }],
+      projects: [{ id: 'p1', name: 'storefront' }, { id: 'p2', name: 'docs-site' }],
+    },
+    'task.send': { ok: true, reason: null },
+  }
+  const todo = todoist(now)
+  if (name === 'first') return { live: { ...EMPTY_LIVE, machine: machine(0.72), series: series(now), processes: live.processes!.filter(p => p.kind === 'app') }, todo: { ...EMPTY_TODO }, answers }
+  if (name === 'bare') return { live: { ...live, work: null, sent: [], attention: [], quotas: null, reads: null, session: view(now, { state: null }) }, todo, answers }
+  if (name === 'ended') return { live: { ...live, attention: [], session: view(now, { isEnded: true }) }, todo, answers }
+  if (name === 'paused') return { live: { ...live, session: view(now, { state: posted(now, { coach: { ...posted(now).coach!, pausedUntil: now + 25 * MIN } }) }) }, todo, answers }
+  if (name !== 'quiet') return { live, todo, answers }
+  const state = posted(now, {
+    turn: { isRunning: false, startedAt: null, tool: null },
+    topics: topics(now).filter(t => t.state !== 'awaiting'),
+    autoModel: autoModel(now, { agents: [], pick: { model: 'haiku', effort: 'low', reason: 'Moving pages is mechanical.', size: 'small' }, held: { wanted: 'haiku', reason: '208k tokens in context, over the 40k a switch allows', tokens: 208_000, limit: 40_000 } }),
+    cache: { isKeptWarm: false, limitMs: null, stopsAt: null, expiresAt: now + 5 * MIN, ttl: '1h' },
+  })
+  return {
+    live: {
+      ...live,
+      machine: machine(0.72),
+      attention: [],
+      work: { ...work, title: 'Index the archived products', number: 64, children: [] },
+      quotas: { at: now - 3 * HOUR, windows: [{ name: 'five_hour', percent: 82, resetsAt: now - 40 * MIN }, { name: 'seven_day', percent: 74, resetsAt: now + 4 * DAY }] },
+      sessions: live.sessions.map(s => ({ ...s, agentState: 'done' })),
+      session: view(now, { agentState: 'done', stateStartedAt: now - 26 * MIN, state }),
+    },
+    todo,
+    answers,
+  }
+}

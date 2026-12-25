@@ -28,3 +28,9 @@ jobs:
       - run: node scripts/test-orca.mjs .orca-app
       - run: npm install --no-save typescript@7 @types/node@26
       - run: npx tsc -p orca --typeRoots "node_modules/@types,orca/.orca/types" --types "node,orca,orca-host,orca-frame,orca-worker,orca-services,orca-testing"
+      # The panel reads the coach's rules with the coach's own code, copied below its mark.
+      - uses: actions/checkout@v7
+        with:
+          repository: phvn-orga/coach
+          path: .coach
+      - run: node scripts/check-coach-rules.mjs .coach
