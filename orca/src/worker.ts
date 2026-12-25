@@ -1,0 +1,409 @@
+// The plugin's worker. It gathers what the panel draws: the sessions of every
+// workspace, which post their state to the local API (./server), the machine
+// and its processes, the pull requests and checks of the places worked in,
+// the issue Orca linked to the workspace, and Todoist (./tasks). It answers
+// the panel's requests and counts what needs the person in the status bar.
+//
+// Orca runs it as long as the plugin is enabled, for the status bar, and does
+// not tell it whether a panel is open. What only the panel shows and costs
+// something to read, the machine, starts with the first panel that asks.
+
+import { readFile } from 'node:fs/promises'
+import { homedir } from 'node:os'
+import type { OrcaWorkerApi } from 'orca/worker'
+
+import './protocol'
+import { actionFrom, addressPath } from './api'
+import type { SessionState } from './api'
+import { attentionOf } from './attention'
+import type { Live, Machine, Place, Series, SessionView, Work } from './model'
+import { EMPTY_LIVE, EMPTY_TODO } from './model'
+import { NO_QUOTAS, historyFrom, withQuotas } from './quotas'
+import { orcaCli, runCli } from './run'
+import { createSend } from './send'
+import { startApi } from './server'
+import type { ApiServer } from './server'
+import { awaitedOf, isSilent, pickNow, sessionsOf, viewOf, withEnd, withFront, withState } from './sessions'
+import type { Entries, Fronts, Pick, Roster, Session } from './sessions'
+import { createForge } from './sources/forge'
+import { createFront } from './sources/front'
+import { startMachine } from './sources/machine'
+import { startProcesses } from './sources/processes'
+import type { ProcessReading } from './sources/processes'
+import { createWork } from './sources/work'
+import { startStatus } from './status'
+import { oneAtATime } from './sync'
+import { startTasks } from './tasks'
+import { pressingOf } from './today'
+import { createTodoist } from './todoist'
+
+/** What the worker reads the world through; the tests give their own. */
+export const SOURCES = { startMachine, startProcesses, createForge, createWork, createTodoist, runCli, orcaCli }
+
+/** Chart samples kept: five minutes of machine readings. */
+export const SERIES_KEEP = 150
+/** Readings that come together are posted to the panel once; Orca takes 200 posts per 10 s. */
+const PUBLISH_MS = 100
+/** What one post to the panel may weigh: Orca refuses 256 KiB. */
+export const POST_MAX = 240 * 1024
+/** The subagents and past model choices the panel keeps when the whole weighs too much. */
+const FEW = 20
+
+/**
+ * `live` as the panel gets it. The session's own copy of the quotas and the
+ * reports never goes: they are the account's, and `live` has the newest. Past
+ * what Orca posts, the oldest half of the reports goes, again and again, then
+ * the oldest subagents and model choices.
+ */
+export const forPanel = (live: Live): Live => {
+  const s = live.session
+  const session: SessionView | null = s && {
+    ...s,
+    state: s.state && { ...s.state, quotas: null, reads: null },
+  }
+  let sent: Live = { ...live, session }
+  const isHeavy = () => Buffer.byteLength(JSON.stringify(sent)) > POST_MAX
+  while (sent.reads && sent.reads.reports.length > 1 && isHeavy()) {
+    const newest = [...sent.reads.reports].sort((a, b) => (a.week < b.week ? 1 : -1))
+    sent = { ...sent, reads: { ...sent.reads, reports: newest.slice(0, Math.floor(newest.length / 2)) } }
+  }
+  const auto = session?.state?.autoModel
+  if (session?.state && auto && isHeavy())
+    sent = { ...sent, session: { ...session, state: { ...session.state, autoModel: { ...auto, history: auto.history.slice(-FEW), agents: auto.agents.slice(-FEW) } } } }
+  return sent
+}
+
+/** `series` with one more reading of the machine. */
+export const withReading = (series: Series, m: Machine, now: number): Series => {
+  const keep = <T,>(list: readonly T[], v: T) => [...list, v].slice(-SERIES_KEEP)
+  const { total_mib: total, available_mib: available = 0 } = m.memory
+  const p = m.network.probes?.internet
+  return {
+    at: keep(series.at, now),
+    cpu: keep(series.cpu, m.cpu.usage ?? 0),
+    ram: keep(series.ram, total ? Math.round(((total - available) / total) * 100) : 0),
+    gpu: keep(series.gpu, m.gpus[0]?.usage ?? 0),
+    ping: keep(series.ping, p && p.loss < 100 ? (p.rtt_ms ?? null) : null),
+    disk: keep(series.disk, m.disks.reduce((n, d) => n + (d.read_kib_s ?? 0) + (d.write_kib_s ?? 0), 0)),
+  }
+}
+
+/** The key Orca gives this plugin: the owner it comes from, which only Orca knows, then the manifest's id. */
+const pluginKey = async (run: typeof runCli, cli: string): Promise<string | null> => {
+  const { id } = JSON.parse(await readFile(new URL('../../orca-plugin.json', import.meta.url), 'utf8'))
+  const { plugins } = JSON.parse((await run(cli, ['plugin', 'list', '--json'])).stdout).result as { plugins: { pluginKey: string; status: string }[] }
+  return plugins.find(p => p.pluginKey.endsWith(`.${id}`) && p.status === 'running')?.pluginKey ?? null
+}
+
+// Ends what activate started.
+let stop: () => unknown = () => {}
+
+/** Orca awaits it, for 2 s at most, before the worker stops. */
+export function deactivate() {
+  return stop()
+}
+
+export default function activate(orca: OrcaWorkerApi, sources: typeof SOURCES = SOURCES): void {
+  const { host, storage, panels } = orca
+  const run = sources.runCli
+  const cli = sources.orcaCli
+
+  // ---- What the sources last said ----
+  let entries: Entries = new Map()
+  let roster: Roster = new Map()
+  /** The focused workspace, as `workspace.list` names it; empty when none is. */
+  let focused = ''
+  /** How many times Orca said the focus moved. */
+  let moves = 0
+  let pick: Pick | null = null
+  let fronts: Fronts = new Map()
+  let sessions: Session[] = []
+  let session: SessionView | null = null
+  /** What the panel last showed of each workspace: an ended session stays until another takes its place. */
+  const shown = new Map<string, SessionView>()
+  let machine: Machine | null = null
+  let series = EMPTY_LIVE.series
+  let processes: ProcessReading | null = null
+  let quotas = NO_QUOTAS
+  let reads: SessionState['reads'] = null
+  let work: Work | null = null
+  let attention: Live['attention'] = []
+  let todo = EMPTY_TODO
+  let stopped = false
+
+  const sessionOf = (terminalId: string | undefined) => (terminalId ? sessions.find(s => s.terminalId === terminalId) : undefined)
+  const live = (): Live => ({
+    machine,
+    series,
+    processes:
+      processes &&
+      processes.rows.map(({ terminalId, ...row }) => {
+        const s = sessionOf(terminalId)
+        return s ? { ...row, name: s.title, sessionId: s.sessionId } : row
+      }),
+    ...quotas,
+    reads,
+    work,
+    attention,
+    sessions: sessions.map(({ terminalId: _t, workspaceId: _w, ...choice }) => choice),
+    session,
+    sent: send.view(),
+  })
+
+  // ---- To the panel ----
+  let isWatched = false
+  let publishing: ReturnType<typeof setTimeout> | null = null
+  const publish = () => {
+    if (!isWatched || stopped) return
+    publishing ??= setTimeout(() => {
+      publishing = null
+      panels.post('state', forPanel(live()))
+    }, PUBLISH_MS)
+  }
+  const notice = (text: string) => panels.post('notice', { text })
+  const showCount = startStatus(orca)
+  /** As many as the panel's "Needs you" has rows: the blocking tasks make one, the late ones another. */
+  const count = () => {
+    const { blocking, late } = pressingOf(todo.tasks ?? [], session?.state?.coach ?? null, Date.now())
+    showCount(attention.length + (blocking.length && 1) + (late.length && 1))
+  }
+
+  // ---- The sources ----
+  const forge = sources.createForge(() => show())
+  const workSource = sources.createWork(value => {
+    work = value
+    publish()
+  })
+  const front = createFront(run, cli, (workspaceId, inFront) => {
+    const next = withFront(fronts, workspaceId, inFront, Date.now())
+    if (next === fronts) return
+    fronts = next
+    show()
+  })
+  const running: (() => void)[] = [() => forge.stop(), () => workSource.stop(), () => front.stop()]
+  /** The panel is open for the first time: what it alone shows is read from now on. */
+  const watch = () => {
+    if (isWatched) return
+    isWatched = true
+    running.push(
+      sources.startMachine(m => {
+        machine = m
+        series = withReading(series, m, Date.now())
+        publish()
+      }),
+      sources.startProcesses(p => {
+        processes = p
+        show()
+      }),
+    )
+  }
+
+  const send = createSend({
+    orca,
+    run,
+    cli,
+    about(sessionId) {
+      const state = entries.get(sessionId)?.state
+      return { title: state?.title ?? null, isAsking: !!state?.question }
+    },
+    onChange: publish,
+    notice,
+  })
+
+  /** Works out what shows from what the sources last said. */
+  function show() {
+    if (stopped) return
+    sessions = sessionsOf(roster, focused, entries, fronts)
+    pick = pickNow(sessions, focused, pick, fronts)
+    const here = sessions.filter(s => s.workspaceId === focused)
+    // Nobody looks, one session has no other to give way to, and those that say their focus need no one else.
+    front.follow(isWatched && (here.length > 1 || pick) && here.some(isSilent) ? focused : null)
+    const around = { place: (p: SessionState['places'][number]): Place => forge.place(p), awaited: () => forge.awaited(), resourcesOf: (terminalId: string) => processes?.byTerminal[terminalId] ?? null }
+    session = viewOf(sessions, focused, pick, entries, shown.get(focused) ?? null, around)
+    if (session && !pick) shown.set(focused, session)
+    // Every session's own work is followed, for what needs the person; what a session only read, for the one shown.
+    const states = sessions.flatMap(s => {
+      const state = entries.get(s.sessionId)?.state
+      return state ? [{ state, isShown: s.sessionId === session?.sessionId }] : []
+    })
+    forge.follow(
+      states.flatMap(({ state, isShown }) => state.places.filter(p => isShown || p.isWritten || p.isCurrent)),
+      states.flatMap(({ state }) => awaitedOf(state)),
+    )
+    workSource.follow(focused || null)
+    attention = attentionOf(sessions, entries, around.place)
+    count()
+    send.resolve(sessions)
+    publish()
+  }
+
+  // ---- Orca's workspaces and agents ----
+  const agentsOf = (workspaceId: string) => host.call('agents.list', { workspaceId }).then(r => r.agents, () => roster.get(workspaceId)?.agents ?? [])
+  /** Reads every workspace that runs a terminal. */
+  const readAll = oneAtATime(async () => {
+    const before = moves
+    const [context, list] = await Promise.all([host.call('workspace.readContext').catch(() => undefined), host.call('workspace.list', { includeStatus: true }).catch(() => null)])
+    // The person went to another workspace during the reading: it says where they were.
+    if (context !== undefined && moves === before) focused = context?.workspaceId ?? ''
+    if (list) {
+      const open = list.workspaces.filter(w => w.id === focused || w.status?.terminalCount !== 0)
+      roster = new Map(await Promise.all(open.map(async w => [w.id, { name: w.name, agents: await agentsOf(w.id) }] as const)))
+      for (const id of shown.keys()) if (!list.workspaces.some(w => w.id === id)) shown.delete(id)
+      fronts = new Map([...fronts].filter(([id]) => list.workspaces.some(w => w.id === id)))
+    }
+    show()
+  })
+  const stale = new Set<string>()
+  const readStale = oneAtATime(async () => {
+    const ids = [...stale]
+    stale.clear()
+    const read = await Promise.all(ids.map(async id => [id, await agentsOf(id)] as const))
+    const next = new Map(roster)
+    for (const [id, agents] of read) if (next.has(id)) next.set(id, { ...next.get(id)!, agents })
+    roster = next
+    show()
+  })
+  /** Reads one workspace's agents again, or every workspace's when it is not a known one. */
+  const refresh = (workspaceId: string | null | undefined) => {
+    if (!workspaceId || !roster.has(workspaceId)) return readAll()
+    stale.add(workspaceId)
+    return readStale()
+  }
+  orca.events.on('agent.status.changed', ({ workspaceListId }) => void refresh(workspaceListId))
+  orca.events.on('workspace.created', () => void readAll())
+  orca.events.on('workspace.removed', () => void readAll())
+  // Sent once at the start too, with the workspace in focus.
+  orca.events.on('workspace.changed', ({ context }) => {
+    moves++
+    focused = context?.workspaceId ?? ''
+    const known = roster.get(focused)
+    if (known && context) roster = new Map(roster).set(focused, { ...known, name: context.displayName })
+    // The panel follows at once; the agents, read next, may have changed too.
+    show()
+    if (focused) void refresh(focused)
+  })
+  void readAll()
+
+  // ---- The sessions ----
+  /** The sessions that posted while Orca listed no agent for them: each is looked for once, not at every post. */
+  const unlisted = new Set<string>()
+  let api: ApiServer | null = null
+  void startApi({
+    file: addressPath(homedir()),
+    onState(sessionId, posted) {
+      const before = entries.get(sessionId)?.state
+      entries = withState(entries, sessionId, posted, Date.now(), roster)
+      const next = withQuotas(quotas, posted.quotas)
+      if (next !== quotas) {
+        quotas = next
+        void storage.set('quotaHistory', quotas.quotaHistory).catch(() => {})
+      }
+      if (posted.reads && posted.reads.at > (reads?.at ?? 0)) {
+        reads = posted.reads
+        void storage.set('reads', reads).catch(() => {})
+      }
+      show()
+      if (posted.focus !== before?.focus) front.soon()
+      if (sessions.some(s => s.sessionId === sessionId) || unlisted.has(sessionId)) return
+      unlisted.add(sessionId)
+      void readAll()
+    },
+    onEnd(sessionId) {
+      entries = withEnd(entries, sessionId)
+      show()
+    },
+  })
+    .then(started => {
+      if (stopped) void started.close()
+      else api = started
+    })
+    .catch(e => orca.log(`local API: ${String(e)}`))
+
+  // Both outlive a restart of Orca: no session may be there to post them again.
+  void storage
+    .get('quotaHistory')
+    .then(kept => {
+      const read = historyFrom(kept)
+      quotas = { ...quotas, quotaHistory: { ...read, ...quotas.quotaHistory } }
+      publish()
+    })
+    .catch(() => {})
+  void storage
+    .get('reads')
+    .then(kept => {
+      const read = kept as SessionState['reads']
+      if (!Array.isArray(read?.reports) || typeof read.at !== 'number' || read.at <= (reads?.at ?? 0)) return
+      reads = read
+      publish()
+    })
+    .catch(() => {})
+
+  // ---- Todoist ----
+  /** The coach's tasks are shared by every session of the machine: one is told. */
+  const refreshCoach = () => {
+    const told = sessions.find(s => entries.get(s.sessionId)?.state.coach && api?.isListening(s.sessionId))
+    if (told) api?.enqueue(told.sessionId, { type: 'coachRefresh' })
+  }
+  const tasks = startTasks({
+    todoist: sources.createTodoist({ onWrite: refreshCoach }),
+    handle: (name, handler) => void panels.handle(name, handler as never),
+    post: value => {
+      todo = value
+      count()
+      panels.post('todoist', value)
+    },
+    notice,
+    onTasks: send.keep,
+    onClosed: send.forget,
+  })
+  panels.handle('task.targets', () => send.targets())
+  panels.handle('task.send', input => send.send(input))
+
+  // ---- The panel's other requests ----
+  panels.handle('state', () => {
+    if (!isWatched) {
+      watch()
+      show()
+    }
+    return forPanel(live())
+  })
+  panels.handle('session.sync', async () => {
+    unlisted.clear()
+    await readAll()
+    return { ok: true }
+  })
+  panels.handle('session.pick', async ({ sessionId, isFocused }) => {
+    const picked = sessions.find(s => s.sessionId === sessionId)
+    if (!picked) return { ok: false }
+    // A tab gone to just before the pick must not pass for one gone to after it.
+    if (focused) await front.read(focused)
+    pick = { sessionId, at: Date.now(), workspaceId: focused }
+    show()
+    if (isFocused && picked.terminalId) await host.call('terminal.focus', { terminalId: picked.terminalId }).catch(() => null)
+    return { ok: true }
+  })
+  panels.handle('session.action', async ({ sessionId, action }) => {
+    const known = actionFrom(action)
+    if (!known || !api?.isListening(sessionId)) return { ok: false }
+    api.enqueue(sessionId, known)
+    return { ok: true }
+  })
+  // The CLI resolves the workspace from its working directory, which is Orca's own here: it is named instead.
+  panels.handle('open', async ({ url }) => {
+    if (!/^https:\/\//.test(url)) return { ok: false }
+    const { code, refusal } = await run(cli(), ['tab', 'create', '--url', url, '--focus', ...(focused ? ['--worktree', focused] : [])])
+    return { ok: code === 0, ...(refusal ? { reason: refusal } : {}) }
+  })
+  // What a press on the status bar's item runs.
+  orca.commands.register('open', async () => {
+    const key = await pluginKey(run, cli())
+    if (key) await run(cli(), ['plugin', 'open', key])
+  })
+
+  stop = () => {
+    stopped = true
+    if (publishing) clearTimeout(publishing)
+    for (const end of running) end()
+    return Promise.all([api?.close(), tasks.stop()])
+  }
+}

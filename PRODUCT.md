@@ -1,0 +1,55 @@
+# Product
+
+<!-- impeccable:product-schema 1 -->
+
+## Platform
+
+web
+
+## Users
+
+Developers who run several Claude Code sessions at once in Orca, one per workspace. They look at the panel between two prompts, for a few seconds, to know which agent needs them and what remains to do. (Inferred from the epic, to confirm.)
+
+## Product Purpose
+
+A panel beside the agents that shows each session's work, the state of its pull requests and checks, the machine, the tasks of the day and the subscription's quotas. It succeeds when nobody has to walk through the terminals to know where things stand.
+
+## Positioning
+
+It shows what the Claude Code mods publish (topics, model choice, cache, places worked in), which no other panel has access to.
+
+## Operating Context
+
+An html panel in Orca's right sidebar, 340 to 520 px wide, beside a terminal. Orca shows one sidebar panel at a time, so the cockpit is a single panel, and a status bar item says what waits when it is closed. The frame has no network: every asset is vendored. Linux and Windows.
+
+## What it holds
+
+- **Needs you**, above everything: questions, failed checks, topics that await an answer, tasks that block or are late.
+- **Session**: the session in the focused workspace or the one picked, the issue or epic of its workspace, the tasks sent to it, its model, context, topics, subagents, places, cost and cache. A reply to a topic goes to the session as a prompt.
+- **Tasks**: the coach's state, the tasks of the day and what comes next, a quick add. The backlog (tasks with no date) is a view of its own. A task can be sent to an agent of the workspace, to a new agent, or to a new workspace.
+- **Machine**: what is used, and by what.
+- **Reads**: the weekly reports, then the articles of the one opened.
+- **Quotas**, always at the bottom.
+
+## Capabilities and Constraints
+
+- Orca is required. Without it nothing is drawn.
+- The worker collects the machine, forge and task data. Each session sends its own through one stream.
+- The Claude Code side needs the six mods it reads: Claude Code does not load it when one is missing. A part with no data yet is left out, without an error.
+- The coach reads the tasks itself and works without Orca. Its settings are read from and written to its own configuration. The panel keeps none.
+- Quotas are read from a session's answers: usage made elsewhere shows at the next answer.
+
+## Brand Commitments
+
+It looks like Orca: the active theme's colours and nothing else, Orca's font, tabular figures, the Lucide icons. The rules are in `DESIGN.md`. The panel's text is in English.
+
+## Product Principles
+
+- What waits for the person comes first, with the action that settles it.
+- A fact shows in one place.
+- One line per subject, its detail unfolds in place.
+- Say when a figure is old or missing, and what to do about it.
+
+## Accessibility & Inclusion
+
+Text at 4.5:1 or more in every theme, no state told by colour alone, every action reachable by keyboard, reduced motion respected.

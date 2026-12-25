@@ -1,0 +1,30 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+      # Orca's test kit and types come from its own repository, at the version orca-plugin.json asks for: its app is not needed.
+      - uses: actions/checkout@v7
+        with:
+          repository: stablyai/orca
+          ref: c1a350d99a4b432f682ab13b661423512e06d585 # v1.4.321
+          sparse-checkout: resources/plugins
+          path: .orca-app
+      - run: node scripts/test-orca.mjs .orca-app
+      - run: npm install --no-save typescript@7 @types/node@26
+      - run: npx tsc -p orca --typeRoots "node_modules/@types,orca/.orca/types" --types "node,orca,orca-host,orca-frame,orca-worker,orca-services,orca-testing"

@@ -1,0 +1,403 @@
+import { mkdtemp, readFile, rm, stat } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { assert, mockHost, mountWorker, test } from 'orca/testing'
+import type { MockHostOptions } from 'orca/testing'
+
+import { actionsFrom, actionsPath, addressFrom, addressPath, baseUrl, headersFor, sessionPath } from '../src/api'
+import type { SessionPlace, SessionState } from '../src/api'
+import type { Live, Machine } from '../src/model'
+import { EMPTY_LIVE } from '../src/model'
+import { FRONT_MS } from '../src/sources/front'
+import type { Todoist } from '../src/todoist'
+import activate, { POST_MAX, SERIES_KEEP, SOURCES, deactivate, forPanel, withReading } from '../src/worker'
+import { agent, checks, entry, place, state, task, topic, unread, until, wait } from './worker-fixtures'
+
+const MACHINE: Machine = { cpu: { usage: 12 }, memory: { total_mib: 100, available_mib: 40 }, gpus: [], disks: [], filesystems: [], network: { interfaces: [] } }
+const HISTORY = { five_hour: [{ at: 1000, percent: 7 }] }
+const COACH = { blocking: [], readAt: null, pausedUntil: null, isFree: false, block: '', except: '' }
+
+/** The worker in a stand-in Orca with two workspaces, over sources that say only what the test has them say. */
+const start = async (options: { agents?: Record<string, ReturnType<typeof agent>[]>; storage?: MockHostOptions['storage']; tasks?: ReturnType<typeof task>[] } = {}) => {
+  // A home folder of its own: `os.homedir()` reads HOME, and USERPROFILE on Windows.
+  const home = await mkdtemp(join(tmpdir(), 'orca-worker-'))
+  const { HOME, USERPROFILE } = process.env
+  Object.assign(process.env, { HOME: home, USERPROFILE: home })
+  const agents = options.agents ?? { w1: [agent('a')], w2: [agent('b')] }
+  const context = (id: string) => ({ workspaceId: id, branch: 'main', displayName: `Name of ${id}`, terminals: [] })
+  const host = mockHost({
+    storage: options.storage,
+    results: {
+      'workspace.readContext': context('w1'),
+      'workspace.list': () => held.then(() => ({
+        workspaces: ['w1', 'w2', 'asleep'].map(id => ({ id, kind: 'worktree', name: `Name of ${id}`, path: `/w/${id}`, branch: 'main', hostId: null, status: { state: 'active', unread: false, terminalCount: id === 'asleep' ? 0 : 1, lastActivityAt: null } })),
+        truncated: false,
+      })),
+      'agents.list': ({ workspaceId = 'w1' }: { workspaceId?: string } = {}) => ({ agents: agents[workspaceId] ?? [] }),
+      'project.list': { projects: [], truncated: false },
+      'terminal.sendText': { accepted: true },
+      'terminal.focus': { focused: true },
+      'statusBar.update': { ok: true },
+    },
+  })
+  const running = new Set<string>()
+  const ran: string[][] = []
+  let refusal: string | undefined
+  const followed: { places: SessionPlace[]; awaited: unknown[]; work: string | null } = { places: [], awaited: [], work: null }
+  const emits = {} as { machine: (m: Machine) => void; processes: (p: any) => void; forge: () => void }
+  let failed: string | null = null
+  let held = Promise.resolve()
+  let inFront: string | null = null
+  let onWrite = () => {}
+  const begin = (name: string) => (running.add(name), () => void running.delete(name))
+  const sources: typeof SOURCES = {
+    startMachine: emit => ((emits.machine = emit), begin('machine')),
+    startProcesses: emit => ((emits.processes = emit), begin('processes')),
+    createForge: onChange => {
+      emits.forge = onChange
+      return {
+        follow: (places, awaited) => void Object.assign(followed, { places, awaited }),
+        place: p => ({ ...unread(p), checks: p.branch === failed ? checks({ state: 'failed' }) : null }),
+        awaited: () => ({}),
+        stop: begin('forge'),
+      }
+    },
+    createWork: () => ({ follow: id => void (followed.work = id), stop: begin('work') }),
+    createTodoist: deps => {
+      onWrite = deps!.onWrite!
+      return { read: async () => ({ tasks: options.tasks ?? [task({ id: 't1' })], projects: [], sections: [], labels: [] }), closeTask: async () => (onWrite(), true) } as unknown as Todoist
+    },
+    runCli: async (command, args) => {
+      ran.push([command, ...args])
+      if (refusal) return { code: null, stdout: '', stderr: refusal, isMissing: false, refusal }
+      if (args[0] === 'terminal' && inFront) {
+        const panes = { type: 'terminal', handle: inFront, leafId: 'l' }
+        const root = { type: 'group', activeTabId: 't', tabs: [{ tabId: 't', activeLeafId: 'l', panes }] }
+        return { code: 0, stdout: JSON.stringify({ ok: true, result: { visualLayouts: [{ root }] } }), stderr: '', isMissing: false }
+      }
+      const plugins = [
+        { pluginKey: 'local.cockpit', status: 'pending' },
+        { pluginKey: 'acme.cockpit', status: 'running' },
+      ]
+      return { code: 0, stdout: args[0] === 'plugin' && args[1] === 'list' ? JSON.stringify({ ok: true, result: { plugins } }) : '', stderr: '', isMissing: false }
+    },
+    orcaCli: () => 'orca',
+  }
+  const worker = await mountWorker({ default: orca => activate(orca, sources), deactivate }, { host })
+  const file = addressPath(home)
+  let address: ReturnType<typeof addressFrom> = null
+  await until(() => (void readFile(file, 'utf8').then(text => (address = addressFrom(text)), () => {}), address !== null), 'the address file')
+  const at = address!
+  await until(() => followed.work === 'w1', 'the first reading of the workspaces')
+  const post = async (sessionId: string, over: Partial<SessionState>) =>
+    assert.equal((await fetch(baseUrl(at) + sessionPath(sessionId), { method: 'POST', headers: headersFor(at), body: JSON.stringify(state(over)) })).status, 204)
+  const poll = async (sessionId: string) => actionsFrom(await (await fetch(baseUrl(at) + actionsPath(sessionId), { headers: headersFor(at) })).text())
+  return {
+    worker,
+    host,
+    agents,
+    emits,
+    followed,
+    ran,
+    running,
+    file,
+    post,
+    poll,
+    context,
+    end: (sessionId: string) => fetch(baseUrl(at) + sessionPath(sessionId), { method: 'DELETE', headers: headersFor(at) }),
+    /** The person goes to a terminal. */
+    goTo: (terminalId: string) => void (inFront = terminalId),
+    asked: () => ran.filter(r => r[1] === 'terminal').length,
+    /** No command runs any more, for this reason. */
+    refuse: (reason: string) => void (refusal = reason),
+    /** Orca lists its workspaces only once `until` is over. */
+    hold: (until: Promise<void>) => void (held = until),
+    fail: (branch: string) => void (failed = branch),
+    live: () => worker.request('state'),
+    states: () => worker.posts.filter(p => p.event === 'state').map(p => p.payload as Live),
+    /** What the status bar shows: its text, or null while hidden. */
+    status: () => {
+      const last = host.callsOf('statusBar.update').at(-1) as { id: string; text?: string; visible?: boolean }
+      return last.visible ? last.text : null
+    },
+    async done() {
+      await deactivate()
+      for (const [name, value] of Object.entries({ HOME, USERPROFILE })) {
+        if (value === undefined) delete process.env[name]
+        else process.env[name] = value
+      }
+      await rm(home, { recursive: true, force: true })
+      assert.deepEqual(worker.refusals, [])
+    },
+  }
+}
+
+/** A test over a running worker, stopped at its end whatever happened. */
+const onWorker = (name: string, body: (w: Awaited<ReturnType<typeof start>>) => Promise<void>, options: Parameters<typeof start>[0] = {}) =>
+  test(name, async () => {
+    const w = await start(options)
+    try {
+      await body(w)
+    } finally {
+      await w.done()
+    }
+  })
+
+onWorker('the machine is read from the first panel on, and the panel then gets what changes', async w => {
+  assert.deepEqual([w.running.has('machine'), w.running.has('processes'), w.states()], [false, false, []])
+  const first = await w.live()
+  assert.deepEqual([first.machine, first.sessions.map(s => [s.sessionId, s.workspace]), first.session!.sessionId], [null, [['a', 'Name of w1'], ['b', 'Name of w2']], 'a'])
+  await w.live()
+  assert.deepEqual([w.running.has('machine'), w.running.has('processes')], [true, true])
+  for (let i = 0; i < 5; i++) w.emits.machine(MACHINE)
+  await until(() => w.states().length > 0, 'a post')
+  // Readings that come together make one post.
+  assert.deepEqual([w.states().length, w.states()[0]!.machine, w.states()[0]!.series.ram], [1, MACHINE, [60, 60, 60, 60, 60]])
+})
+
+onWorker('once stopped, no source runs and no session can find it', async w => {
+  await w.live()
+  assert.deepEqual([...w.running].sort(), ['forge', 'machine', 'processes', 'work'])
+  await deactivate()
+  assert.deepEqual([...w.running], [])
+  await assert.rejects(stat(w.file))
+})
+
+onWorker('a session of a workspace asleep is not asked for', async w => {
+  assert.deepEqual([...new Set(w.host.callsOf('agents.list').map(p => (p as any).workspaceId))].sort(), ['w1', 'w2'])
+})
+
+onWorker("a session's posts reach the panel, with the account's newest quotas and reports, and are kept for the next run", async w => {
+  const quotas = (at: number, percent: number) => ({ at, windows: [{ name: 'five_hour', percent, resetsAt: null }] })
+  const now = Date.now()
+  await w.post('a', { title: 'Sow', quotas: quotas(now, 20), reads: { at: 5, reports: [{ week: '1', url: '', headline: '', articles: [] }] } })
+  await w.post('b', { quotas: quotas(now - 1000, 10), reads: { at: 4, reports: [] } })
+  const live = await w.live()
+  assert.deepEqual([live.quotas, live.reads!.at, live.session!.title], [quotas(now, 20), 5, 'Sow'])
+  // The account's, not the session's: they go to the panel once.
+  assert.deepEqual([live.session!.state!.quotas, live.session!.state!.reads], [null, null])
+  assert.deepEqual([(w.host.data().storage.quotaHistory as any).five_hour.at(-1), (w.host.data().storage.reads as any).at], [{ at: now, percent: 20 }, 5])
+})
+
+onWorker(
+  'the history and the reports of the last run show before any session posts',
+  async w => {
+    const { quotas, quotaHistory, reads } = await w.live()
+    assert.deepEqual([quotas, quotaHistory, reads], [null, HISTORY, { at: 5, reports: [] }])
+  },
+  { storage: { quotaHistory: HISTORY, reads: { at: 5, reports: [] } } },
+)
+
+onWorker('the status bar counts what needs the person in every workspace, and hides at zero', async w => {
+  assert.equal(w.status(), null)
+  await w.post('b', { question: { text: 'Go on?', at: 1 } })
+  await until(() => w.status() === '1 needs you')
+  await w.post('a', { topics: [topic({ state: 'awaiting' })], places: [place({ branch: 'broken' })] })
+  await until(() => w.status() === '2 need you')
+  w.fail('broken')
+  w.emits.forge()
+  assert.equal(w.status(), '3 need you')
+  assert.deepEqual((await w.live()).attention.map(a => [a.kind, a.sessionId]), [['question', 'b'], ['checks', 'a'], ['topic', 'a']])
+  await w.post('a', {})
+  await w.post('b', {})
+  assert.equal(w.status(), null)
+})
+
+onWorker(
+  'the status bar counts the late tasks as one, as the panel does',
+  async w => {
+    await until(() => w.status() === '1 needs you')
+    await w.post('b', { question: { text: 'Go on?', at: 1 } })
+    await until(() => w.status() === '2 need you')
+  },
+  { tasks: [task({ id: 't1', due: '2020-01-01' }), task({ id: 't2', due: '2020-01-02' })] },
+)
+
+onWorker("the forge follows the work of every session, and what the shown one only read", async w => {
+  const read = (branch: string) => place({ branch, isCurrent: false, isWritten: false })
+  await w.post('a', { places: [place({ branch: 'a1' }), read('a2')], topics: [topic({ state: 'waiting', wait: { kind: 'review', repo: 'acme/shop', pr: 3 } })] })
+  await w.post('b', { places: [place({ branch: 'b1' }), read('b2')] })
+  assert.deepEqual([w.followed.places.map(p => p.branch), w.followed.awaited, w.followed.work], [['a1', 'a2', 'b1'], [{ repo: 'acme/shop', pr: 3 }], 'w1'])
+})
+
+onWorker('the panel follows the focused workspace, and keeps a session that ended', async w => {
+  await w.worker.emit('workspace.changed', { context: w.context('w2') })
+  assert.deepEqual([(await w.live()).session!.sessionId, w.followed.work], ['b', 'w2'])
+  await w.post('b', { title: 'Kept' })
+  await w.end('b')
+  const { session, sessions } = await w.live()
+  assert.deepEqual([session!.title, session!.isEnded, sessions.map(s => s.sessionId)], ['Kept', true, ['a']])
+})
+
+onWorker('a workspace gone to while every workspace is read stays the one in focus', async w => {
+  let give = () => {}
+  w.hold(new Promise<void>(done => (give = done)))
+  const synced = w.worker.request('session.sync')
+  await wait(20)
+  void w.worker.emit('workspace.changed', { context: w.context('w2') })
+  await until(() => w.followed.work === 'w2')
+  give()
+  await synced
+  assert.deepEqual([w.followed.work, (await w.live()).session!.sessionId], ['w2', 'b'])
+})
+
+onWorker('a session silent for days, still open, goes on waiting for the person', async w => {
+  await w.post('a', { topics: [topic({ state: 'awaiting' })] })
+  assert.equal(w.status(), '1 needs you')
+  const now = Date.now
+  Date.now = () => now() + 3 * 24 * 3600_000
+  try {
+    await w.post('b', {})
+  } finally {
+    Date.now = now
+  }
+  assert.equal(w.status(), '1 needs you')
+})
+
+onWorker("an agent's change has its workspace alone read again", async w => {
+  const asked = () => w.host.callsOf('agents.list').map(p => (p as { workspaceId: string }).workspaceId)
+  // The start reads more than once: this waits until nothing more is asked.
+  let before = -1
+  while (before !== asked().length) {
+    before = asked().length
+    await wait(100)
+  }
+  w.agents.w2 = [agent('b', { state: 'blocked' }), agent('c')]
+  await w.worker.emit('agent.status.changed', { workspaceId: 'raw', workspaceListId: 'w2', paneKey: 'p', state: 'blocked', receivedAt: 1 })
+  await until(() => w.status() === '1 needs you')
+  assert.deepEqual([asked().slice(before), (await w.live()).sessions.map(s => s.sessionId).sort()], [['w2'], ['a', 'b', 'c']])
+})
+
+onWorker('a session Orca did not list yet is looked for when it posts', async w => {
+  assert.equal((await w.live()).session, null)
+  w.agents.w1 = [agent('new')]
+  await w.post('new', {})
+  await until(() => w.states().at(-1)?.session?.sessionId === 'new', 'the new session')
+}, { agents: { w1: [], w2: [] } })
+
+onWorker("an agent's processes bear its session, and say what the session uses", async w => {
+  await w.live()
+  const usage = { cpu: 5, memoryMib: 100, processes: 3 }
+  w.emits.processes({
+    rows: [
+      { name: 'x', kind: 'agent', sessionId: null, terminalId: 'term-b', cpu: 5, memoryMib: 100, count: 3 },
+      { name: 'browser', kind: 'app', sessionId: null, cpu: 1, memoryMib: 1, count: 1 },
+    ],
+    byTerminal: { 'term-a': usage },
+  })
+  const live = await w.live()
+  assert.deepEqual(live.processes, [
+    { name: 'Agent b', kind: 'agent', sessionId: 'b', cpu: 5, memoryMib: 100, count: 3 },
+    { name: 'browser', kind: 'app', sessionId: null, cpu: 1, memoryMib: 1, count: 1 },
+  ])
+  assert.deepEqual(live.session!.resources, usage)
+})
+
+onWorker('a session picked in another workspace shows, its terminal in front when asked', async w => {
+  assert.deepEqual(await w.worker.request('session.pick', { sessionId: 'nobody' }), { ok: false })
+  assert.deepEqual(await w.worker.request('session.pick', { sessionId: 'b' }), { ok: true })
+  assert.deepEqual([(await w.live()).session!.sessionId, (await w.live()).session!.isManual, w.host.callsOf('terminal.focus')], ['b', true, []])
+  await w.worker.request('session.pick', { sessionId: 'a', isFocused: true })
+  assert.deepEqual([(await w.live()).session!.sessionId, w.host.callsOf('terminal.focus')], ['a', [{ terminalId: 'term-a' }]])
+})
+
+onWorker(
+  'the panel follows the tab in front, whether its session says its focus or not, and a pick holds until the next one',
+  async w => {
+    const shows = (id: string) => until(() => w.states().at(-1)?.session?.sessionId === id, `the panel shows ${id}`)
+    await w.post('a', { focus: 'focused', focusedAt: 1000 })
+    w.goTo('term-a')
+    assert.equal((await w.live()).session!.sessionId, 'a')
+    // Its activity is no visit.
+    w.agents.w1 = [agent('a'), agent('c', { stateStartedAt: Date.now() }), agent('d')]
+    await w.worker.emit('agent.status.changed', { workspaceId: 'raw', workspaceListId: 'w1', paneKey: 'p', state: 'working', receivedAt: 1 })
+    await w.post('a', { focus: 'blurred', focusedAt: 1000 })
+    assert.equal((await w.live()).session!.sessionId, 'a')
+    w.goTo('term-c')
+    await shows('c')
+    w.goTo('term-d')
+    await shows('d')
+    await w.worker.request('session.pick', { sessionId: 'a' })
+    await wait(FRONT_MS + 200)
+    assert.deepEqual([(await w.live()).session!.sessionId, (await w.live()).session!.isManual], ['a', true])
+    w.goTo('term-c')
+    await shows('c')
+  },
+  { agents: { w1: [agent('a'), agent('c'), agent('d')], w2: [agent('b')] } },
+)
+
+onWorker(
+  'Orca is not asked what is in front when every session says its focus, or one is alone',
+  async w => {
+    await w.post('a', { focus: 'focused', focusedAt: 2 })
+    await w.post('c', { focus: 'blurred', focusedAt: 1 })
+    await w.live()
+    await w.worker.emit('workspace.changed', { context: w.context('w2') })
+    await wait(FRONT_MS + 200)
+    assert.equal(w.asked(), 0)
+  },
+  { agents: { w1: [agent('a'), agent('c')], w2: [agent('b')] } },
+)
+
+onWorker('an action reaches a session that listens, and no other', async w => {
+  await w.post('a', {})
+  const act = () => w.worker.request('session.action', { sessionId: 'a', action: { type: 'askAgain' } })
+  assert.deepEqual(await act(), { ok: false })
+  const poll = w.poll('a')
+  let sent = { ok: false }
+  await until(() => (void act().then(r => (sent = r.ok ? r : sent)), sent.ok), 'the poll')
+  assert.deepEqual((await poll)[0], { type: 'askAgain' })
+  assert.deepEqual(await w.worker.request('session.action', { sessionId: 'a', action: { type: 'unheard of' } as any }), { ok: false })
+})
+
+onWorker('a change in Todoist has one coach read its tasks again', async w => {
+  await w.post('a', {})
+  await w.post('b', { coach: COACH })
+  const polls = { a: null as unknown, b: null as unknown }
+  void w.poll('a').then(got => (polls.a = got))
+  const told = w.poll('b')
+  await until(() => {
+    void w.worker.request('task.close', { id: 't1' })
+    void told.then(got => (polls.b = got))
+    return polls.b !== null
+  }, 'the refresh')
+  assert.deepEqual([polls.b, polls.a], [[{ type: 'coachRefresh' }], null])
+})
+
+onWorker('a task sent is told to the panel, and forgotten once checked off', async w => {
+  assert.deepEqual(await w.worker.request('task.send', { id: 't1', content: 'Sow', to: { kind: 'agent', terminalId: 'term-a' } }), { ok: true, reason: null })
+  assert.deepEqual((await w.live()).sent.map(s => [s.taskId, s.sessionId]), [['t1', 'a']])
+  await w.worker.request('task.close', { id: 't1' })
+  assert.deepEqual((await w.live()).sent, [])
+})
+
+onWorker("a press on the status bar's item shows this plugin's panel", async w => {
+  await w.worker.command('open')
+  // The key of the one that runs, not of a copy that waits for approval.
+  assert.deepEqual(w.ran.at(-1), ['orca', 'plugin', 'open', 'acme.cockpit'])
+})
+
+onWorker('opens a page in the focused workspace, and nothing that is not one', async w => {
+  assert.deepEqual([await w.worker.request('open', { url: 'https://example.com/a' }), await w.worker.request('open', { url: 'file:///etc/hosts' })], [{ ok: true }, { ok: false }])
+  assert.deepEqual(w.ran, [['orca', 'tab', 'create', '--url', 'https://example.com/a', '--focus', '--worktree', 'w1']])
+  w.refuse('Not this one')
+  assert.deepEqual(await w.worker.request('open', { url: 'https://example.com/a' }), { ok: false, reason: 'Not this one' })
+})
+
+test('what goes to the panel fits what Orca posts', () => {
+  const report = (week: string) => ({ week, url: '', headline: 'x'.repeat(50_000), articles: [] })
+  const decision = { at: 1, size: 'small', wanted: 'haiku', kept: 'haiku', heldReason: null, effort: 'low', modelReason: 'y'.repeat(3000), effortReason: '', source: 'auto' } as const
+  const autoModel = { pin: null, isPicking: false, pick: null, applied: null, held: null, history: Array(100).fill(decision), agents: [], spent: { calls: 0, failures: 0, usd: 0 } }
+  const session = { ...EMPTY_LIVE.session!, state: entry({ autoModel }).state, places: [], awaited: {} }
+  const sent = forPanel({ ...EMPTY_LIVE, reads: { at: 1, reports: ['2026-50', '2026-52', '2026-51'].map(report) }, session })
+  assert.ok(Buffer.byteLength(JSON.stringify(sent)) <= POST_MAX)
+  assert.deepEqual([sent.reads!.reports.map(r => r.week), sent.session!.state!.autoModel!.history.length], [['2026-52'], 20])
+  const light = { ...EMPTY_LIVE, session: { ...session, state: entry().state } }
+  assert.deepEqual(forPanel(light), light)
+})
+
+test('the charts keep the last readings', () => {
+  let series = EMPTY_LIVE.series
+  for (let i = 0; i < SERIES_KEEP + 5; i++) series = withReading(series, { ...MACHINE, disks: [{ name: 'd', read_kib_s: 2, write_kib_s: 3 }], network: { interfaces: [], probes: { internet: { rtt_ms: 9, loss: i % 2 ? 0 : 100 } } } }, i)
+  assert.deepEqual([series.at.length, series.at[0], series.cpu.at(-1), series.ram.at(-1), series.disk.at(-1), series.ping.slice(-2)], [SERIES_KEEP, 5, 12, 60, 5, [9, null]])
+})
