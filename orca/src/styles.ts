@@ -298,7 +298,19 @@ button.wt:hover { background: var(--hov); }
 .pl .row b { font-size: 12px; }
 .pl .det .st span:last-child { margin-left: auto; color: var(--mut); white-space: nowrap; }
 .pl .det .b { margin-top: 8px; }
-.oth .pl + .pl { border-top: 1px solid var(--line); }
+.oth .pl + .pl { border-top: 1px solid var(--line2); }
+.pl.oth1 { position: relative; padding: 0; }
+.osm { display: block; width: 100%; padding: 8px var(--px); }
+button.osm { transition: background-color var(--mo); }
+button.osm:hover { background: var(--hov); }
+button.osm[aria-expanded=true] { --mut: var(--mut2); background: var(--head); }
+.lv > .osm { padding-right: 40px; }
+.oth1 > .ib { position: absolute; top: 4px; right: 6px; }
+.osm :is(.l1, .l2, .st2) { display: flex; align-items: center; gap: 8px; }
+.osm b { font-weight: 600; }
+.osm .l1 > svg { color: var(--mut); }
+.osm .l2 { padding: 2px 0 0 22px; font-size: 12px; color: var(--mut); }
+.osm .st2 { margin-left: auto; flex: none; gap: 6px; max-width: 60%; }
 
 /* Tasks: a list, not cards. Everything runs from edge to edge; only the open composer keeps a frame. */
 .sec[data-k=tasks] .in { padding: 0 0 12px; }

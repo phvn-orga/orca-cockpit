@@ -287,14 +287,29 @@ const checks = (p: Place, c: PlaceChecks, isOpen: IsOpen, key: string, now: numb
 
 const CHANGES = [['+', 'var(--good)', 'staged'], ['~', 'var(--warn)', 'modified'], ['?', 'var(--mut)', 'untracked']] as const
 
-function place(p: Place, v: SessionView, isOpen: IsOpen, now: number) {
-  const changes = p.staged === null ? `<span class="mu" ${tip('Git did not say what changed here')}>Changes unknown</span>` : CHANGES.map(([sign, color, kind]) => (p[kind] ? `<span style="color:${color}" ${tip(`${plural(p[kind], 'file')} ${kind}`)}>${sign}${p[kind]}</span>` : '')).join('')
-  const leave = p.isCurrent || v.isEnded ? '' : `<button class="ib" data-a="unfollow" data-v="${esc(p.path)}" data-f="uf-${esc(p.path)}" aria-label="Stop following ${esc(p.name)}" ${tip('Stop following this place')}>${icon('x', 14)}</button>`
-  const where = p.branch ? `${icon('git-branch', 13)}<span class="el" ${tip(p.branch)}>${esc(p.branch)}</span>` : `<span class="el" ${tip(p.path)}>${esc(p.path)}</span>`
+const changesOf = (p: Place) =>
+  p.staged === null ? `<span class="mu" ${tip('Git did not say what changed here')}>Changes unknown</span>` : CHANGES.map(([sign, color, kind]) => (p[kind] ? `<span style="color:${color}" ${tip(`${plural(p[kind], 'file')} ${kind}`)}>${sign}${p[kind]}</span>` : '')).join('')
+const whereOf = (p: Place) => (p.branch ? `${icon('git-branch', 13)}<span class="el" ${tip(p.branch)}>${esc(p.branch)}</span>` : `<span class="el" ${tip(p.path)}>${esc(p.path)}</span>`)
+const forgeRows = (p: Place, isOpen: IsOpen, now: number) => `${p.status === null ? '' : pullRequest(p)}${p.checks ? checks(p, p.checks, isOpen, `place:${p.path}`, now) : ''}`
+
+/** The session's main place, whole. */
+function place(p: Place, isOpen: IsOpen, now: number) {
   return (
-    `<div class="pl" data-f="pl-${esc(p.path)}"><div class="plh">${icon('folder', 14)}<b class="el">${esc(p.name)}</b>${p.isCurrent ? tag('current', 'var(--ac)') : ''}<span class="gc">${changes}</span>${leave}</div><div class="plb">${where}</div>` +
-    `${p.status === null ? '' : pullRequest(p)}${p.checks ? checks(p, p.checks, isOpen, `place:${p.path}`, now) : ''}</div>`
+    `<div class="pl" data-f="pl-${esc(p.path)}"><div class="plh">${icon('folder', 14)}<b class="el">${esc(p.name)}</b>${p.isCurrent ? tag('current', 'var(--ac)') : ''}<span class="gc">${changesOf(p)}</span></div><div class="plb">${whereOf(p)}</div>` +
+    `${forgeRows(p, isOpen, now)}</div>`
   )
+}
+
+/** Another place: two lines that unfold to its rows, and leaving it without unfolding. */
+function otherPlace(p: Place, v: SessionView, isOpen: IsOpen, now: number) {
+  const leave = v.isEnded ? '' : `<button class="ib" data-a="unfollow" data-v="${esc(p.path)}" data-f="uf-${esc(p.path)}" aria-label="Stop following ${esc(p.name)}" ${tip('Stop following this place')}>${icon('x', 14)}</button>`
+  const rows = forgeRows(p, isOpen, now)
+  const forge = p.pr ? `<span>#${p.pr.number}</span>${tag(...(prOf(p.pr).slice(0, 2) as [string, string]))}` : p.status && p.status !== 'ok' ? `<span class="el" ${tip(UNREAD[p.status])}>${UNREAD[p.status]}</span>` : ''
+  const lines =
+    `<span class="l1">${icon('folder', 14)}<b class="el">${esc(p.name)}</b><span class="gc">${changesOf(p)}</span>${rows ? chevron : ''}</span>` +
+    `<span class="l2">${whereOf(p)}<span class="st2">${forge}${p.checks ? checksTag(p.checks) : ''}</span></span>`
+  const key = `place:${p.path}`
+  return `<div class="pl oth1${leave ? ' lv' : ''}" data-f="pl-${esc(p.path)}">${rows ? fold(isOpen(key), key, lines, `<div>${rows}</div>`, 'osm') : `<div class="osm">${lines}</div>`}${leave}</div>`
 }
 
 function workspace(v: SessionView, ui: SessionUi, now: number) {
@@ -308,11 +323,11 @@ function workspace(v: SessionView, ui: SessionUi, now: number) {
         ui.isOpen('places-more'),
         'places-more',
         `Also worked in${count(others.length)}<span class="el" style="font-weight:450">${esc(others.map(p => p.name).join(', '))}</span>${chevron}`,
-        `<div class="more oth">${others.map(p => place(p, v, ui.isOpen, now)).join('')}</div>`,
+        `<div class="more oth">${others.map(p => otherPlace(p, v, ui.isOpen, now)).join('')}</div>`,
         'fin',
       )
     : ''
-  return group(isOpen, 'places', 'Workspace', null, summary, place(main, v, ui.isOpen, now) + rest)
+  return group(isOpen, 'places', 'Workspace', null, summary, place(main, ui.isOpen, now) + rest)
 }
 
 // ---- Its topics ----
