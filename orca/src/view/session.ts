@@ -300,16 +300,16 @@ function place(p: Place, isOpen: IsOpen, now: number) {
   )
 }
 
-/** Another place: two lines that unfold to its rows, and leaving it without unfolding. */
+/** Another place: two lines that unfold to its rows, and to leaving it. */
 function otherPlace(p: Place, v: SessionView, isOpen: IsOpen, now: number) {
-  const leave = v.isEnded ? '' : `<button class="ib" data-a="unfollow" data-v="${esc(p.path)}" data-f="uf-${esc(p.path)}" aria-label="Stop following ${esc(p.name)}" ${tip('Stop following this place')}>${icon('x', 14)}</button>`
-  const rows = forgeRows(p, isOpen, now)
+  const leave = v.isEnded ? '' : `<button class="row lv" data-a="unfollow" data-v="${esc(p.path)}" data-f="uf-${esc(p.path)}" aria-label="Stop following ${esc(p.name)}">${icon('x', 14)}<span>Stop following</span></button>`
+  const rows = forgeRows(p, isOpen, now) + leave
   const forge = p.pr ? `<span>#${p.pr.number}</span>${tag(...(prOf(p.pr).slice(0, 2) as [string, string]))}` : p.status && p.status !== 'ok' ? `<span class="el" ${tip(UNREAD[p.status])}>${UNREAD[p.status]}</span>` : ''
   const lines =
     `<span class="l1">${icon('folder', 14)}<b class="el">${esc(p.name)}</b><span class="gc">${changesOf(p)}</span>${rows ? chevron : ''}</span>` +
     `<span class="l2">${whereOf(p)}<span class="st2">${forge}${p.checks ? checksTag(p.checks) : ''}</span></span>`
   const key = `place:${p.path}`
-  return `<div class="pl oth1${leave ? ' lv' : ''}" data-f="pl-${esc(p.path)}">${rows ? fold(isOpen(key), key, lines, `<div>${rows}</div>`, 'osm') : `<div class="osm">${lines}</div>`}${leave}</div>`
+  return `<div class="pl oth1" data-f="pl-${esc(p.path)}">${rows ? fold(isOpen(key), key, lines, `<div>${rows}</div>`, 'osm') : `<div class="osm">${lines}</div>`}</div>`
 }
 
 function workspace(v: SessionView, ui: SessionUi, now: number) {
