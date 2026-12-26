@@ -1,7 +1,7 @@
 {
   "name": "orca-cockpit",
   "owner": { "name": "phvn-orga" },
-  "allowCrossMarketplaceDependenciesOn": ["topics", "auto-model", "cache-keeper", "session-trail", "ci-watch", "coach"],
+  "allowCrossMarketplaceDependenciesOn": ["approvals", "topics", "auto-model", "cache-keeper", "session-trail", "ci-watch", "coach"],
   "plugins": [
     {
       "name": "orca-cockpit",

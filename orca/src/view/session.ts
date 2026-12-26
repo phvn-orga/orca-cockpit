@@ -346,7 +346,7 @@ const runningAgents = (v: SessionView) => (v.isEnded ? [] : (v.state?.autoModel?
 /** What a topic waits on: the agent's own words, always, then what its kind allows. */
 function waitBox(t: SessionTopic, v: SessionView, now: number) {
   const { wait } = t
-  const words = capital(t.waitingOn ?? (wait?.kind === 'agents' ? 'its subagents' : wait && 'pr' in wait ? `${wait.kind === 'ci' ? 'the checks' : 'a review'} of #${wait.pr}` : 'something outside'))
+  const words = capital(t.waitingOn ?? (wait?.kind === 'agents' ? 'its subagents' : wait?.kind === 'approval' ? `your approval ${wait.request}` : wait && 'pr' in wait ? `${wait.kind === 'ci' ? 'the checks' : 'a review'} of #${wait.pr}` : 'something outside'))
   const box = (mark: string, detail: string, url: string | null, opening: string, color = '') => {
     const inner = `${mark}<span><small>Waiting for</small><b>${esc(words)}</b>${detail}</span>${url ? icon('external-link', 13) : ''}`
     const style = color && ` style="--c:${color}"`
@@ -357,6 +357,7 @@ function waitBox(t: SessionTopic, v: SessionView, now: number) {
     const agents = runningAgents(v).map(a => `<span class="sa"><span class="el">${esc(a.description)}</span><span class="mu">${[a.model && family(a.model), spent(now - a.at)].filter(Boolean).join(' · ')}</span></span>`)
     return box(icon('bot', 14), agents.join(''), null, '')
   }
+  if (wait?.kind === 'approval') return box(icon('user', 14), '', null, '')
   if (!wait || wait.kind === 'other') return box(icon('clock', 14), '', null, '')
   const found = awaitedOf(v, wait.repo, wait.pr)
   const c = found?.checks

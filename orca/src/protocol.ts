@@ -34,6 +34,8 @@ declare module 'orca' {
     'task.send': { input: { id: string; content: string; to: SendTo }; output: { ok: boolean; reason: string | null } }
     /** Opens a URL in a browser tab of the focused workspace. `reason` in words when it was refused. */
     open: { input: { url: string }; output: { ok: boolean; reason?: string } }
+    /** Opens a link of a waiting request, by its place in the request's list: a file in Orca's editor, a page in its browser. */
+    openLink: { input: { sessionId: string; id: number; index: number }; output: { ok: boolean; reason?: string } }
     /** Reads the focused workspace's agents again: the panel asks when Orca says a workspace or an agent changed. */
     'session.sync': { output: Ok }
     /** Shows this session, and brings its terminal to the front with `isFocused`. */

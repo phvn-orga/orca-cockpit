@@ -1,5 +1,6 @@
 /* ---------- review page: every part of the panel, one click away ---------- */
 const PARTS=[
+ ['Requests for approval','What to read first, then approve, correct or refuse.','rq'],
  ['What waits for the person','With the button that settles it.','need'],
  ['Topics','What each one asks or waits on, and the reply.','topics'],
  ['Subagents','Model, effort and why.','subs'],

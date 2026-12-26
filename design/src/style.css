@@ -450,3 +450,10 @@ button.wo{width:100%;text-align:left}.eps{padding:4px 6px;--mut:var(--mut2);back
 .orca .eng>button.wo{display:flex;min-height:50px;padding-top:7px;padding-bottom:7px}.orca .eng>button.wo>span{flex:none}.orca .eng>button.wo>span:first-of-type{flex:1 1 0;min-width:0}.orca .eng>button.wo>svg{flex:none;margin:0}
 .eps .op{display:grid;grid-template-columns:15px minmax(0,1fr) auto}.eps .op>*{margin:0!important;justify-self:start}.eps .op>.e{justify-self:end}
 .op>.dot{flex:none;width:8px;height:8px;border-radius:50%;background:var(--c)}
+/* requests for approval */
+.need .tp.rq{align-items:start;padding:8px var(--px);border-radius:0;text-align:left}.need .tp.rq>svg:first-child{color:var(--warni)}.need .tp.rq>.sp{margin-top:3px;color:var(--mut)}
+.need .tp.rq em{color:var(--warn);font-weight:550}.need .tp.rq small{overflow-wrap:anywhere}
+.need .rqd{--mut:var(--mut2);margin:0;padding:2px var(--px) 12px calc(var(--px) + 24px);font-size:12px}.need .rqd p{margin:0 0 8px}.need .det.rqd{padding-top:10px;border-top:1px solid var(--line)}
+.need .tp.rq~.tp.rq,.need .tp.rq~.nr{border-top:1px solid var(--line)}
+.rql{margin-bottom:10px;border:1px solid var(--line2);border-radius:var(--r);background:var(--bg);overflow:hidden}.rql .row{border-radius:0}.rql .row+.row{border-top:1px solid var(--line)}.rql .row:hover{background:var(--hov)}
+.rqa{display:flex;gap:6px}.rqd .sent{margin:0 0 10px}.rqd .sent .sp{flex:none;margin-top:3px}.rqd .rpl{margin-top:0}

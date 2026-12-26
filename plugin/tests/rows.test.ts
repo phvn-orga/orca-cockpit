@@ -14,7 +14,7 @@ const row = (name: string): Plugin => ({
     })
   },
 })
-const ROWS = { plugins: [row('topics'), row('coach'), row('auto-model')] }
+const ROWS = { plugins: [row('approvals'), row('topics'), row('coach'), row('auto-model')] }
 
 const BAND = { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 20, bodyColumns: 100, scroll: { offset: 0, height: 0, viewportHeight: 20 } }
 
@@ -28,29 +28,29 @@ test("outside Orca auto-model's row sits just above topics'", ROWS, async ($, on
   await $.session.start(START)
   const rows = await shown($)
   expect(rows.indexOf('auto-model')).toBe(rows.indexOf('topics') - 1)
-  expect([...rows].sort()).toEqual(['auto-model', 'coach', 'topics'])
+  expect([...rows].sort()).toEqual(['approvals', 'auto-model', 'coach', 'topics'])
 })
 
-test("in Orca both leave the terminal's band, another mod's stays, and a phone keeps them all", ROWS, async ($, on) => {
+test("in Orca they leave the terminal's band, another mod's stays, and a phone keeps them all", ROWS, async ($, on) => {
   const w = world(on)
   await $.session.start(START)
   await w.state()
   expect(await shown($)).toEqual(['coach'])
-  expect((await shown($, 'mobile')).sort()).toEqual(['auto-model', 'coach', 'topics'])
+  expect((await shown($, 'mobile')).sort()).toEqual(['approvals', 'auto-model', 'coach', 'topics'])
 })
 
 test('the rows are there while no worker shows the session, before the first and after one stopped', ROWS, async ($, on) => {
   const w = world(on, { address: null })
   await $.session.start(START)
   await w.state()
-  expect((await shown($)).length).toBe(3)
+  expect((await shown($)).length).toBe(4)
   w.now.address = ADDRESS
   await step($, 'low')
   await w.state()
   expect(await shown($)).toEqual(['coach'])
   w.now.address = null
   await w.stop()
-  expect((await shown($)).length).toBe(3)
+  expect((await shown($)).length).toBe(4)
   // It is back: the session's next change finds it.
   w.now.address = ADDRESS
   await step($, 'high')

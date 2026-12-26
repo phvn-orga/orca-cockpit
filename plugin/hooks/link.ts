@@ -184,7 +184,7 @@ async function listen($: $, a: Address, id: string, stopped: AbortController): P
 
 async function act($: $, action: Action): Promise<void> {
   const reason = await run($, action)
-  refusal = reason === null ? null : { at: await $.clock.now(), action: action.type, reason, ...(action.type === 'reply' ? { topic: action.topic } : {}) }
+  refusal = reason === null ? null : { at: await $.clock.now(), action: action.type, reason, ...(action.type === 'reply' ? { topic: action.topic } : {}), ...(action.type === 'approval' ? { request: action.id } : {}) }
   await post($)
 }
 

@@ -40,6 +40,7 @@ test('in Orca the whole state is posted under the token, and one poll is held', 
     autoModel: null,
     cache: null,
     topics: [],
+    approvals: [],
     context: { percent: null, tokens: null, window: 200_000, categories: [] },
     usage: { tokens: { input: 0, output: 0, cacheWrite: 0, cacheRead: 0 }, usd: null },
     quotas: null,
@@ -217,4 +218,17 @@ test('an action whose mod is absent is refused in words', async ($, on) => {
   await $.session.start(START)
   await w.ask({ type: 'askAgain' })
   expect((await w.state()).refusal?.reason).toMatch(/^The auto-model mod did not answer: /)
+})
+
+test('the requests that wait are posted, and an answer goes to the approvals mod', { plugins: MODS }, async ($, on) => {
+  const w = world(on)
+  await $.session.start(START)
+  const request = { id: 3, action: 'Merge it', target: 'acme/shop#4', reason: 'loss', ifRefused: 'It stays open.', links: [{ kind: 'url', url: 'https://example.com/pr/4' }], state: 'pending', askedAt: 10, updatedAt: 20 }
+  await says($, 'approvals', [request, { ...request, id: 4, state: 'approved' }])
+  const { askedAt: _, ...posted } = request
+  expect((await w.state()).approvals).toEqual([posted])
+  await w.ask({ type: 'approval', id: 3, answer: 'approve', text: null, updatedAt: 20 })
+  expect((await w.state()).refusal).toBeNull()
+  await w.ask({ type: 'approval', id: 3, answer: 'refuse', text: null, updatedAt: 19 })
+  expect((await w.state()).refusal).toMatchObject({ action: 'approval', request: 3, reason: 'The request changed or was answered meanwhile' })
 })

@@ -1,10 +1,11 @@
 {
   "name": "orca-cockpit",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "The Claude Code side of the orca-cockpit panel: sends each session's data to Orca, runs what the panel asks, and hides the other mods' rows inside Orca.",
   "license": "MIT",
   "types": "./types/index.d.ts",
   "dependencies": [
+    "approvals@approvals",
     "topics@topics",
     "auto-model@auto-model",
     "cache-keeper@cache-keeper",

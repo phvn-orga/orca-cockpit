@@ -291,7 +291,20 @@ export const coach: Plugin = {
   },
 }
 
-export const MODS = [topics, autoModel, cacheKeeper, sessionTrail, coach]
+export const approvals: Plugin = {
+  name: 'approvals',
+  register(on) {
+    on('engine.create', async (_, e, next) => ({ ...(await next(e)), approvals: { answer: async () => false } }))
+    // Takes an answer to the request 3 as it was last read, as the mod would.
+    on('approvals.answer', async (_, e) => ({ value: e.id === 3 && e.updatedAt === 20 }))
+    on('command.run', { command: 'approvals-says' }, async ($, e) => {
+      await $.state.set({ plugin: 'approvals', key: 'requests' }, JSON.parse(e.args))
+      return {}
+    })
+  },
+}
+
+export const MODS = [approvals, topics, autoModel, cacheKeeper, sessionTrail, coach]
 
 /** Asks the model again in a loop, the main one without `agentId`: the tools it had asked for have ended. */
 export async function step($: Engine, effort: 'low' | 'high', agentId?: string): Promise<void> {
@@ -301,7 +314,7 @@ export async function step($: Engine, effort: 'low' | 'high', agentId?: string):
 }
 
 /** Has a stand-in mod write `value` in its state. */
-export const says = ($: Engine, mod: 'topics' | 'refused' | 'auto-model' | 'trail', value: unknown) =>
+export const says = ($: Engine, mod: 'approvals' | 'topics' | 'refused' | 'auto-model' | 'trail', value: unknown) =>
   $.command.run({ command: `${mod}-says`, args: JSON.stringify(value) } as never)
 
 /** Has the terminal draw the dialog of a call, as the engine does when it opens. */

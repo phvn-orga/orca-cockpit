@@ -7,6 +7,8 @@
 import './protocol'
 import type { Action, SessionRefusal } from './api'
 import { isModel } from './api'
+import { noAnswers, settleAnswers, startAnswer, takeAnswerBack } from './approvals'
+import type { Answer } from './approvals'
 import { stillAsked, withAsk } from './asked'
 import type { AskedKey } from './asked'
 import type { Domain } from './assess'
@@ -197,12 +199,56 @@ async function openPage(url: string) {
 
 const pick = (sessionId: string) => void orca.plugin.request('session.pick', { sessionId, isFocused: true }).catch(() => ({ ok: false })).then(({ ok }) => ok || toast('Orca could not show this session', undefined, 'bad'))
 
+// ---- Requests for approval ----
+
+const answers = noAnswers()
+
+/** The entry of Needs you that holds a request, while it waits. */
+const requestOf = (id: string) => live.attention.find(a => a.id === id && a.approval)
+
+async function answerRequest(id: string, answer: Answer) {
+  const a = requestOf(id)
+  if (!a?.approval) return
+  const sent = startAnswer(answers, id, answer, a.approval.updatedAt, Date.now())
+  if (!sent) return
+  drawNow()
+  const isTaken = await request({ type: 'approval', id: a.approval.id, answer, text: sent.text, updatedAt: sent.updatedAt }, a.sessionId)
+  if (isTaken || answers.sent[id] !== sent) return
+  takeAnswerBack(answers, id, 'The session does not answer')
+  draw()
+}
+
+function openCorrection(id: string) {
+  answers.writing = id
+  drawNow()
+  byName(`cr-${id}`)?.focus({ preventScroll: true })
+}
+
+function closeCorrection(id: string) {
+  answers.writing = null
+  delete answers.drafts[id]
+  drawNow()
+  byName(`correct-${id}`)?.focus({ preventScroll: true })
+}
+
+async function openLink(id: string, index: number) {
+  const a = requestOf(id)
+  if (!a?.approval) return
+  const { ok, reason = 'Orca could not open it' } = await orca.plugin.request('openLink', { sessionId: a.sessionId, id: a.approval.id, index }).catch(() => ({ ok: false, reason: undefined }))
+  if (!ok) toast(reason, undefined, 'bad')
+}
+
 // ---- Needs you ----
 
 /** Each kind of thing that waits: its icon, and what its button does. */
 function needOf(a: Attention, now: number): Need {
   const since = a.at === null ? '' : `${a.kind === 'question' ? 'asked ' : ''}${ago(now - a.at)}`
   const need = { id: a.id, title: a.title, detail: [a.detail, since].filter(Boolean).join(', ') }
+  if (a.approval) {
+    const { writing, drafts, sent, failed } = answers
+    const approval = { request: a.approval, isOpen: isOpen(`rq-${a.id}`), isWriting: writing === a.id, draft: drafts[a.id] ?? '', sent: sent[a.id] ?? null, failed: failed[a.id] ?? null }
+    return { ...need, icon: 'user', tone: 'warn', button: '', run: () => {}, approval }
+  }
   if (a.kind === 'checks') {
     const { url } = a
     return { ...need, icon: 'x', tone: 'bad', button: url ? 'Open run' : 'Show', run: () => (url ? void openPage(url) : (pick(a.sessionId), show('session'))) }
@@ -320,6 +366,11 @@ const ACTIONS: Record<string, (value: string, el: HTMLElement) => void> = {
   again: () => void ask({ type: 'askAgain' }, 'The classifier reads the last prompt again'),
   warm: v => void choose('warm', v, { type: 'keepWarm', isOn: v !== 'off', limit: v === 'off' ? null : v }),
   unfollow: v => void ask({ type: 'closePlace', path: v }, 'This session no longer follows it'),
+  approve: v => void answerRequest(v, 'approve'),
+  refuse: v => void answerRequest(v, 'refuse'),
+  correct: openCorrection,
+  sendCorrection: v => void answerRequest(v, 'correct'),
+  link: (v, el) => void openLink(v, Number(el.dataset.link)),
   reply: openReply,
   send: v => void sendReply(v),
   by: v => {
@@ -360,6 +411,14 @@ function onKey(e: KeyboardEvent) {
     }
     if (e.key === 'Escape') return closeReply(reply)
   }
+  const corrected = target.dataset.correct
+  if (corrected !== undefined && !e.isComposing) {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault()
+      return void answerRequest(corrected, 'correct')
+    }
+    if (e.key === 'Escape') return closeCorrection(corrected)
+  }
   if (target.role === 'tab' && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
     show(nextTab(tab, e.key === 'ArrowRight' ? 1 : -1))
     return byName(`tab-${tab}`)?.focus()
@@ -372,13 +431,22 @@ function onKey(e: KeyboardEvent) {
 
 function onInput(e: Event) {
   const field = e.target as HTMLTextAreaElement
+  if (field.dataset.correct !== undefined) {
+    answers.drafts[field.dataset.correct] = field.value
+    return draw()
+  }
   if (field.dataset.reply === undefined) return
   sessionUi.drafts[field.dataset.reply] = field.value
   draw()
 }
 
-/** An empty reply closes when the person goes elsewhere. */
+/** An empty reply or correction closes when the person goes elsewhere. */
 function onLeave(e: Event) {
+  const { correct } = (e.target as HTMLElement).dataset
+  if (correct !== undefined && answers.writing === correct && !answers.drafts[correct]?.trim() && document.hasFocus()) {
+    answers.writing = null
+    return draw()
+  }
   const key = (e.target as HTMLElement).dataset.reply
   const to = (e as FocusEvent).relatedTarget
   if (key === undefined || sessionUi.replying !== key || sessionUi.drafts[key]?.trim() || (to instanceof Element && to.closest('.rpl')) || !document.hasFocus()) return
@@ -425,6 +493,7 @@ function receive(next: Live) {
   live = next
   isRead = true
   heardAt = Date.now()
+  settleAnswers(answers, live.attention)
   const v = live.session
   const refusal = v?.state?.refusal
   if (v?.sessionId !== shownId) {
@@ -436,7 +505,8 @@ function receive(next: Live) {
     const text = refuseReply(sessionUi, v.sessionId, refusal)
     if (text !== null) showRefused(v, refusal, text)
     // The one a session is first seen with is old news.
-    else if (refusal.at > (heard.get(v.sessionId) ?? refusal.at)) toast(refusal.reason, undefined, 'bad')
+    // A refused answer says so on its request.
+    else if (refusal.action !== 'approval' && refusal.at > (heard.get(v.sessionId) ?? refusal.at)) toast(refusal.reason, undefined, 'bad')
   }
   if (v) heard.set(v.sessionId, Math.max(heard.get(v.sessionId) ?? 0, refusal?.at ?? 0))
   if (v && sessionUi.asked[v.sessionId]) sessionUi.asked[v.sessionId] = stillAsked(sessionUi.asked[v.sessionId]!, v, Date.now())
