@@ -216,7 +216,11 @@ function needOf(a: Attention, now: number): Need {
     button: 'Answer',
     run: () => {
       answering = { sessionId: a.sessionId, topic }
-      if (live.session?.sessionId !== a.sessionId) void orca.plugin.request('session.pick', { sessionId: a.sessionId }).catch(() => {})
+      // The session's terminal comes in front and takes the keyboard: the reply field takes it back.
+      void orca.plugin
+        .request('session.pick', { sessionId: a.sessionId, isFocused: true })
+        .then(() => byName(`rp-${replyKey(a.sessionId, topic)}`)?.focus({ preventScroll: true }))
+        .catch(() => {})
       show('session')
       answerTopic()
     },
