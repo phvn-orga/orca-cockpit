@@ -4,7 +4,7 @@ import type { SessionPlace } from './api'
 import type { Attention, Place } from './model'
 import type { Entries, Session } from './sessions'
 
-const ORDER: Attention['kind'][] = ['question', 'checks', 'topic']
+const ORDER: Attention['kind'][] = ['question', 'approval', 'checks', 'topic']
 
 /** The jobs that failed, in words: `lint failed on #66`, `lint and 2 more failed on main`. */
 const failedOf = (p: Place) => {
@@ -23,6 +23,7 @@ export const attentionOf = (sessions: readonly Session[], entries: Entries, plac
     // A dialog the session cannot put in words, such as a permission, shows in Orca's status only.
     if (state?.question) add({ ...base, id: `question:${s.sessionId}`, kind: 'question', title: state.question.text, at: state.question.at })
     else if (s.agentState === 'blocked' || s.agentState === 'waiting') add({ ...base, id: `question:${s.sessionId}`, kind: 'question', title: s.title, at: s.stateStartedAt })
+    for (const r of state?.approvals ?? []) add({ ...base, id: `approval:${s.sessionId}:${r.id}`, kind: 'approval', title: r.action, at: r.updatedAt, approval: r, ...(state?.refusal?.request === r.id ? { refusal: state.refusal } : {}) })
     for (const t of state?.topics ?? []) {
       if (t.state === 'done' || (t.state !== 'awaiting' && !t.asks.length)) continue
       const asked = t.asks.length ? `${t.asks.length} ${t.asks.length === 1 ? 'answer' : 'answers'} awaited` : 'Awaits you'

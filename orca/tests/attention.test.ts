@@ -58,3 +58,9 @@ test('two sessions on one branch wait for one fix, and questions come first', ()
   assert.deepEqual(found.map(a => a.kind), ['question', 'checks', 'topic'])
   assert.equal(new Set(found.map(a => a.id)).size, 3)
 })
+
+test('each request for approval waits on its own, after the questions', () => {
+  const request = { id: 3, action: 'Merge it', target: 'acme/shop#4', reason: 'loss' as const, ifRefused: 'It stays open.', links: [], state: 'pending' as const, updatedAt: 20 }
+  const found = of(new Map([['a', entry({ approvals: [request, { ...request, id: 4, action: 'Send it' }], question: { text: 'Go on?', at: 99 } })]]))
+  assert.deepEqual(found.map(a => [a.kind, a.title, a.approval?.id]), [['question', 'Go on?', undefined], ['approval', 'Merge it', 3], ['approval', 'Send it', 4]])
+})

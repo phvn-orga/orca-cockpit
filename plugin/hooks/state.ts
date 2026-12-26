@@ -5,7 +5,7 @@
 import type { AgentInfo, EngineInterface } from 'claude-code'
 
 import type { SessionRefusal, SessionState } from './api'
-import { autoModelFrom, cacheFrom, coachFrom, topicsFrom } from './mods'
+import { approvalsFrom, autoModelFrom, cacheFrom, coachFrom, topicsFrom } from './mods'
 import { placesFrom } from './places'
 import { lastReads } from './reads'
 import { endedAgents, engineParts } from './session'
@@ -18,7 +18,7 @@ const orElse = <T, N>(part: Promise<T>, none: N): Promise<T | N> => part.catch((
 /** `onChange` runs when a part read beside the post, git's, has changed since. */
 export async function gather($: $, workspace: string, refusal: SessionRefusal | null, onChange: () => void): Promise<SessionState> {
   const listed = orElse($.agent.list(), [] as AgentInfo[])
-  const [at, engine, topics, autoModel, cache, places, coach] = await Promise.all([
+  const [at, engine, topics, autoModel, cache, places, coach, approvals] = await Promise.all([
     $.clock.now(),
     engineParts($),
     orElse($.state.get({ plugin: 'topics', key: 'register' }).then(r => topicsFrom(r.value)), []),
@@ -31,6 +31,7 @@ export async function gather($: $, workspace: string, refusal: SessionRefusal | 
     orElse($.state.get({ plugin: 'cache-keeper', key: 'keepWarm' }).then(r => (r.value ? cacheFrom(r.value) : null)), null),
     orElse($.state.get({ plugin: 'session-trail', key: 'trail' }).then(r => placesFrom($, r.value?.entries ?? [], onChange)), []),
     orElse(Promise.all([$.state.get({ plugin: 'coach', key: 'gate' }), $.config.list()]).then(([r, rows]) => coachFrom(r.value?.value, rows)), null),
+    orElse($.state.get({ plugin: 'approvals', key: 'requests' }).then(r => approvalsFrom(r.value)), []),
   ])
   return {
     workspace,
@@ -42,6 +43,7 @@ export async function gather($: $, workspace: string, refusal: SessionRefusal | 
     autoModel,
     cache,
     topics,
+    approvals,
     places,
     coach,
     reads: lastReads(),

@@ -14,6 +14,7 @@ const OWNER: Record<Action['type'], string> = {
   keepWarm: 'cache-keeper',
   closePlace: 'session-trail',
   reply: 'topics',
+  approval: 'approvals',
   coachRefresh: 'coach',
   coachSet: 'coach',
   coachPause: 'coach',
@@ -57,6 +58,10 @@ async function runBy($: $, action: Action): Promise<string | null> {
       return (await $.sessionTrail.close({ path: action.path })) ? null : 'The session no longer follows this place'
     case 'reply':
       return (await $.topics.reply({ topic: action.topic, text: action.text })) ? null : 'No open topic has this name'
+    case 'approval': {
+      const { id, answer, text, updatedAt } = action
+      return (await $.approvals.answer({ id, answer, updatedAt, ...(text === null ? {} : { text }) })) ? null : 'The request changed or was answered meanwhile'
+    }
     case 'coachRefresh':
       return (await $.coach.refresh()) ? null : 'The task source did not answer'
     case 'coachSet': {

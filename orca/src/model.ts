@@ -2,7 +2,7 @@
 // worker's sources, the worker and the panel's views. Types and empty values
 // only; what turns a raw reading into them lives with its source.
 
-import type { QuotaWindow, ReadReport, SessionPlace, SessionState, TerminalFocus } from './api'
+import type { SessionApproval, SessionRefusal, QuotaWindow, ReadReport, SessionPlace, SessionState, TerminalFocus } from './api'
 
 /** One ICMP probe over the last 30 s: median round trip (absent when nothing answered) and loss, percent. */
 export type Probe = { rtt_ms?: number; loss: number }
@@ -227,8 +227,12 @@ export type SessionView = SessionChoice & {
 export type Attention = {
   /** Stable while it waits. */
   id: string
-  /** `question`: a dialog is open; `topic`: a topic awaits an answer; `checks`: a pull request's checks failed. */
-  kind: 'question' | 'topic' | 'checks'
+  /** `question`: a dialog is open; `approval`: a request waits; `topic`: a topic awaits an answer; `checks`: a pull request's checks failed. */
+  kind: 'question' | 'approval' | 'topic' | 'checks'
+  /** The request, for an `approval`. */
+  approval?: SessionApproval
+  /** The session's refusal of the last answer to it. */
+  refusal?: SessionRefusal
   sessionId: string
   title: string
   detail: string

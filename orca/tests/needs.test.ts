@@ -31,3 +31,33 @@ test('says in words what a tab carries', () => {
 test('goes around the tabs with the arrows', () => {
   assert.deepEqual([nextTab('session', 1), nextTab('session', -1), nextTab('reads', 1)], ['tasks', 'reads', 'session'])
 })
+
+const asked = (id: string, over: Partial<NonNullable<Need['approval']>> = {}, state: 'pending' | 'correcting' = 'pending'): Need => ({
+  ...need(id),
+  approval: {
+    request: { id: 1, action: `Merge <${id}>`, target: 'acme/shop#4', reason: 'loss', ifRefused: 'It stays open.', links: [{ kind: 'file', path: '/work/shop/docs/note.md' }], state, updatedAt: 1 },
+    isOpen: true,
+    isWriting: false,
+    draft: '',
+    sent: null,
+    failed: null,
+    ...over,
+  },
+})
+
+test('every request shows on its own line, above one other need, and unfolds', () => {
+  const html = needsYou([need('a'), asked('r1', { isOpen: false }), asked('r2', { isOpen: false }), asked('r3', { isOpen: false }), need('b')], false)
+  for (const title of ['Merge &#60;r1', 'Merge &#60;r2', 'Merge &#60;r3', 'Title a', '1 more', 'cannot be undone']) assert.ok(html.includes(title), title)
+  assert.ok(html.indexOf('r3') < html.indexOf('Title a') && !html.includes('Title b') && !html.includes('It stays open.'))
+  const open = needsYou([asked('r1')], false)
+  for (const part of ['If you refuse: It stays open.', '>docs/note.md<', 'data-link="0"', 'data-a="approve"', 'data-a="correct"', 'data-a="refuse"']) assert.ok(open.includes(part), part)
+})
+
+test('a request takes the answers its state allows', () => {
+  const buttons = (n: Need) => [...needsYou([n], false).matchAll(/data-a="(approve|correct|refuse|sendCorrection)"/g)].map(m => m[1])
+  assert.deepEqual(buttons(asked('r', {}, 'correcting')), ['correct', 'refuse'])
+  assert.deepEqual(buttons(asked('r', { isWriting: true })), ['sendCorrection'])
+  assert.deepEqual(buttons(asked('r', { sent: { answer: 'approve', text: null, updatedAt: 1, at: 5 } })), [])
+  // Answered before it changed: it takes an answer again.
+  assert.deepEqual(buttons(asked('r', { sent: { answer: 'approve', text: null, updatedAt: 0, at: 5 } })), ['approve', 'correct', 'refuse'])
+})

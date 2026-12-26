@@ -5,6 +5,8 @@
 // `data-f` names an element across redraws, for the morphing and the focus;
 // `data-x` is the key of what a button folds; `data-tip` its tooltip.
 
+import type { SessionApproval } from './api'
+import type { SentAnswer } from './approvals'
 import type { Action, SessionState } from './api'
 import type { Asked, AskedKey } from './asked'
 import { esc } from './format'
@@ -14,7 +16,17 @@ import type { Live, Todo } from './model'
 export type TabId = 'session' | 'tasks' | 'machine' | 'reads'
 
 /** One row of Needs you. */
-export type Need = { id: string; icon: string; tone: 'warn' | 'bad'; title: string; detail: string; button: string; run(): void }
+export type Need = {
+  id: string
+  icon: string
+  tone: 'warn' | 'bad'
+  title: string
+  detail: string
+  button: string
+  run(): void
+  /** A request for approval: its own answers and links replace the button. */
+  approval?: { request: SessionApproval; isOpen: boolean; isWriting: boolean; draft: string; sent: SentAnswer | null; failed: string | null }
+}
 
 export type PanelContext = {
   live(): Live

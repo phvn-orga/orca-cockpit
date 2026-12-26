@@ -3,9 +3,10 @@
 
 import type { AgentInfo, ConfigRow, PluginState, ShapedValue } from 'claude-code'
 
-import type { SessionAgent, SessionAutoModel, SessionCache, SessionCoach, SessionTopic } from './api'
+import type { SessionAgent, SessionApproval, SessionAutoModel, SessionCache, SessionCoach, SessionTopic } from './api'
 
 type Topics = PluginState['topics']['register']
+type Requests = PluginState['approvals']['requests']
 type Picker = ShapedValue<PluginState['auto-model']['picker']>
 type KeepWarm = PluginState['cache-keeper']['keepWarm']
 type Gate = ShapedValue<PluginState['coach']['gate']>
@@ -28,6 +29,12 @@ export const topicsFrom = (register: Topics | undefined): SessionTopic[] =>
     wait: t.wait ?? null,
     updatedAt: t.updatedAt,
   }))
+
+/** The requests that still wait, oldest first; the answered ones are history. */
+export const approvalsFrom = (requests: Requests | undefined): SessionApproval[] =>
+  (requests ?? []).flatMap(({ id, action, target, reason, ifRefused, links, state, updatedAt }) =>
+    state === 'pending' || state === 'correcting' ? [{ id, action, target, reason, ifRefused, links, state, updatedAt }] : [],
+  )
 
 /**
  * The subagents auto-model saw start, then the running ones it did not, which

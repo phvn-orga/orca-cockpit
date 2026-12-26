@@ -401,3 +401,15 @@ test('the charts keep the last readings', () => {
   for (let i = 0; i < SERIES_KEEP + 5; i++) series = withReading(series, { ...MACHINE, disks: [{ name: 'd', read_kib_s: 2, write_kib_s: 3 }], network: { interfaces: [], probes: { internet: { rtt_ms: 9, loss: i % 2 ? 0 : 100 } } } }, i)
   assert.deepEqual([series.at.length, series.at[0], series.cpu.at(-1), series.ram.at(-1), series.disk.at(-1), series.ping.slice(-2)], [SERIES_KEEP, 5, 12, 60, 5, [9, null]])
 })
+
+onWorker("a request's link opens in the Orca of its session, a file in the editor and a page in the browser", async w => {
+  const links = [{ kind: 'file' as const, path: '/work/shop/notes.md' }, { kind: 'url' as const, url: 'https://example.com/pr/4' }]
+  await w.post('a', entry({ approvals: [{ id: 3, action: 'Merge it', target: 'acme/shop#4', reason: 'loss', ifRefused: 'It stays open.', links, state: 'pending', updatedAt: 20 }] }).state)
+  const open = (index: number) => w.worker.request('openLink', { sessionId: 'a', id: 3, index })
+  w.ran.length = 0
+  assert.deepEqual([await open(0), await open(1), await open(2)], [{ ok: true }, { ok: true }, { ok: false }])
+  assert.deepEqual(w.ran.filter(r => r[1] === 'file' || r[1] === 'tab'), [
+    ['orca', 'file', 'open', '/work/shop/notes.md', '--focus', '--worktree', 'w1'],
+    ['orca', 'tab', 'create', '--url', 'https://example.com/pr/4', '--focus', '--worktree', 'w1'],
+  ])
+})

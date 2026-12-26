@@ -111,6 +111,22 @@ button:disabled { opacity: .5; cursor: default; }
 .nr small { display: block; font-size: 12px; color: var(--mut); overflow-wrap: anywhere; }
 .nr + .nr, .need .fin, .rev .nr:first-child { border-top: 1px solid var(--line); }
 /* The rows it unfolds show above the button. */
+.need .tp.rq { align-items: start; padding: 8px var(--px); }
+.tp.rq > svg:first-child { color: var(--warni); }
+.tp.rq > .sp { margin-top: 3px; color: var(--mut); }
+.tp.rq b { display: block; overflow-wrap: anywhere; }
+.tp.rq small { display: block; font-size: 12px; color: var(--mut); overflow-wrap: anywhere; }
+.tp.rq em { margin: 0; color: var(--warn); font-weight: 550; }
+.tp.rq[aria-expanded=true] { background: var(--head); }
+.tp.rq ~ :is(.tp.rq, .nr) { border-top: 1px solid var(--line); }
+.det.rqd { padding: 10px var(--px) 12px calc(var(--px) + 24px); border-top: 1px solid var(--line); }
+.rql { margin-bottom: 10px; border: 1px solid var(--line2); border-radius: var(--r); background: var(--bg); overflow: hidden; }
+.rql .row { border-radius: 0; }
+.rql .row:hover { background: var(--hov); }
+.rql .row + .row { border-top: 1px solid var(--line); }
+.rqa { display: flex; gap: 6px; }
+.rqd .sent { margin: 0 0 10px; }
+.rqd .rpl { margin-top: 0; }
 .rev { display: flex; flex-direction: column-reverse; }
 .need .fin { height: 32px; padding: 0 var(--px); border-radius: 0; }
 

@@ -459,6 +459,13 @@ button.wo{width:100%;text-align:left}.eps{padding:4px 6px;--mut:var(--mut2);back
 .orca .eng>button.wo{display:flex;min-height:50px;padding-top:7px;padding-bottom:7px}.orca .eng>button.wo>span{flex:none}.orca .eng>button.wo>span:first-of-type{flex:1 1 0;min-width:0}.orca .eng>button.wo>svg{flex:none;margin:0}
 .eps .op{display:grid;grid-template-columns:15px minmax(0,1fr) auto}.eps .op>*{margin:0!important;justify-self:start}.eps .op>.e{justify-self:end}
 .op>.dot{flex:none;width:8px;height:8px;border-radius:50%;background:var(--c)}
+/* requests for approval */
+.need .tp.rq{align-items:start;padding:8px var(--px);border-radius:0;text-align:left}.need .tp.rq>svg:first-child{color:var(--warni)}.need .tp.rq>.sp{margin-top:3px;color:var(--mut)}
+.need .tp.rq em{color:var(--warn);font-weight:550}.need .tp.rq small{overflow-wrap:anywhere}
+.need .rqd{--mut:var(--mut2);margin:0;padding:2px var(--px) 12px calc(var(--px) + 24px);font-size:12px}.need .rqd p{margin:0 0 8px}.need .det.rqd{padding-top:10px;border-top:1px solid var(--line)}
+.need .tp.rq~.tp.rq,.need .tp.rq~.nr{border-top:1px solid var(--line)}
+.rql{margin-bottom:10px;border:1px solid var(--line2);border-radius:var(--r);background:var(--bg);overflow:hidden}.rql .row{border-radius:0}.rql .row+.row{border-top:1px solid var(--line)}.rql .row:hover{background:var(--hov)}
+.rqa{display:flex;gap:6px}.rqd .sent{margin:0 0 10px}.rqd .sent .sp{flex:none;margin-top:3px}.rqd .rpl{margin-top:0}
 </style>
 </head>
 <body>
@@ -479,7 +486,8 @@ button.wo{width:100%;text-align:left}.eps{padding:4px 6px;--mut:var(--mut2);back
 </div>
 <script>
 {
-const P={'monitor':'<rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/>',
+const P={'file-text':'<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/>',
+'monitor':'<rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/>',
 'play':'<polygon points="6 3 20 12 6 21 6 3"/>',
 'flame':'<path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/>',
 'chevron-down':'<path d="m6 9 6 6 6-6"/>',
@@ -619,6 +627,11 @@ const wave=(v,a,j,n=40)=>Array.from({length:n},(_,i)=>i==n-1?v:Math.max(.02,v+a*
 const HIST={cpu:wave(24,9,0),mem:wave(61,1.2,1),gpu:wave(8,4,2),net:wave(14,5,3),disk:wave(72,.4,4)};
 const Q=[{n:'5 hours',v:42,e:57,r:'Resets 20:50, in 2h 08m',to:73,a:'15:50',b:'20:50',w:.05},{n:'Week',v:53,e:74,r:'Resets Fri 14:00',to:71,a:'Fri 14:00',b:'Fri 14:00',w:.09}];
 const qh=q=>Array.from({length:q.e},(_,i)=>{const x=i/(q.e-1);return q.v*Math.min(1,x+q.w*Math.sin(i/6)*(1-x))});
+/* Requests for approval: action, target, why it needs the person, what a refusal means, what to read first, session, age. */
+const RQ0=()=>[
+ {id:'r1',a:'Merge the address form fix',t:'acme/storefront#131',why:'your decision',no:'The branch stays open and the crash stays in production.',l:[['url','storefront/pull/131','https://github.com/acme/storefront/pull/131']],ws:'storefront',at:'12 min ago'},
+ {id:'r2',a:'Send the refund wording to the support channel',t:'Support channel',why:'in your name',no:'The team keeps the old wording.',l:[['file','drafts/refund-message.md','docs/drafts/refund-message.md'],['url','help/refunds','https://example.com/help/refunds']],ws:'storefront',at:'9 min ago'},
+ {id:'r3',a:'Delete the old index',t:'search-index, products_v1',why:'cannot be undone',no:'It keeps its disk space.',l:[],ws:'search-index',at:'3 min ago'}];
 /* ---------- coach rules, as the mod reads them ---------- */
 const DAYS=['sun','mon','tue','wed','thu','fri','sat'];
 const DN={sun:'Sunday',mon:'Monday',tue:'Tuesday',wed:'Wednesday',thu:'Thursday',fri:'Friday',sat:'Saturday'};
@@ -680,7 +693,7 @@ function lit(text){let w=0;return text.replace(/([@#]"[^"]*"?|\S+)|(\s+)/g,(m,x)
 /* ---------- state ---------- */
 /* The groups that start open. */
 const OPEN=Object.fromEntries(['topics','subs','places','meld','t-late','t-now','t-later','t-up','procs'].map(k=>['g-'+k,1]));
-const S={draft:{},sent:{},replying:null,tp:'session',scn:'busy',theme:0,w:400,open:1,sel:'pay',x:{'pay:tp-2':1,'idx:tp-0':1,...OPEN},tile:null,tab:'today',tasks:T0(),reads:{'38:3':1,'38:5':1,'37:0':1,'37:2':1,'36:0':1,'36:1':1,'36:2':1,'35:0':1,'35:1':1},wk:null,pin:{},warm:'4h',by:'cpu',nt:null,ed:null,pop:null,set:null,rules:{block:['timed','recurring from 08:00','#Admin p1 from 09:00'],except:['@info','@flexible outside sun']},paused:0,toast:null,solved:{},cache:41*60+18,bf:''};
+const S={draft:{},sent:{},replying:null,tp:'session',scn:'busy',theme:0,w:400,open:1,sel:'pay',x:{'pay:tp-2':1,'idx:tp-0':1,...OPEN},tile:null,tab:'today',tasks:T0(),reads:{'38:3':1,'38:5':1,'37:0':1,'37:2':1,'36:0':1,'36:1':1,'36:2':1,'35:0':1,'35:1':1},wk:null,pin:{},warm:'4h',by:'cpu',nt:null,ed:null,pop:null,set:null,rules:{block:['timed','recurring from 08:00','#Admin p1 from 09:00'],except:['@info','@flexible outside sun']},paused:0,toast:null,solved:{},rq:RQ0(),cache:41*60+18,bf:''};
 const ST={work:['var(--good)','Working'],wait:['var(--warn)','Needs you'],idle:['var(--mut)','Idle']};
 const agents=()=>S.scn=='first'?[]:Object.entries(AG).map(([k,a])=>{if(S.scn=='quiet')return[k,{...a,state:'idle',now:'Idle',tool:'',subs:[],topics:a.topics.filter(t=>t[1]!='awaiting'),places:a.places.map(p=>p.ck?{...p,ck:'ok',t:'4m 12s',jobs:p.jobs.map(j=>[j[0],'ok',j[2]||'2m 05s'])}:p)}];if(k=='idx'&&S.solved.ask)return[k,{...a,state:'work',now:'Running tools',tool:'Edit',since:'2s'}];return[k,a]});
 const ord={wait:0,work:1,idle:2};
@@ -719,7 +732,13 @@ function waitBox(a,on,w={}){const n=on.match(/#\d+/)?.[0],p=!w.k&&n&&a.places.fi
   return`<${T} class="wt${m[2]?' go':''}" ${m[2]?`data-a="ext" data-f="wt-${w.k}" aria-label="Waiting for ${on}. ${m[2]}"`:''}>${ic(m[0],14)}<span><small>Waiting for</small><b>${say}</b>${m[1]?`<small>${m[1]}</small>`:''}</span>${m[2]?ic('external-link',13):''}</${T}>`}
  const[c,l]=CK[p.ck],J=p.jobs,ok=J.filter(j=>j[1]=='ok').length,cur=J.find(j=>j[1]=='bad')||J.find(j=>j[1]=='run'),col={ok:'var(--good)',run:'var(--s1)',bad:'var(--bad)',wait:'var(--fill)'};
  return`<button class="wt go" style="--c:${c}" data-a="ext" data-f="wt-${n.slice(1)}" aria-label="Waiting for the checks of ${n}: ${ok} of ${J.length} passed. Open the run">${p.ck=='run'?'<i class="sp"></i>':ic(p.ck=='ok'?'circle-check':'x',14)}<span><small>Waiting for</small><b>${on[0].toUpperCase()+on.slice(1)}</b><span class="sg">${J.map(j=>`<i style="background:${col[j[1]]}"></i>`).join('')}</span><small>${ok} of ${J.length} passed${cur?` · ${cur[0]}, ${cur[2]}`:''}</small></span>${ic('external-link',13)}</button>`}
-const vNeed=()=>{const n=needs(),cap=2,row=([i,c,t,s,a,k])=>`<div class="nr" style="--c:var(${c=='--warn'?'--warni':c})">${ic(i,15)}<span><b>${esc(t)}</b><small>${esc(s)}</small></span><button class="b" data-need="${k}" data-f="n-${k}-${i}" aria-label="${a}: ${esc(t)}">${a}</button></div>`;return n.length?`<section class="need" data-s="need"><h2>Needs you<span class="n">${n.length}</span></h2>${n.slice(0,cap).map(row).join('')}${n.length>cap?`<div class="rev">${X('need',S.x.need?`Show less${chev}`:`${n.length-cap} more${chev}`,`<div>${n.slice(cap).map(row).join('')}</div>`,'fin')}</div>`:''}</section>`:''};
+/* A request for approval. Its line opens on what a refusal means, what to read first and the three answers.
+   The links open in Orca; the panel never shows what they hold. A correction sent leaves no Approve until the agent has updated the request. */
+const rqBody=r=>{const k='rq-'+r.id,d=S.draft[k]||'',press=(v,l,c='')=>`<button class="b${c}" data-rq="${r.id}|${v}" data-f="${k}-${v}" aria-label="${l}: ${esc(r.a)}">${l}</button>`;
+ return`<p class="mu">If you refuse: ${esc(r.no)}</p>${r.l.length?`<div class="rql">${r.l.map((l,i)=>`<button class="row" data-lk="${l[0]}" data-f="${k}-l${i}" aria-label="Open ${esc(l[1])}" ${tip(l[2])}>${ic(l[0]=='file'?'file-text':'link',14)}<span class="el">${esc(l[1])}</span><span class="v mu">${l[0]=='file'?'Editor':'Browser'}${ic('external-link',13)}</span></button>`).join('')}</div>`:''}${r.fix?`<div class="sent"><i class="sp"></i><span><b>Correction sent, waiting for the update</b>${esc(r.fix)}</span></div>`:''}${S.replying==k||d?`<div class="rpl"><textarea data-rp="${k}" data-f="rp-${k}" rows="1" placeholder="What to change" aria-label="What to change: ${esc(r.a)}">${esc(d)}</textarea><button class="ib" data-send="${k}" data-f="snd-${k}" aria-label="Send the correction" ${d.trim()?'':'disabled'}>${ic('arrow-right',15)}</button></div>`:`<div class="rqa">${r.fix?'':press('ok','Approve',' pri')}${press('fix',r.fix?'Correct again':'Correct')}${press('no','Refuse',' q')}</div>`}`};
+const rqRow=r=>{const head=`${r.fix?'<i class="sp"></i>':ic('user',15)}<span><b>${esc(r.a)}</b><small>${esc(r.t)}</small><small><em>${r.why}</em> · ${r.ws}, ${r.at}</small></span>`;
+ return X('rq-'+r.id,head+chev,`<div class="det rqd">${rqBody(r)}</div>`,'tp rq')};
+const vNeed=()=>{const n=needs(),rq=S.scn=='busy'?S.rq:[],cap=rq.length?1:2,row=([i,c,t,s,a,k])=>`<div class="nr" style="--c:var(${c=='--warn'?'--warni':c})">${ic(i,15)}<span><b>${esc(t)}</b><small>${esc(s)}</small></span><button class="b" data-need="${k}" data-f="n-${k}-${i}" aria-label="${a}: ${esc(t)}">${a}</button></div>`,all=n.length+rq.length;return all?`<section class="need" data-s="need"><h2>Needs you<span class="n">${all}</span></h2>${rq.map(rqRow).join('')}${n.slice(0,cap).map(row).join('')}${n.length>cap?`<div class="rev">${X('need',S.x.need?`Show less${chev}`:`${n.length-cap} more${chev}`,`<div>${n.slice(cap).map(row).join('')}</div>`,'fin')}</div>`:''}</section>`:''};
 
 /* ---------- session ---------- */
 const stack=(a,h='')=>`<span class="stk"${h}>${CTX.map(c=>`<i style="--c:var(${c[2]});width:${c[1]/10*a.ctx/38}%" ${tip(`${c[0]}: ${Math.round(c[1]*a.ctx/38)}k tokens`)}></i>`).join('')}</span>`;
@@ -835,6 +854,7 @@ const newWs=()=>`<button class="op bk2" data-set="w:">${ic('chevron-left',14)}<s
 const popTask=()=>{const t=S.pop.to;return t=='new'?S.nt&&parsed():t=='ed'?S.ed&&parsed(S.ed):S.tasks.find(x=>x.id==t)};
 /* ---------- review page: every part of the panel, one click away ---------- */
 const PARTS=[
+ ['Requests for approval','What to read first, then approve, correct or refuse.','rq'],
  ['What waits for the person','With the button that settles it.','need'],
  ['Topics','What each one asks or waits on, and the reply.','topics'],
  ['Subagents','Model, effort and why.','subs'],
@@ -885,7 +905,7 @@ function draw(){const ae=document.activeElement,f=ae?.dataset?.f,ss=ae?.selectio
  const set=!!S.set,had=$('scroll').inert;$('scroll').inert=$('foot').inert=set;if(set!=had)qs(set?'.set [data-f=back]':'#orca [data-f=set]')?.focus({preventScroll:true});
  hideTip();shell();charts();drawPop()}
 const drawToast=()=>{$('toast').innerHTML=S.toast?`<div class="toast" role="status">${ic('check',14,2.2)}<span class="el">${esc(S.toast.t)}</span>${S.toast.u?'<button class="b q" data-a="undo" data-f="undo">Undo</button>':''}</div>`:''};
-function shell(){const n=needs().length,o=$('orca');applyTheme();o.style.setProperty('--w',S.w+'px');$('panel').hidden=!S.open;$('other').hidden=!!S.open;
+function shell(){const n=needs().length+(S.scn=='busy'?S.rq.length:0),o=$('orca');applyTheme();o.style.setProperty('--w',S.w+'px');$('panel').hidden=!S.open;$('other').hidden=!!S.open;
  $('otabs').innerHTML=`<button data-o="0" aria-pressed="${!S.open}" aria-label="Files panel">${ic('folder',16)}</button><button data-o="1" aria-pressed="${!!S.open}" aria-label="Cockpit panel">${ic('gauge',16)}</button><em>${S.open?'Cockpit':'Files'}</em>`;
  $('sb').innerHTML=`<span style="display:flex;gap:5px;align-items:center">${ic('git-branch',12)}main</span><button data-o="1" data-s="status" class="${n?'w':''}" aria-label="Open the cockpit">${ic(n?'user':'gauge',13)}${n?`${n} need${n>1?'':'s'} you`:'Nothing waits'}</button>`}
 let tm;function toast(t,u){S.toast={t,u};clearTimeout(tm);tm=setTimeout(()=>{S.toast=null;drawToast()},5000)}
@@ -930,12 +950,12 @@ $('orca').addEventListener('click',e=>{const s=e.target.closest('[data-set]');if
  if(!b){if(S.nt&&!S.nt.t.trim()&&!e.target.closest('.cmp')){S.nt=null;draw()}return}const d=b.dataset;if(b.tagName=='A')e.preventDefault();
  if(d.o!=null)S.open=+d.o;else if(d.x||d.tile)return toggle(b);
  else if(d.ag){S.sel=d.ag;S.x.pick=0;toast('Shows its terminal')}
- else if(d.warm)S.warm=d.warm;else if(d.pin){const[k,m]=d.pin.split('|');S.pin[k]=m}else if(d.done)finish(d.done);else if(d.art){S.reads[d.art]=1;toast('Opens the article in the browser')}else if(d.wk!=null){const was=S.wk;S.wk=d.wk===''?null:+d.wk;draw();$('scroll').scrollTop=0;qs(`#orca [data-f="wk-${S.wk==null?WEEKS[was].w:'back'}"]`)?.focus({preventScroll:true});return}else if(d.tp){S.tp=d.tp;ctl()}else if(d.goto){const x=agents().find(([,g])=>g.title==d.goto);if(x){S.sel=x[0];S.tp='session'}else toast('Shows it in Orca')}else if(d.to){S.tp=d.to}else if(d.reply){openReply(d.reply);return}else if(d.send){sendReply(d.send);return}else if(d.tab){S.tab=d.tab;draw();$('scroll').scrollTop=0;return}else if(d.by)S.by=d.by;
+ else if(d.warm)S.warm=d.warm;else if(d.pin){const[k,m]=d.pin.split('|');S.pin[k]=m}else if(d.done)finish(d.done);else if(d.art){S.reads[d.art]=1;toast('Opens the article in the browser')}else if(d.wk!=null){const was=S.wk;S.wk=d.wk===''?null:+d.wk;draw();$('scroll').scrollTop=0;qs(`#orca [data-f="wk-${S.wk==null?WEEKS[was].w:'back'}"]`)?.focus({preventScroll:true});return}else if(d.tp){S.tp=d.tp;ctl()}else if(d.goto){const x=agents().find(([,g])=>g.title==d.goto);if(x){S.sel=x[0];S.tp='session'}else toast('Shows it in Orca')}else if(d.to){S.tp=d.to}else if(d.lk)toast(d.lk=='file'?"Opens in Orca's editor":"Opens in Orca's browser");else if(d.rq){const[id,v]=d.rq.split('|'),r=S.rq.find(r=>r.id==id);if(v=='fix'){openReply('rq-'+id);return}S.rq=S.rq.filter(x=>x!=r);toast(`${v=='ok'?'Approved':'Refused'}: ${r.a}`)}else if(d.reply){openReply(d.reply);return}else if(d.send){sendReply(d.send);return}else if(d.tab){S.tab=d.tab;draw();$('scroll').scrollTop=0;return}else if(d.by)S.by=d.by;
  else if(d.need){if(d.need=='ask'){S.sel='idx';S.solved.ask=1;toast('Shows the terminal of search-index')}else if(d.need=='word'){S.sel='pay';S.solved.word=1;S.tp='session';S.x['pay:tp-2']=1;S.x['g-topics']=1;openReply('pay:tp-2');show('topics','[data-rp="pay:tp-2"]');return}else if(d.need=='lint')toast('Opens the run in the browser');else if(d.need=='tasks'){S.tab='today';S.tp='tasks';S.x['g-t-late']=S.x['g-t-now']=1;draw();show('tasks');return}else finish(d.need.slice(5))}
  else if(d.del){const[k,i]=d.del.split(':');S.set[k].splice(i,1)}else if(d.add){S.set[d.add].push('');draw();$(`r-${d.add}-${S.set[d.add].length-1}`).focus();return}
  else if(d.a)return edits(()=>A[d.a]?.(d));else return;draw()});
 const openReply=k=>{S.replying=k;draw();qs(`#orca [data-rp="${k}"]`)?.focus({preventScroll:true})},closeReply=k=>{S.replying=null;S.draft[k]='';draw();qs(`#orca [data-reply="${k}"]`)?.focus({preventScroll:true})};
-const sendReply=k=>{const t=(S.draft[k]||'').trim();if(!t)return;S.sent[k]=t;S.draft[k]='';S.replying=null;if(k=='pay:tp-2')S.solved.word=1;toast('Reply sent to the session');draw();qs(`#orca [data-reply="${k}"]`)?.focus({preventScroll:true})};
+const sendReply=k=>{const t=(S.draft[k]||'').trim();if(!t)return;if(k.startsWith('rq-')){S.rq.find(r=>'rq-'+r.id==k).fix=t;S.draft[k]='';S.replying=null;toast('Correction sent to the session');draw();qs(`#orca [data-f="${k}-fix"]`)?.focus({preventScroll:true});return}S.sent[k]=t;S.draft[k]='';S.replying=null;if(k=='pay:tp-2')S.solved.word=1;toast('Reply sent to the session');draw();qs(`#orca [data-reply="${k}"]`)?.focus({preventScroll:true})};
 const parse=v=>{const o={t:v,p:0,l:[]};o.t=o.t.replace(/(^|\s)p([1-3])(?=\s|$)/i,(_,a,n)=>(o.p=+n,a)).replace(/(^|\s)#(\w+)/,(m,a,l)=>{const j=Object.keys(PRJ).find(k=>k.toLowerCase()==l.toLowerCase());return j?(o.j=j,a):m}).replace(/(^|\s)@(\w+)/g,(m,a,l)=>LAB[l]?(o.l.push(l),a):m).replace(/(^|\s)(today|tomorrow)(?=\s|$)/i,(_,a,w)=>(o.d=/today/i.test(w)?0:1,a)).replace(/(^|\s)(\d\d?):(\d\d)(?=\s|$)/,(m,a,h,n)=>+h<24&&+n<60?(o.at=h*60+ +n,o.d??=0,a):m).replace(/\s+/g,' ').trim();return o};
 $('orca').addEventListener('input',e=>{const el=e.target,d=el.dataset;if('rp' in d){S.draft[d.rp]=el.value;el.nextElementSibling.disabled=!el.value.trim()}
  else if('ct' in d){const n=S.ed||S.nt;n.t=el.value;n.typed=1;$('nc').innerHTML=chips(parsed(n),n.id?'ed':'new');$('qh').innerHTML=hintOf(n);$('qs').disabled=!parsed(n).t.trim()}
@@ -976,14 +996,14 @@ $('scroll').addEventListener('scroll',()=>{hideTip();if(S.pop){S.pop=null;draw()
 /* ---------- review page ---------- */
 const CT=[['scn','Situation',[['busy','Busy'],['quiet','Quiet'],['first','First launch']]],['w','Width',[[340,'340'],[400,'400'],[520,'520']]]];
 const ctl=()=>{$('ctl').innerHTML=`<fieldset class="wide"><legend>Orca theme</legend><div class="ths">${THEMES.map(([n,m,o],i)=>{const t={...BASE[m],...o};return`<button data-c="theme:${i}" aria-pressed="${S.theme==i}"><i style="background:${t.background};--a:${t.foreground};--b:${t['muted-foreground']};--d:${accentOf(t,m)}"><u></u></i>${n}</button>`}).join('')}</div></fieldset>`+CT.map(([k,n,o])=>`<fieldset><legend>${n}</legend><div class="seg">${o.map(([v,l])=>`<button data-c="${k}:${v}" aria-pressed="${S[k]==v}">${l}</button>`).join('')}</div></fieldset>`).join('')};
-const reset=v=>{S.scn=v;S.solved={};S.draft={};S.sent={};S.replying=null;S.tasks=T0().filter(t=>v!='quiet'||!due(t)||t.at>NOW);S.set=S.pop=S.nt=S.ed=S.toast=null;S.open=1;S.sel='pay';S.tab='today'};
+const reset=v=>{S.scn=v;S.solved={};S.rq=RQ0();S.draft={};S.sent={};S.replying=null;S.tasks=T0().filter(t=>v!='quiet'||!due(t)||t.at>NOW);S.set=S.pop=S.nt=S.ed=S.toast=null;S.open=1;S.sel='pay';S.tab='today'};
 qs('.notes').addEventListener('click',e=>{const b=e.target.closest('[data-c]');if(!b)return;const[k,v]=b.dataset.c.split(':');if(k=='scn')reset(v);else S[k]=+v;ctl();draw()});
 $('parts').innerHTML=PARTS.map(([t,p,k])=>`<li><div><b>${t}</b><p>${p}</p></div><button data-go="${k}" aria-label="Show: ${t}">Show</button></li>`).join('');
 qs('.notes').addEventListener('click',e=>{const k=e.target.closest('[data-go]')?.dataset.go;if(!k)return;
- S.set=S.pop=S.nt=S.ed=null;if(k=='first')reset('first');else if(S.scn!='busy')reset('busy');if(k=='need')S.solved={};S.open=k=='status'?0:1;
+ S.set=S.pop=S.nt=S.ed=null;if(k=='first')reset('first');else if(S.scn!='busy')reset('busy');if(k=='need')S.solved={};if(k=='rq'){S.rq=RQ0();S.x['rq-r2']=1}S.open=k=='status'?0:1;
  const op=(...g)=>g.forEach(x=>S.x['g-'+x]=1),ses=(...g)=>{S.sel='pay';S.tp='session';op(...g)};
  const F={engine(){ses();S.sel='idx';S.x['idx:mod']=1;S.x['idx:pk-0']=1},places(){ses('places');S.x['pay:ck-0']=1},topics(){ses('topics')},subs(){ses('subs');S.x['pay:sb-0']=1},meld(){ses('meld');S.x['pay:cache']=1},tasks(){S.tp='tasks';S.tab='today';op('t-later');S.pop={k:'date',to:'3',a:'date-3'}},compose(){S.tp='tasks';S.nt={t:'Call the garage tomorrow 9:00 #Home p1',p:0,l:[],j:'Inbox',d:null}},machine(){S.tp='machine';S.tile='cpu'},procs(){S.tp='machine';op('procs')},reads(){S.tp='reads'},quotas(){S.x.q=1},coach(){S.tp='tasks';A.set()}};
- F[k]?.();const sk=k=='compose'?'tasks':k,pop=S.pop;S.pop=null;ctl();draw();if(k=='first')$('scroll').scrollTop=0;else if(k!='coach')show(sk,k=='tasks'?'[data-f="date-3"]':'');
+ F[k]?.();const sk=k=='compose'?'tasks':k,pop=S.pop;S.pop=null;ctl();draw();if(k=='rq'){show('need');return}if(k=='first')$('scroll').scrollTop=0;else if(k!='coach')show(sk,k=='tasks'?'[data-f="date-3"]':'');
  if(innerWidth<=860)$('orca').scrollIntoView();if(pop)setTimeout(()=>{S.pop=pop;draw()},120)});
 function show(k,at){const el=qs(`#orca [data-s="${k}"]`);if(!el)return;const s=$('scroll'),a=at&&qs('#orca '+at)||el;if(s.contains(a))s.scrollTop+=a.getBoundingClientRect().top-s.getBoundingClientRect().top-(at?150:48);if(at)return;el.classList.add('hl');setTimeout(()=>el.classList.remove('hl'),1900)}
 

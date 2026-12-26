@@ -194,6 +194,23 @@ export const series = (now: number): Series => {
 
 const attention = (now: number): Attention[] => [
   { id: 'question:s2', kind: 'question', sessionId: 's2', title: 'Which languages should the index cover?', detail: 'search-index', at: now - 4 * MIN, topic: null, url: null },
+  {
+    id: 'approval:s1:1', kind: 'approval', sessionId: 's1', title: 'Send the refund wording to the support channel', detail: 'storefront', at: now - 9 * MIN, topic: null, url: null,
+    approval: {
+      id: 1,
+      action: 'Send the refund wording to the support channel',
+      target: 'Support channel',
+      reason: 'voice',
+      ifRefused: 'The team keeps the old wording.',
+      links: [{ kind: 'file', path: '/work/storefront/docs/drafts/refund-message.md' }, { kind: 'url', url: 'https://example.com/help/refunds' }],
+      state: 'pending',
+      updatedAt: now - 9 * MIN,
+    },
+  },
+  {
+    id: 'approval:s2:1', kind: 'approval', sessionId: 's2', title: 'Delete the old index', detail: 'search-index', at: now - 3 * MIN, topic: null, url: null,
+    approval: { id: 1, action: 'Delete the old index', target: 'products_v1', reason: 'loss', ifRefused: 'It keeps its disk space.', links: [], state: 'correcting', updatedAt: now - 3 * MIN },
+  },
   { id: 'checks:s2', kind: 'checks', sessionId: 's2', title: 'Lint failed on #66', detail: 'search-index', at: now - 2 * MIN, topic: null, url: 'https://github.com/shop/search-index/actions/runs/3' },
   { id: 'topic:s1:wording', kind: 'topic', sessionId: 's1', title: 'Wording of the payment step', detail: '2 answers awaited · storefront', at: now - 6 * MIN, topic: 'Wording of the payment step', url: null },
 ]

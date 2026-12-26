@@ -66,3 +66,8 @@ const wave=(v,a,j,n=40)=>Array.from({length:n},(_,i)=>i==n-1?v:Math.max(.02,v+a*
 const HIST={cpu:wave(24,9,0),mem:wave(61,1.2,1),gpu:wave(8,4,2),net:wave(14,5,3),disk:wave(72,.4,4)};
 const Q=[{n:'5 hours',v:42,e:57,r:'Resets 20:50, in 2h 08m',to:73,a:'15:50',b:'20:50',w:.05},{n:'Week',v:53,e:74,r:'Resets Fri 14:00',to:71,a:'Fri 14:00',b:'Fri 14:00',w:.09}];
 const qh=q=>Array.from({length:q.e},(_,i)=>{const x=i/(q.e-1);return q.v*Math.min(1,x+q.w*Math.sin(i/6)*(1-x))});
+/* Requests for approval: action, target, why it needs the person, what a refusal means, what to read first, session, age. */
+const RQ0=()=>[
+ {id:'r1',a:'Merge the address form fix',t:'acme/storefront#131',why:'your decision',no:'The branch stays open and the crash stays in production.',l:[['url','storefront/pull/131','https://github.com/acme/storefront/pull/131']],ws:'storefront',at:'12 min ago'},
+ {id:'r2',a:'Send the refund wording to the support channel',t:'Support channel',why:'in your name',no:'The team keeps the old wording.',l:[['file','drafts/refund-message.md','docs/drafts/refund-message.md'],['url','help/refunds','https://example.com/help/refunds']],ws:'storefront',at:'9 min ago'},
+ {id:'r3',a:'Delete the old index',t:'search-index, products_v1',why:'cannot be undone',no:'It keeps its disk space.',l:[],ws:'search-index',at:'3 min ago'}];

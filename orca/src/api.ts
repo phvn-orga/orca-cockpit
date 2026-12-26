@@ -211,12 +211,14 @@ export type SessionAutoModel = {
 /**
  * What a `waiting` topic waits on, by kind. `ci` and `review` name the pull
  * request, so the panel shows its state; `agents` stands for the session's
- * running subagents; `run` links to a run elsewhere; `other` is in words only.
+ * running subagents; `run` links to a run elsewhere; `approval` names a request
+ * of the session's `approvals`; `other` is in words only.
  */
 export type TopicWait =
   | { kind: 'ci' | 'review'; repo: string; pr: number }
   | { kind: 'agents' }
   | { kind: 'run'; url: string }
+  | { kind: 'approval'; request: number }
   | { kind: 'other' }
 
 /** A topic of the conversation, as the topics mod publishes it. */
@@ -235,6 +237,22 @@ export type SessionTopic = {
   effort: Effort
   waitingOn: string | null
   wait: TopicWait | null
+  updatedAt: number
+}
+
+/** Something to read before answering a request: a file, or a page. */
+export type ApprovalLink = { kind: 'file'; path: string } | { kind: 'url'; url: string }
+
+/** A request for the person's approval that waits, as the approvals mod publishes it. */
+export type SessionApproval = {
+  id: number
+  action: string
+  target: string
+  reason: 'decision' | 'voice' | 'exposure' | 'loss' | 'result'
+  ifRefused: string
+  links: ApprovalLink[]
+  /** `correcting`: a correction was sent, and it cannot be approved until the agent updates it. */
+  state: 'pending' | 'correcting'
   updatedAt: number
 }
 
@@ -320,6 +338,8 @@ export type SessionRefusal = {
   reason: string
   /** The topic of a refused `reply`. The refusal can come long after the action: a reply waits for the running turn to end. */
   topic?: string
+  /** The request of a refused `approval`. */
+  request?: number
 }
 
 /**
@@ -343,6 +363,8 @@ export type SessionState = {
   autoModel: SessionAutoModel | null
   cache: SessionCache | null
   topics: SessionTopic[]
+  /** The requests that wait; absent from an older session. */
+  approvals?: SessionApproval[]
   context: SessionContext
   usage: SessionUsage | null
   /** The account's windows as the session's last answer gave them; `at` is when (ms). */
@@ -373,6 +395,8 @@ export type Action =
   | { type: 'closePlace'; path: string }
   /** Answers a topic: a prompt that names it, as the topics mod sends it. */
   | { type: 'reply'; topic: string; text: string }
+  /** Answers a request, as the approvals mod takes it; `updatedAt` is the request's as the person read it. */
+  | { type: 'approval'; id: number; answer: 'approve' | 'correct' | 'refuse'; text: string | null; updatedAt: number }
   /** A task changed in the panel: the coach reads its tasks again. */
   | { type: 'coachRefresh' }
   /** Writes one of the coach's settings, as `/config` does. */
@@ -404,6 +428,12 @@ export const actionFrom = (v: unknown): Action | null => {
       return isText(a.path) ? { type: 'closePlace', path: a.path } : null
     case 'reply':
       return isText(a.topic) && isText(a.text) ? { type: 'reply', topic: a.topic, text: a.text } : null
+    case 'approval': {
+      if (!Number.isInteger(a.id) || typeof a.updatedAt !== 'number') return null
+      if (a.answer !== 'approve' && a.answer !== 'correct' && a.answer !== 'refuse') return null
+      if (a.answer === 'correct' && !isText(a.text)) return null
+      return { type: 'approval', id: a.id as number, answer: a.answer, text: isText(a.text) ? a.text : null, updatedAt: a.updatedAt }
+    }
     case 'coachSet':
       return (a.key === 'block' || a.key === 'except') && typeof a.value === 'string' ? { type: 'coachSet', key: a.key, value: a.value } : null
     case 'coachPause':

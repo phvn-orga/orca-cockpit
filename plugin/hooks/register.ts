@@ -18,7 +18,7 @@ import { dialogOpened, enterSession, focusChanged, readCategories, stateChanged,
 type $ = EngineInterface
 
 /** The rows the panel shows instead of the terminal's band. */
-const ROWS = ['auto-model', 'topics']
+const ROWS = ['approvals', 'auto-model', 'topics']
 
 /** The Orca workspace the session runs in, null outside Orca; undefined until read. */
 let workspace: string | null | undefined
@@ -131,6 +131,10 @@ export const register: Register = (on, options) => {
   // Absent from a topics mod that does not tell of it. The engine raises it too, for one kept from before a resume.
   on('state.set', { plugin: 'topics', key: 'refusedReply' }, async ($, e, next) => {
     if (e.value && next.origin.plugin === 'topics') replyRefused($, e.value)
+    return next(e)
+  })
+  on('state.set', { plugin: 'approvals', key: 'requests' }, async ($, e, next) => {
+    changed($)
     return next(e)
   })
   on('state.set', { plugin: 'auto-model', key: 'picker' }, async ($, e, next) => {

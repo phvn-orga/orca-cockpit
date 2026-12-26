@@ -394,6 +394,17 @@ export default function activate(orca: OrcaWorkerApi, sources: typeof SOURCES = 
     const { code, refusal } = await run(cli(), ['tab', 'create', '--url', url, '--focus', ...(focused ? ['--worktree', focused] : [])])
     return { ok: code === 0, ...(refusal ? { reason: refusal } : {}) }
   })
+  // A link of a waiting request, named by its place in it: the panel never sends a path or an address of its own.
+  panels.handle('openLink', async ({ sessionId, id, index }) => {
+    const link = entries.get(sessionId)?.state.approvals?.find(r => r.id === id)?.links[index]
+    const workspaceId = sessions.find(s => s.sessionId === sessionId)?.workspaceId
+    if (!link || !workspaceId) return { ok: false }
+    if (link.kind === 'url' && !/^https?:\/\//i.test(link.url)) return { ok: false }
+    const args = link.kind === 'url' ? ['tab', 'create', '--url', link.url] : ['file', 'open', link.path]
+    const { code, refusal } = await run(cli(), [...args, '--focus', '--worktree', workspaceId])
+    if (code === 0) return { ok: true }
+    return { ok: false, ...(refusal ? { reason: refusal.includes('invalid_relative_path') ? 'Orca only opens the files of this workspace' : refusal } : {}) }
+  })
   // What a press on the status bar's item runs.
   orca.commands.register('open', async () => {
     const key = await pluginKey(run, cli())

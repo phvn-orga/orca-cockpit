@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "cockpit",
   "name": "orca-cockpit",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Beside the agents: what needs you, each session's work, your tasks, the machine and the Claude quotas.",
   "engines": { "orca": ">=1.4.321" },
   "execution": "trusted-worker",
