@@ -434,7 +434,11 @@ onWorker("a request's link opens in the Orca of its session, a file in the edito
 })
 
 onWorker("a request's file outside the workspace opens in the browser, and one that does not open says why", async w => {
-  const links = ['/tmp/draft é.md', 'C:\\Temp\\draft.md', '/tmp/gone.md', '/tmp/gone.html'].map(path => ({ kind: 'file' as const, path }))
+  const outside = await mkdtemp(join(tmpdir(), 'orca-outside-'))
+  const sheet = join(outside, 'sums.csv')
+  await writeFile(sheet, 'a,é')
+  await writeFile(join(outside, 'all.zip'), new Uint8Array([1, 0, 2]))
+  const links = ['/tmp/draft é.md', 'C:\\Temp\\draft.md', '/tmp/gone.md', '/tmp/gone.html', sheet, join(outside, 'all.zip')].map(path => ({ kind: 'file' as const, path }))
   const request = { id: 3, action: 'Post it', target: 'acme/shop#4', reason: 'voice' as const, ifRefused: 'Nothing is posted.', links, state: 'pending' as const, updatedAt: 20 }
   await w.post('b', entry({ approvals: [request] }).state)
   const open = (index: number) => w.worker.request('openLink', { sessionId: 'b', id: 3, index })
@@ -448,10 +452,17 @@ onWorker("a request's file outside the workspace opens in the browser, and one t
   assert.deepEqual(w.host.callsOf('workspace.open'), [{ workspaceId: 'w2' }, { workspaceId: 'w2' }])
   const unread = { ok: false, reason: 'This file cannot be read' }
   assert.deepEqual([await open(2), await open(3)], [unread, unread])
+  // The browser would download these: a text shows as a copy, made again at each press.
+  const copied = async () => (assert.deepEqual(await open(4), { ok: true }), readFile(new URL(w.ran.filter(r => r[1] === 'tab').at(-1)![4]!), 'utf8'))
+  assert.equal(await copied(), '\ufeffa,é')
+  await writeFile(sheet, 'b')
+  assert.equal(await copied(), '\ufeffb')
+  assert.deepEqual(await open(5), { ok: false, reason: 'Not a text file' })
+  await rm(outside, { recursive: true, force: true })
   // Any other failure of the editor is not a file outside the workspace.
   w.refuseFiles('renderer_unavailable')
   assert.deepEqual(await open(0), { ok: false })
-  assert.equal(tabs().length, 2)
+  assert.equal(tabs().length, 4)
 })
 
 onWorker('a file the panel names opens its diff or itself in the workspace that holds it, and one held by none as text', async w => {

@@ -82,7 +82,7 @@ claude plugin configure orca-cockpit@orca-cockpit
 
 ## Good to know
 
-- A link of a request to a file outside the workspace of its session opens in Orca's browser, as raw text.
+- A link of a request to a file outside the workspace of its session opens in Orca's browser: the file itself when the browser shows its kind (`.md`, `.json`, `.pdf`, images), else a read-only text copy, made again at each press.
 - A press on a changed file opens its diff in the Orca workspace that holds it, and moves you there. A file git does not track opens as it is. A temporary file, or one no workspace holds, shows in Orca's browser as a read-only text copy, kept under `~/.cache/orca-cockpit/view`.
 - Past 1,000 untracked files, or when git takes more than 2 seconds to list them, a new folder counts as one file and does not unfold.
 - Quotas are read from a session's answers: usage made elsewhere shows at the next one.

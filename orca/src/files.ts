@@ -61,6 +61,9 @@ export function workspaceOf(path: string, workspaces: readonly Workspace[], own:
 /** Whether a file is there to read: Orca's browser opens a tab on a missing one without failing. */
 export const isReadable = (path: string): Promise<boolean> => access(path, constants.R_OK).then(() => true, () => false)
 
+/** Whether Orca's browser shows a file as it is on every system. It downloads many others, or goes by what the system says of them. */
+export const isShown = (path: string): boolean => /\.(html?|md|txt|json|xml|css|js|pdf|png|jpe?g|gif|webp|svg)$/i.test(path)
+
 /** The most of a file shown as text. */
 export const TEXT_MAX = 2 * 1024 * 1024
 

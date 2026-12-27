@@ -19,7 +19,7 @@ import { actionFrom, addressPath } from './api'
 import type { SessionState } from './api'
 import { isPage } from './approvals'
 import { attentionOf } from './attention'
-import { fileOf, isReadable, textCopy, workspaceOf } from './files'
+import { fileOf, isReadable, isShown, textCopy, workspaceOf } from './files'
 import type { Live, Machine, Place, Series, SessionView, Work } from './model'
 import { EMPTY_LIVE, EMPTY_TODO } from './model'
 import { NO_QUOTAS, historyFrom, withQuotas } from './quotas'
@@ -43,6 +43,9 @@ import { createTodoist } from './todoist'
 
 /** What the worker reads the world through; the tests give their own. */
 export const SOURCES = { startMachine, startProcesses, createForge, createWork, createTodoist, runCli, orcaCli, isReadable }
+
+/** Where the text copies of the files shown in the browser are. */
+const viewFolder = () => join(homedir(), '.cache', 'orca-cockpit', 'view')
 
 /** Chart samples kept: five minutes of machine readings. */
 export const SERIES_KEEP = 150
@@ -423,8 +426,15 @@ export default function activate(orca: OrcaWorkerApi, sources: typeof SOURCES = 
       if (!stderr.includes('invalid_relative_path')) return { ok: false, ...(refusal ? { reason: refusal } : {}) }
     }
     if (link.kind === 'file' && !(await sources.isReadable(link.path))) return { ok: false, reason: 'This file cannot be read' }
+    let url: string
+    if (link.kind === 'url') url = link.url
     // The path's own form says its system.
-    const url = link.kind === 'url' ? link.url : pathToFileURL(link.path, { windows: !link.path.startsWith('/') }).href
+    else if (isShown(link.path)) url = pathToFileURL(link.path, { windows: !link.path.startsWith('/') }).href
+    else {
+      const copy = await textCopy(link.path, viewFolder())
+      if ('reason' in copy) return { ok: false, reason: copy.reason }
+      url = copy.url
+    }
     const { code, refusal } = await run(cli(), ['tab', 'create', '--url', url, ...at])
     if (code !== 0) return { ok: false, ...(refusal ? { reason: refusal } : {}) }
     // A tab comes forward in its workspace without bringing that one on screen, which a file does.
@@ -445,7 +455,7 @@ export default function activate(orca: OrcaWorkerApi, sources: typeof SOURCES = 
       args = file.hasDiff ? ['file', 'diff', file.path, ...(file.isStaged ? ['--staged'] : [])] : ['file', 'open', file.path]
     } else {
       if (file.isDeleted) return { ok: false, reason: 'Deleted: there is nothing to show' }
-      const copy = await textCopy(file.path, join(homedir(), '.cache', 'orca-cockpit', 'view'))
+      const copy = await textCopy(file.path, viewFolder())
       if ('reason' in copy) return { ok: false, reason: copy.reason }
       args = ['tab', 'create', '--url', copy.url]
     }
