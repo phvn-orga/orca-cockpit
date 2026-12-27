@@ -21,8 +21,9 @@ test('an answer goes once, and an empty correction does not go', () => {
   assert.equal(startAnswer(a, 'r', 'correct', 1, 10), null)
   assert.ok(startAnswer(a, 'r', 'approve', 1, 10))
   assert.equal(startAnswer(a, 'r', 'refuse', 1, 11), null)
+  a.unopened.r = 'This file cannot be read'
   settleAnswers(a, [waits(1)])
-  assert.ok(a.sent.r)
+  assert.ok(a.sent.r && a.unopened.r)
   settleAnswers(a, [])
   assert.deepEqual(a, noAnswers())
 })

@@ -42,6 +42,7 @@ const asked = (id: string, over: Partial<NonNullable<Need['approval']>> = {}, st
     draft: '',
     sent: null,
     failed: null,
+    unopened: null,
     ...over,
   },
 })
@@ -61,7 +62,12 @@ test('a link says where it opens', () => {
     return /class="v mu">(\w+)</.exec(needsYou([n], false))?.[1]
   }
   const links: ApprovalLink[] = [{ kind: 'file', path: '/work/note.md' }, { kind: 'file', path: '/work/mockup.html' }, { kind: 'file', path: 'C:\\work\\mockup.html' }, { kind: 'url', url: 'https://example.com' }]
-  assert.deepEqual(links.map(where), ['Editor', 'Browser', 'Browser', 'Browser'])
+  assert.deepEqual(links.map(where), ['Open', 'Browser', 'Browser', 'Browser'])
+})
+
+test('a link that did not open says why under the links', () => {
+  const html = needsYou([asked('r', { unopened: 'This file cannot be read' })], false)
+  assert.match(html, /docs\/note\.md<.*role="alert".*Not opened<\/b>This file cannot be read<.*data-a="approve"/s)
 })
 
 test('a request takes the answers its state allows', () => {

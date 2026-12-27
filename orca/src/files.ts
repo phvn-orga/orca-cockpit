@@ -2,7 +2,7 @@
 // Orca workspace it opens in, and the text copy shown of one Orca cannot open.
 
 import { createHash } from 'node:crypto'
-import { mkdir, open, writeFile } from 'node:fs/promises'
+import { access, constants, mkdir, open, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
@@ -57,6 +57,12 @@ export function workspaceOf(path: string, workspaces: readonly Workspace[], own:
   const holding = workspaces.filter(w => host(w) === host(mine) && holds(w) && (!isHeld || w === mine || w.kind === 'worktree'))
   return holding.sort((a, b) => spelled(b.path).length - spelled(a.path).length)[0]?.id ?? null
 }
+
+/** Whether a file is there to read: Orca's browser opens a tab on a missing one without failing. */
+export const isReadable = (path: string): Promise<boolean> => access(path, constants.R_OK).then(() => true, () => false)
+
+/** Whether Orca's browser shows a file as it is on every system. It downloads many others, or goes by what the system says of them. */
+export const isShown = (path: string): boolean => /\.(html?|md|txt|json|xml|css|js|pdf|png|jpe?g|gif|webp|svg)$/i.test(path)
 
 /** The most of a file shown as text. */
 export const TEXT_MAX = 2 * 1024 * 1024

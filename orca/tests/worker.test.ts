@@ -1,6 +1,7 @@
 import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
 import type { MockHostOptions } from 'orca/testing'
 
@@ -44,6 +45,8 @@ const start = async (options: { agents?: Record<string, ReturnType<typeof agent>
   const running = new Set<string>()
   const ran: string[][] = []
   let refusal: string | undefined
+  let editorSays: string | null = null
+  const unreadable = new Set<string>()
   const followed: { places: SessionPlace[]; awaited: unknown[]; work: string | null } = { places: [], awaited: [], work: null }
   const emits = {} as { machine: (m: Machine) => void; processes: (p: any) => void; forge: () => void }
   let failed: string | null = null
@@ -71,6 +74,7 @@ const start = async (options: { agents?: Record<string, ReturnType<typeof agent>
     runCli: async (command, args) => {
       ran.push([command, ...args])
       if (refusal) return { code: null, stdout: '', stderr: refusal, isMissing: false, refusal }
+      if (args[0] === 'file' && editorSays) return { code: 1, stdout: '', stderr: editorSays, isMissing: false }
       if (args[0] === 'terminal' && inFront) {
         const panes = { type: 'terminal', handle: inFront, leafId: 'l' }
         const root = { type: 'group', activeTabId: 't', tabs: [{ tabId: 't', activeLeafId: 'l', panes }] }
@@ -83,6 +87,7 @@ const start = async (options: { agents?: Record<string, ReturnType<typeof agent>
       return { code: 0, stdout: args[0] === 'plugin' && args[1] === 'list' ? JSON.stringify({ ok: true, result: { plugins } }) : '', stderr: '', isMissing: false }
     },
     orcaCli: () => 'orca',
+    isReadable: async path => !unreadable.has(path),
   }
   const worker = await mountWorker({ default: orca => activate(orca, sources), deactivate }, { host })
   const file = addressPath(home)
@@ -111,6 +116,9 @@ const start = async (options: { agents?: Record<string, ReturnType<typeof agent>
     asked: () => ran.filter(r => r[1] === 'terminal').length,
     /** No command runs any more, for this reason. */
     refuse: (reason: string) => void (refusal = reason),
+    /** Orca's editor opens nothing any more, and prints this. */
+    refuseFiles: (says: string) => void (editorSays = says),
+    lose: (path: string) => void unreadable.add(path),
     /** Orca lists its workspaces only once `until` is over. */
     hold: (until: Promise<void>) => void (held = until),
     fail: (branch: string) => void (failed = branch),
@@ -426,17 +434,50 @@ onWorker("a request's link opens in the Orca of its session, a file in the edito
   assert.deepEqual(w.host.callsOf('workspace.open'), [{ workspaceId: 'w2' }])
 })
 
-onWorker('a file the panel names opens its diff or itself in the workspace that holds it, and one held by none as text', async w => {
+onWorker("a request's file outside the workspace opens in the browser, and one that does not open says why", async w => {
   const outside = await mkdtemp(join(tmpdir(), 'orca-outside-'))
-  await writeFile(join(outside, 'notes.md'), 'kept')
+  const sheet = join(outside, 'sums.csv')
+  await writeFile(sheet, 'a,é')
+  await writeFile(join(outside, 'all.zip'), new Uint8Array([1, 0, 2]))
+  const links = ['/tmp/draft é.md', 'C:\\Temp\\draft.md', '/tmp/gone.md', '/tmp/gone.html', sheet, join(outside, 'all.zip')].map(path => ({ kind: 'file' as const, path }))
+  const request = { id: 3, action: 'Post it', target: 'acme/shop#4', reason: 'voice' as const, ifRefused: 'Nothing is posted.', links, state: 'pending' as const, updatedAt: 20 }
+  await w.post('b', entry({ approvals: [request] }).state)
+  const open = (index: number) => w.worker.request('openLink', { sessionId: 'b', id: 3, index })
+  const tabs = () => w.ran.filter(r => r[1] === 'tab').map(r => r.slice(1).join(' '))
+  w.refuseFiles('invalid_relative_path\n')
+  w.lose('/tmp/gone.md')
+  w.lose('/tmp/gone.html')
+  assert.deepEqual([await open(0), await open(1)], [{ ok: true }, { ok: true }])
+  assert.deepEqual(tabs(), ['tab create --url file:///tmp/draft%20%C3%A9.md --focus --worktree w2', 'tab create --url file:///C:/Temp/draft.md --focus --worktree w2'])
+  // The tab's workspace is not the one on screen.
+  assert.deepEqual(w.host.callsOf('workspace.open'), [{ workspaceId: 'w2' }, { workspaceId: 'w2' }])
+  const unread = { ok: false, reason: 'This file cannot be read' }
+  assert.deepEqual([await open(2), await open(3)], [unread, unread])
+  // The browser would download these: a text shows as a copy, made again at each press.
+  const copied = async () => (assert.deepEqual(await open(4), { ok: true }), readFile(new URL(w.ran.filter(r => r[1] === 'tab').at(-1)![4]!), 'utf8'))
+  assert.equal(await copied(), '\ufeffa,é')
+  await writeFile(sheet, 'b')
+  assert.equal(await copied(), '\ufeffb')
+  assert.deepEqual(await open(5), { ok: false, reason: 'Not a text file' })
+  await rm(outside, { recursive: true, force: true })
+  // Any other failure of the editor is not a file outside the workspace.
+  w.refuseFiles('renderer_unavailable')
+  assert.deepEqual(await open(0), { ok: false })
+  assert.equal(tabs().length, 4)
+})
+
+onWorker('a file the panel names opens its diff or itself in the workspace that holds it, and one held by none in the browser', async w => {
+  const outside = await mkdtemp(join(tmpdir(), 'orca-outside-'))
+  await writeFile(join(outside, 'notes.sh'), 'kept')
+  await writeFile(join(outside, 'mockup.html'), '<p>')
   const file = (path: string, change: PlaceFile['change'], isStaged = false): PlaceFile => ({ path, change, isStaged })
   await w.post('a', {
     places: [
       place({ path: '/w/w1', files: [file('a.ts', 'added', true), file('a.ts', 'modified'), file('new.ts', 'untracked')] }),
       place({ path: '/w/w2', isCurrent: false, files: [file('b.ts', 'modified')] }),
-      place({ path: outside, branch: null, isCurrent: false, files: [file('notes.md', 'written'), file('gone.md', 'deleted')] }),
+      place({ path: outside, branch: null, isCurrent: false, files: [file('notes.sh', 'written'), file('mockup.html', 'written'), file('gone.md', 'deleted')] }),
     ],
-    temporary: { files: [join(outside, 'notes.md')], folders: [] },
+    temporary: { files: [join(outside, 'notes.sh')], folders: [] },
   })
   const open = (at: string | null, path: string, isStaged = false) => w.worker.request('openFile', { sessionId: 'a', place: at, path, isStaged })
   w.ran.length = 0
@@ -450,13 +491,15 @@ onWorker('a file the panel names opens its diff or itself in the workspace that 
   ])
 
   w.ran.length = 0
-  assert.deepEqual([await open(outside, 'notes.md'), await open(null, join(outside, 'notes.md'))], [{ ok: true }, { ok: true }])
+  assert.deepEqual([await open(outside, 'notes.sh'), await open(null, join(outside, 'notes.sh'))], [{ ok: true }, { ok: true }])
   const [command] = opened()
-  assert.match(command!, /^tab create --url file:\S+notes\.md\.txt --focus --worktree w1$/)
+  assert.match(command!, /^tab create --url file:\S+notes\.sh\.txt --focus --worktree w1$/)
   assert.equal(await readFile(new URL(command!.split(' ')[3]!), 'utf8'), '\ufeffkept')
+  assert.deepEqual(await open(outside, 'mockup.html'), { ok: true })
+  assert.equal(opened().at(-1), `tab create --url ${pathToFileURL(join(outside, 'mockup.html')).href} --focus --worktree w1`)
   // The session is in w1; the person has gone to w2, where a tab shows.
   await w.worker.emit('workspace.changed', { context: w.context('w2') })
-  assert.deepEqual(await open(outside, 'notes.md'), { ok: true })
+  assert.deepEqual(await open(outside, 'notes.sh'), { ok: true })
   assert.match(opened().at(-1)!, / --focus --worktree w2$/)
 
   w.ran.length = 0

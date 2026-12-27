@@ -24,22 +24,22 @@ const SENT = { approve: 'Approval sent', correct: 'Correction sent', refuse: 'Re
 const lastParts = (where: string) => where.replace(/^\w+:\/\//, '').split(/[\\/]/).filter(Boolean).slice(-2).join('/')
 
 /** What a request opens on: what a refusal means, what to read first, the answers. The links open in Orca: what they hold is never shown here. */
-function answers(n: Need, { request: r, isWriting, draft, sent, failed }: NonNullable<Need['approval']>) {
+function answers(n: Need, { request: r, isWriting, draft, sent, failed, unopened }: NonNullable<Need['approval']>) {
   const id = esc(n.id)
   const press = (answer: string, label: string, look = '') =>
     `<button class="b${look}" data-a="${answer}" data-v="${id}" data-f="${answer}-${id}" aria-label="${esc(`${label}: ${r.action}`)}">${label}</button>`
   const links = r.links.map((l, i) => {
     const where = l.kind === 'file' ? l.path : l.url
-    return `<button class="row" data-a="link" data-v="${id}" data-link="${i}" data-f="link-${i}-${id}" aria-label="${esc(`Open ${where}`)}" ${tip(where)}>${icon(l.kind === 'file' ? 'file-text' : 'link', 14)}<span class="el">${esc(lastParts(where))}</span><span class="v mu">${isPage(l) ? 'Browser' : 'Editor'}${icon('external-link', 13)}</span></button>`
+    return `<button class="row" data-a="link" data-v="${id}" data-link="${i}" data-f="link-${i}-${id}" aria-label="${esc(`Open ${where}`)}" ${tip(where)}>${icon(l.kind === 'file' ? 'file-text' : 'link', 14)}<span class="el">${esc(lastParts(where))}</span><span class="v mu">${isPage(l) ? 'Browser' : 'Open'}${icon('external-link', 13)}</span></button>`
   })
   const said = (title: string, text: string | null | undefined) => `<div class="sent">${spinner()}<span><b>${title}</b>${esc(text ?? '')}</span></div>`
   const isSent = isOnItsWay(sent ?? undefined, r.updatedAt)
   const isCorrecting = r.state === 'correcting'
   const status = isSent ? said(SENT[sent!.answer], sent!.text) : isCorrecting ? said('Correction sent, waiting for the update', sent?.text) : ''
-  const refused = failed ? `<div class="sent bad" role="alert">${icon('circle-alert', 13, 2.2)}<span><b>Not sent</b>${esc(failed)}</span></div>` : ''
+  const bad = (title: string, why: string | null) => (why ? `<div class="sent bad" role="alert">${icon('circle-alert', 13, 2.2)}<span><b>${title}</b>${esc(why)}</span></div>` : '')
   const field = `<div class="rpl"><textarea data-correct="${id}" data-f="cr-${id}" rows="1" placeholder="What to change" aria-label="${esc(`What to change: ${r.action}`)}">${esc(draft)}</textarea><button class="ib" data-a="sendCorrection" data-v="${id}" data-f="cs-${id}" aria-label="Send the correction"${draft.trim() ? '' : ' disabled'}>${icon('arrow-right', 15)}</button></div>`
   const buttons = `<div class="rqa">${isCorrecting ? '' : press('approve', 'Approve', ' pri')}${press('correct', isCorrecting ? 'Correct again' : 'Correct')}${press('refuse', 'Refuse', ' q')}</div>`
-  return `<p class="mu">If you refuse: ${esc(r.ifRefused)}</p>${links.length ? `<div class="rql">${links.join('')}</div>` : ''}${status}${refused}${isSent ? '' : isWriting || draft ? field : buttons}`
+  return `<p class="mu">If you refuse: ${esc(r.ifRefused)}</p>${links.length ? `<div class="rql">${links.join('')}</div>` : ''}${bad('Not opened', unopened)}${status}${bad('Not sent', failed)}${isSent ? '' : isWriting || draft ? field : buttons}`
 }
 
 function request(n: Need, a: NonNullable<Need['approval']>) {

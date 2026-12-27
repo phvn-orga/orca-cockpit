@@ -234,8 +234,10 @@ function closeCorrection(id: string) {
 async function openLink(id: string, index: number) {
   const a = requestOf(id)
   if (!a?.approval) return
+  delete answers.unopened[id]
   const { ok, reason = 'Orca could not open it' } = await orca.plugin.request('openLink', { sessionId: a.sessionId, id: a.approval.id, index }).catch(() => ({ ok: false, reason: undefined }))
-  if (!ok) toast(reason, undefined, 'bad')
+  if (!ok) answers.unopened[id] = reason
+  draw()
 }
 
 async function openFile(path: string, el: HTMLElement) {
@@ -253,8 +255,8 @@ function needOf(a: Attention, now: number): Need {
   const since = a.at === null ? '' : `${a.kind === 'question' ? 'asked ' : ''}${ago(now - a.at)}`
   const need = { id: a.id, title: a.title, detail: [a.detail, since].filter(Boolean).join(', ') }
   if (a.approval) {
-    const { writing, drafts, sent, failed } = answers
-    const approval = { request: a.approval, isOpen: isOpen(`rq-${a.id}`), isWriting: writing === a.id, draft: drafts[a.id] ?? '', sent: sent[a.id] ?? null, failed: failed[a.id] ?? null }
+    const { writing, drafts, sent, failed, unopened } = answers
+    const approval = { request: a.approval, isOpen: isOpen(`rq-${a.id}`), isWriting: writing === a.id, draft: drafts[a.id] ?? '', sent: sent[a.id] ?? null, failed: failed[a.id] ?? null, unopened: unopened[a.id] ?? null }
     return { ...need, icon: 'user', tone: 'warn', button: '', run: () => {}, approval }
   }
   if (a.kind === 'checks') {
