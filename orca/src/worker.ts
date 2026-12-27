@@ -10,11 +10,13 @@
 
 import { readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
+import { pathToFileURL } from 'node:url'
 import type { OrcaWorkerApi } from 'orca/worker'
 
 import './protocol'
 import { actionFrom, addressPath } from './api'
 import type { SessionState } from './api'
+import { isPage } from './approvals'
 import { attentionOf } from './attention'
 import type { Live, Machine, Place, Series, SessionView, Work } from './model'
 import { EMPTY_LIVE, EMPTY_TODO } from './model'
@@ -400,9 +402,16 @@ export default function activate(orca: OrcaWorkerApi, sources: typeof SOURCES = 
     const workspaceId = sessions.find(s => s.sessionId === sessionId)?.workspaceId
     if (!link || !workspaceId) return { ok: false }
     if (link.kind === 'url' && !/^https?:\/\//i.test(link.url)) return { ok: false }
-    const args = link.kind === 'url' ? ['tab', 'create', '--url', link.url] : ['file', 'open', link.path]
+    const isTab = isPage(link)
+    // The path's own form says its system.
+    const url = link.kind === 'url' ? link.url : pathToFileURL(link.path, { windows: !link.path.startsWith('/') }).href
+    const args = link.kind === 'file' && !isTab ? ['file', 'open', link.path] : ['tab', 'create', '--url', url]
     const { code, refusal } = await run(cli(), [...args, '--focus', '--worktree', workspaceId])
-    if (code === 0) return { ok: true }
+    if (code === 0) {
+      // A tab comes forward in its workspace without bringing that one on screen, which a file does.
+      if (isTab && workspaceId !== focused) await host.call('workspace.open', { workspaceId }).catch(() => null)
+      return { ok: true }
+    }
     return { ok: false, ...(refusal ? { reason: refusal.includes('invalid_relative_path') ? 'Orca only opens the files of this workspace' : refusal } : {}) }
   })
   // What a press on the status bar's item runs.

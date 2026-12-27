@@ -37,6 +37,7 @@ const start = async (options: { agents?: Record<string, ReturnType<typeof agent>
       'project.list': { projects: [], truncated: false },
       'terminal.sendText': { accepted: true },
       'terminal.focus': { focused: true },
+      'workspace.open': { opened: true },
       'statusBar.update': { ok: true },
     },
   })
@@ -402,14 +403,25 @@ test('the charts keep the last readings', () => {
   assert.deepEqual([series.at.length, series.at[0], series.cpu.at(-1), series.ram.at(-1), series.disk.at(-1), series.ping.slice(-2)], [SERIES_KEEP, 5, 12, 60, 5, [9, null]])
 })
 
-onWorker("a request's link opens in the Orca of its session, a file in the editor and a page in the browser", async w => {
-  const links = [{ kind: 'file' as const, path: '/work/shop/notes.md' }, { kind: 'url' as const, url: 'https://example.com/pr/4' }]
-  await w.post('a', entry({ approvals: [{ id: 3, action: 'Merge it', target: 'acme/shop#4', reason: 'loss', ifRefused: 'It stays open.', links, state: 'pending', updatedAt: 20 }] }).state)
-  const open = (index: number) => w.worker.request('openLink', { sessionId: 'a', id: 3, index })
+onWorker("a request's link opens in the Orca of its session, a file in the editor, a page and an HTML file in the browser", async w => {
+  const file = (path: string) => ({ kind: 'file' as const, path })
+  const links = [file('/work/shop/notes.md'), file('C:\\work\\shop\\notes.md'), file('/work/my shop/é#1.html'), file('C:\\work\\my shop\\é#1.HTML'), { kind: 'url' as const, url: 'https://example.com/pr/4' }]
+  const request = { id: 3, action: 'Merge it', target: 'acme/shop#4', reason: 'loss' as const, ifRefused: 'It stays open.', links, state: 'pending' as const, updatedAt: 20 }
+  await w.post('a', entry({ approvals: [request] }).state)
+  await w.post('b', entry({ approvals: [request] }).state)
+  const open = (index: number, sessionId = 'a') => w.worker.request('openLink', { sessionId, id: 3, index })
   w.ran.length = 0
-  assert.deepEqual([await open(0), await open(1), await open(2)], [{ ok: true }, { ok: true }, { ok: false }])
+  for (const index of links.keys()) assert.deepEqual(await open(index), { ok: true })
+  assert.deepEqual(await open(links.length), { ok: false })
   assert.deepEqual(w.ran.filter(r => r[1] === 'file' || r[1] === 'tab'), [
     ['orca', 'file', 'open', '/work/shop/notes.md', '--focus', '--worktree', 'w1'],
+    ['orca', 'file', 'open', 'C:\\work\\shop\\notes.md', '--focus', '--worktree', 'w1'],
+    ['orca', 'tab', 'create', '--url', 'file:///work/my%20shop/%C3%A9%231.html', '--focus', '--worktree', 'w1'],
+    ['orca', 'tab', 'create', '--url', 'file:///C:/work/my%20shop/%C3%A9%231.HTML', '--focus', '--worktree', 'w1'],
     ['orca', 'tab', 'create', '--url', 'https://example.com/pr/4', '--focus', '--worktree', 'w1'],
   ])
+  // Orca brings a file's workspace on screen by itself, not a tab's.
+  assert.deepEqual(w.host.callsOf('workspace.open'), [])
+  assert.deepEqual([await open(0, 'b'), await open(2, 'b')], [{ ok: true }, { ok: true }])
+  assert.deepEqual(w.host.callsOf('workspace.open'), [{ workspaceId: 'w2' }])
 })
