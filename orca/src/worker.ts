@@ -445,7 +445,8 @@ export default function activate(orca: OrcaWorkerApi, sources: typeof SOURCES = 
       if ('reason' in copy) return { ok: false, reason: copy.reason }
       args = ['tab', 'create', '--url', copy.url]
     }
-    const { code, refusal } = await run(cli(), [...args, '--focus', '--worktree', target || own])
+    // The text shows where the person is: a tab does not bring its workspace on screen.
+    const { code, refusal } = await run(cli(), [...args, '--focus', '--worktree', target || focused || own])
     return { ok: code === 0, ...(code !== 0 && refusal ? { reason: refusal } : {}) }
   })
   // What a press on the status bar's item runs.

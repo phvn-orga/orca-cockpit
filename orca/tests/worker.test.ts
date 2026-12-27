@@ -454,6 +454,10 @@ onWorker('a file the panel names opens its diff or itself in the workspace that 
   const [command] = opened()
   assert.match(command!, /^tab create --url file:\S+notes\.md\.txt --focus --worktree w1$/)
   assert.equal(await readFile(new URL(command!.split(' ')[3]!), 'utf8'), '\ufeffkept')
+  // The session is in w1; the person has gone to w2, where a tab shows.
+  await w.worker.emit('workspace.changed', { context: w.context('w2') })
+  assert.deepEqual(await open(outside, 'notes.md'), { ok: true })
+  assert.match(opened().at(-1)!, / --focus --worktree w2$/)
 
   w.ran.length = 0
   assert.deepEqual(await open(outside, 'gone.md'), { ok: false, reason: 'Deleted: there is nothing to show' })
