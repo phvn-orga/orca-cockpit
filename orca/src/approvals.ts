@@ -2,6 +2,7 @@
 // and what came back. The session's state settles each one: the request leaves
 // it, changes, or a refusal names it. Pure, so the tests cover it.
 
+import type { ApprovalLink } from './api'
 import type { Attention } from './model'
 
 export type Answer = 'approve' | 'correct' | 'refuse'
@@ -18,6 +19,9 @@ export type Answers = {
   /** Why the last answer did not go. */
   failed: Record<string, string>
 }
+
+/** Whether a link opens in the browser: a page, or an HTML file, which is read as one. */
+export const isPage = (link: ApprovalLink): boolean => link.kind === 'url' || /\.html?$/i.test(link.path)
 
 export const noAnswers = (): Answers => ({ writing: null, drafts: {}, sent: {}, failed: {} })
 

@@ -1,5 +1,6 @@
 import { assert, test } from 'orca/testing'
 
+import type { ApprovalLink } from '../src/api'
 import type { Need } from '../src/ui'
 import { needsYou } from '../src/view/needs'
 import { badge, nextTab, sessionMark, tabBar } from '../src/view/shell'
@@ -51,6 +52,16 @@ test('every request shows on its own line, above one other need, and unfolds', (
   assert.ok(html.indexOf('r3') < html.indexOf('Title a') && !html.includes('Title b') && !html.includes('It stays open.'))
   const open = needsYou([asked('r1')], false)
   for (const part of ['If you refuse: It stays open.', '>docs/note.md<', 'data-link="0"', 'data-a="approve"', 'data-a="correct"', 'data-a="refuse"']) assert.ok(open.includes(part), part)
+})
+
+test('a link says where it opens', () => {
+  const where = (link: ApprovalLink) => {
+    const n = asked('r')
+    n.approval!.request.links = [link]
+    return /class="v mu">(\w+)</.exec(needsYou([n], false))?.[1]
+  }
+  const links: ApprovalLink[] = [{ kind: 'file', path: '/work/note.md' }, { kind: 'file', path: '/work/mockup.html' }, { kind: 'file', path: 'C:\\work\\mockup.html' }, { kind: 'url', url: 'https://example.com' }]
+  assert.deepEqual(links.map(where), ['Editor', 'Browser', 'Browser', 'Browser'])
 })
 
 test('a request takes the answers its state allows', () => {
