@@ -23,7 +23,8 @@ export type FoundFile = {
 export function fileOf(state: SessionState, { place, path, isStaged }: FileRef): FoundFile | null {
   if (place === null) return state.temporary?.files.includes(path) ? { path, hasDiff: false, isStaged: false, isDeleted: false } : null
   const file = state.places.find(p => p.path === place)?.files?.find(f => f.path === path && f.isStaged === isStaged)
-  if (!file) return null
+  // A folder git does not look into has nothing to open.
+  if (!file || file.path.endsWith('/')) return null
   return {
     path: `${place.replace(/[/\\]+$/, '')}/${file.path}`,
     hasDiff: file.change !== 'written' && file.change !== 'untracked',
@@ -32,7 +33,7 @@ export function fileOf(state: SessionState, { place, path, isStaged }: FileRef):
   }
 }
 
-export type Workspace = { id: string; path: string; hostId?: string | null }
+export type Workspace = { id: string; kind?: string; path: string; hostId?: string | null }
 
 /** Windows paths, told by their drive, compare without case and with either slash. */
 const spelled = (path: string) => {
@@ -40,14 +41,21 @@ const spelled = (path: string) => {
   return /^[a-z]:/i.test(slashed) ? slashed.toLowerCase() : slashed
 }
 
-/** The workspace a file opens in: the session's own when it holds it, else the deepest of its host that does; null for none. */
+/**
+ * The workspace a file opens in: the session's own folder when it holds it,
+ * else the deepest of its host that does, as git tracks a nested worktree's
+ * files there alone; null for none.
+ */
 export function workspaceOf(path: string, workspaces: readonly Workspace[], own: string): string | null {
   const file = spelled(path)
   const holds = (w: Workspace) => !!w.path && file.startsWith(`${spelled(w.path)}/`)
   const mine = workspaces.find(w => w.id === own)
-  if (mine && holds(mine)) return own
-  const others = workspaces.filter(w => w.hostId === mine?.hostId && holds(w))
-  return others.sort((a, b) => spelled(b.path).length - spelled(a.path).length)[0]?.id ?? null
+  const isHeld = !!mine && holds(mine)
+  if (isHeld && mine.kind === 'folder') return own
+  // Orca names no host for some folders of this machine.
+  const host = (w: Workspace | undefined) => w?.hostId ?? 'local'
+  const holding = workspaces.filter(w => host(w) === host(mine) && holds(w) && (!isHeld || w === mine || w.kind === 'worktree'))
+  return holding.sort((a, b) => spelled(b.path).length - spelled(a.path).length)[0]?.id ?? null
 }
 
 /** The most of a file shown as text. */

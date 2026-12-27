@@ -14,6 +14,9 @@ type Reading = Pick<SessionPlace, 'name' | 'branch' | 'remote' | 'staged' | 'mod
 /** How many places are sent, those written in before those only read: each costs a git status. */
 const MAX_PLACES = 12
 const GIT_TIMEOUT_MS = 10_000
+/** Past this time or this many untracked files, a new folder counts as one and is not walked. */
+const WALK_TIMEOUT_MS = 2_000
+export const MAX_UNTRACKED = 1_000
 const MAX_TEMPORARY = 100
 const MAX_TEMPORARY_FOLDERS = 20
 
@@ -46,15 +49,17 @@ export function placesFrom($: $, entries: readonly Entry[], onRead: () => void):
 /** The entries sent, of a trail most recent first: the current one leads, the others keep their order. */
 export function chosenFrom(entries: readonly Entry[]): Entry[] {
   const rank = (e: Entry) => (e.active ? 0 : e.writers.length > 0 ? 1 : 2)
-  // A temporary folder is no place, unless the session is in it.
-  const places = entries.filter(e => e.active || !e.temporary)
+  const places = entries.filter(e => e.active || !isScratch(e))
   const kept = new Set([...places].sort((a, b) => rank(a) - rank(b)).slice(0, MAX_PLACES))
   return [...places.filter(e => e.active), ...places.filter(e => !e.active && kept.has(e))]
 }
 
+/** A temporary folder is no place to show; a repository cloned in one is, with its branch and pull request. */
+const isScratch = (e: Entry) => e.temporary === true && e.repo === null
+
 /** What was written in the temporary folders left out of the places, of a trail most recent first. */
 export function temporaryFrom(entries: readonly Entry[]): SessionTemporary {
-  const written = entries.filter(e => e.temporary && !e.active && e.writers.length > 0)
+  const written = entries.filter(e => isScratch(e) && !e.active && e.writers.length > 0)
   return {
     files: written.flatMap(e => e.files ?? []).slice(0, MAX_TEMPORARY),
     folders: written.filter(e => !e.files?.length).map(e => e.path).slice(0, MAX_TEMPORARY_FOLDERS),
@@ -91,11 +96,16 @@ async function readPlace($: $, e: Entry): Promise<void> {
 
 // Null when git did not answer. `$.vcs.status` answers only for the session's own repository, and does not tell staged from modified.
 async function changes($: $, path: string) {
+  // `all` lists the files of a new folder, not the folder.
+  const whole = await statusOf($, path, WALK_TIMEOUT_MS, ['--untracked-files=all'])
+  return whole && whole.untracked <= MAX_UNTRACKED ? whole : statusOf($, path, GIT_TIMEOUT_MS)
+}
+
+async function statusOf($: $, path: string, timeoutMs: number, more: string[] = []) {
   try {
-    // `-z` leaves the names as they are; `all` lists the files of a new folder, not the folder.
-    const argv = ['git', '--no-optional-locks', 'status', '--porcelain', '-z', '--untracked-files=all']
-    const r = await $.process.run(argv, { cwd: path, timeoutMs: GIT_TIMEOUT_MS })
-    return r.exitCode === 0 ? statusFrom(String(r.stdout)) : null
+    // `-z` leaves the names as they are.
+    const r = await $.process.run(['git', '--no-optional-locks', 'status', '--porcelain', '-z', ...more], { cwd: path, timeoutMs })
+    return r.exitCode === 0 && !r.isStdoutTruncated ? statusFrom(String(r.stdout)) : null
   } catch {
     return null
   }

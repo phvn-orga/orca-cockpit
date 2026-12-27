@@ -303,8 +303,11 @@ const MANY = 10
 
 /** A file's line: its name, then its folder. `press` is the attributes of its button, empty when it opens nothing. */
 function fileRow(path: string, press: string, hint: string, label: string, color = '', end = '', cls = '') {
-  const slash = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'))
-  const inner = `${icon('file-text', 13)}<span class="fn"${color ? ` style="color:${color}"` : ''}>${esc(path.slice(slash + 1))}</span><span class="el mu">${esc(path.slice(0, Math.max(slash, 0)))}</span>${end}`
+  // A path ending with `/` is a folder.
+  const isFolder = path.endsWith('/')
+  const cut = isFolder ? path.slice(0, -1) : path
+  const slash = Math.max(cut.lastIndexOf('/'), cut.lastIndexOf('\\'))
+  const inner = `${icon(isFolder ? 'folder' : 'file-text', 13)}<span class="fn"${color ? ` style="color:${color}"` : ''}>${esc(path.slice(slash + 1))}</span><span class="el mu">${esc(path.slice(0, Math.max(slash, 0)))}</span>${end}`
   return press ? `<button class="fl${cls}" ${press} aria-label="${esc(label)}" ${tip(hint)}>${inner}</button>` : `<div class="fl${cls}" ${tip(hint)}>${inner}</div>`
 }
 
@@ -320,7 +323,7 @@ function filesOf(p: Place, v: SessionView, isOpen: IsOpen) {
   const files = p.files ?? []
   const row = (f: PlaceFile) => {
     const [letter, color] = LETTER[f.change]
-    const press = v.isEnded ? '' : `data-a="file" data-v="${esc(f.path)}" data-place="${esc(p.path)}"${f.isStaged ? ' data-staged' : ''} data-f="${esc(`fl-${p.path}-${f.isStaged}-${f.path}`)}"`
+    const press = v.isEnded || f.path.endsWith('/') ? '' : `data-a="file" data-v="${esc(f.path)}" data-place="${esc(p.path)}"${f.isStaged ? ' data-staged' : ''} data-f="${esc(`fl-${p.path}-${f.isStaged}-${f.path}`)}"`
     const end = letter ? `<b class="lt"${color ? ` style="color:${color}"` : ''}>${letter}</b>` : ''
     return fileRow(f.path, press, capital(f.change), `${f.path}, ${f.isStaged ? 'staged, ' : ''}${f.change}. Open`, color, end, f.change === 'deleted' ? ' gone' : '')
   }

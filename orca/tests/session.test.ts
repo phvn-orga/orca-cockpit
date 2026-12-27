@@ -162,6 +162,12 @@ test('lists a place’s files under what is staged and what is not, the first te
   assert.equal(drawn({ [`changes:${web.path}`]: true, [`changes-group:${web.path}:more`]: true }).split('data-a="file"').length - 1, 15)
 })
 
+test('names a folder git does not look into, and presses nothing there', () => {
+  const web = place('web', { isCurrent: true, untracked: 1, files: [{ path: 'trees/inner/', change: 'untracked', isStaged: false }] })
+  const html = draw(withState({}, { places: [web] }), ui({}, { [`changes:${web.path}`]: true }))
+  assert.ok(html.includes('>inner/</span><span class="el mu">trees</span>') && !html.includes('data-a="file"'))
+})
+
 test('gathers the temporary files in one line, and presses nothing once the session ended', () => {
   const temporary = { files: ['/tmp/a/split.py'], folders: ['/tmp/build'] }
   const drawn = (isEnded: boolean) => draw(withState({ temporary }, { isEnded, places: [] }), ui({}, { temporary: true }))

@@ -2,7 +2,7 @@
 
 import { expect, test } from 'claude-code/testing'
 
-import { chosenFrom, nameOf, statusFrom, temporaryFrom } from '../hooks/places'
+import { MAX_UNTRACKED, chosenFrom, nameOf, statusFrom, temporaryFrom } from '../hooks/places'
 import { MODS, NOW, START, says, world } from './world'
 
 const entry = (path: string, lastAt: number, given: object = {}) => ({
@@ -93,12 +93,25 @@ test('the files git lists are counted and named, one in conflict as modified', (
   expect(statusFrom('')).toEqual({ staged: 0, modified: 0, untracked: 0, files: [] })
 })
 
+test('past too many untracked files, a new folder counts as one', { plugins: MODS }, async ($, on) => {
+  const many = Array.from({ length: MAX_UNTRACKED + 1 }, (_, i) => `?? data/${i}\0`).join('')
+  const w = world(on, { git: { '/work/app': { ...repo('main', many), short: '?? data/\0' } } })
+  await $.session.start(START)
+  await says($, 'trail', [entry('/work/app', NOW, { active: true })])
+  const [p] = (await w.state()).places
+  expect([p?.untracked, p?.files]).toEqual([1, [{ path: 'data/', change: 'untracked', isStaged: false }]])
+})
+
 test('a temporary folder is no place unless the session is in it, and its written files are told apart', () => {
   const temp = (path: string, given: object = {}) => entry(path, 1, { repo: null, temporary: true, writers: ['main'], ...given })
   const many = Array.from({ length: 20 }, (_, i) => temp(`/tmp/${i}`))
   const trail = [...many, temp('/tmp/scratch', { files: ['/tmp/scratch/a.csv'] }), temp('/tmp/read', { writers: [] }), entry('/work/app', 1)]
   expect(chosenFrom(trail).map(e => e.path)).toEqual(['/work/app'])
   expect(chosenFrom([temp('/tmp/here', { active: true })]).map(e => e.path)).toEqual(['/tmp/here'])
+  // A repository cloned there stays a place.
+  const clone = temp('/tmp/clone', { repo: '/tmp/clone/.git' })
+  expect(chosenFrom([clone]).map(e => e.path)).toEqual(['/tmp/clone'])
+  expect(temporaryFrom([clone])).toEqual({ files: [], folders: [] })
   const { files, folders } = temporaryFrom(trail)
   expect(files).toEqual(['/tmp/scratch/a.csv'])
   expect([folders.length, folders[0]]).toEqual([20, '/tmp/0'])

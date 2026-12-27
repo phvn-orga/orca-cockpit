@@ -6,16 +6,21 @@ import { assert, test } from 'orca/testing'
 import { TEXT_MAX, textCopy, workspaceOf } from '../src/files'
 
 const workspaces = [
-  { id: 'root', path: '/w/epic' },
-  { id: 'repo', path: '/w/epic/repo' },
-  { id: 'other', path: '/w/other' },
+  { id: 'root', kind: 'folder', path: '/w/epic', hostId: null },
+  { id: 'repo', kind: 'worktree', path: '/w/epic/repo', hostId: 'local' },
+  { id: 'nested', kind: 'worktree', path: '/w/epic/repo/.trees/x', hostId: 'local' },
+  { id: 'sub', kind: 'folder', path: '/w/epic/repo/docs' },
+  { id: 'other', kind: 'worktree', path: '/w/other', hostId: 'local' },
   { id: 'far', path: '/w/far', hostId: 'remote' },
   { id: 'win', path: 'C:\\Work\\app' },
 ]
 
-test('the workspace of a file is the session’s own when it holds it, else the deepest of its host', () => {
+test('the workspace of a file is the session’s own folder when it holds it, else the deepest of its host', () => {
   assert.equal(workspaceOf('/w/epic/repo/a.ts', workspaces, 'root'), 'root')
   assert.equal(workspaceOf('/w/epic/repo/a.ts', workspaces, 'other'), 'repo')
+  assert.equal(workspaceOf('/w/other/a.ts', workspaces, 'root'), 'other')
+  assert.equal(workspaceOf('/w/epic/repo/docs/a.md', workspaces, 'repo'), 'repo')
+  assert.equal(workspaceOf('/w/epic/repo/.trees/x/a.ts', workspaces, 'repo'), 'nested')
   assert.equal(workspaceOf('/w/others/a.ts', workspaces, 'root'), null)
   assert.equal(workspaceOf('/w/far/a.ts', workspaces, 'root'), null)
   assert.equal(workspaceOf('c:/work/APP/a.ts', workspaces, 'root'), 'win')

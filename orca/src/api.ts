@@ -297,7 +297,7 @@ export type QuotaWindow = { name: string; percent: number; resetsAt: number | nu
 /** What became of a file; `written` is one the session wrote where no git tells. */
 export type FileChange = 'added' | 'modified' | 'deleted' | 'renamed' | 'untracked' | 'written'
 
-/** A file of a place, its path relative to it. One both staged and modified since is listed twice. */
+/** A file of a place, its path relative to it. One both staged and modified since is listed twice. A path ending with `/` is a new folder git does not look into. */
 export type PlaceFile = { path: string; change: FileChange; isStaged: boolean }
 
 /** How many files of a place are listed of each kind: staged, modified, untracked, written. */
@@ -323,7 +323,7 @@ export type SessionPlace = {
   files?: PlaceFile[]
 }
 
-/** What the session wrote in temporary folders, which are no place to show. */
+/** What the session wrote in temporary folders outside git, which are no place to show. */
 export type SessionTemporary = {
   /** Absolute paths, the last written first. */
   files: string[]

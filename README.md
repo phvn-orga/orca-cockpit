@@ -83,6 +83,7 @@ claude plugin configure orca-cockpit@orca-cockpit
 ## Good to know
 
 - A press on a changed file opens its diff in the Orca workspace that holds it, and moves you there. A file git does not track opens as it is. A temporary file, or one no workspace holds, shows in Orca's browser as a read-only text copy, kept under `~/.cache/orca-cockpit/view`.
+- Past 1,000 untracked files, or when git takes more than 2 seconds to list them, a new folder counts as one file and does not unfold.
 - Quotas are read from a session's answers: usage made elsewhere shows at the next one.
 - Token totals are unknown in a conversation started before the companion was installed.
 - A session sends its data to the worker on `127.0.0.1`. It first checks that the worker knows the token written in `~/.cache/orca-cockpit/api.json`, and sends nothing otherwise.
