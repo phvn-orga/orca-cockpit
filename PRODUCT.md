@@ -25,7 +25,7 @@ An html panel in Orca's right sidebar, 340 to 520 px wide, beside a terminal. Or
 ## What it holds
 
 - **Needs you**, above everything: questions, failed checks, topics that await an answer, tasks that block or are late.
-- **Session**: the session in the focused workspace or the one picked, the issue or epic of its workspace, the tasks sent to it, its model, context, topics, subagents, places, cost and cache. A reply to a topic goes to the session as a prompt.
+- **Session**: the session in the focused workspace or the one picked, the issue or epic of its workspace, the tasks sent to it, its model, context, topics, subagents, places, cost and cache. A reply to a topic goes to the session as a prompt. The topic then reads `Answered`, with the reply, and leaves Needs you until the agent has read it and updated the topic.
 - **Tasks**: the coach's state, the tasks of the day and what comes next, a quick add. The backlog (tasks with no date) is a view of its own. A task can be sent to an agent of the workspace, to a new agent, or to a new workspace.
 - **Machine**: what is used, and by what.
 - **Reads**: the weekly reports, then the articles of the one opened.

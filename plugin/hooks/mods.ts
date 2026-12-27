@@ -27,6 +27,7 @@ export const topicsFrom = (register: Topics | undefined): SessionTopic[] =>
     effort: t.effort,
     waitingOn: t.waitingOn ?? null,
     wait: t.wait ?? null,
+    ...(t.replies?.length ? { replies: t.replies } : {}),
     updatedAt: t.updatedAt,
   }))
 

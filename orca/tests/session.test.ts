@@ -70,6 +70,18 @@ test('shows a reply sent until the topic changes', () => {
   assert.ok(!drawTopic({ updatedAt: now + 1 }, 'active', { sent }).includes('Go on'))
 })
 
+test('shows a topic as answered with the text of the reply, whatever the panel remembers, and takes another', () => {
+  const replies = [{ text: 'The <first', at: now, readAt: null }]
+  const asks = [{ step: 'Choose', question: 'Which one?' }]
+  const html = drawTopic({ asks, replies, updatedAt: now + 1 }, 'awaiting')
+  assert.ok(html.includes('<em class="answered">Answered</em>') && html.includes('<b>Answered</b>The &#60;first') && html.includes('data-a="reply"'))
+  assert.ok(!html.includes('awaiting you') && !html.includes('Awaiting you'))
+  assert.ok(drawTopic({ asks }, 'awaiting').includes('1 awaiting you'))
+  const sent = { 's1:One': [{ text: 'The <first', at: now, isSending: false, isTold: true as const }] }
+  assert.equal(drawTopic({ replies }, 'awaiting', { sent }).match(/The &#60;first/g)?.length, 1)
+  assert.ok(!drawTopic({ replies }, 'done').includes('Answered'))
+})
+
 test('says a reply was not sent, on a topic closed meanwhile too', () => {
   const failed = (isBack: boolean) => ({ 's1:One': { text: 'Go on', reason: 'No open topic has this name', isBack } })
   const back = drawTopic({}, 'done', { failed: failed(true), drafts: { 's1:One': 'Go on' } })

@@ -37,6 +37,13 @@ test('a topic waits when it asks or is awaiting, whatever else goes on in it', (
   ])
 })
 
+test('a topic the person replied to waits for them no more, until the agent took the reply into account', () => {
+  const asks = [{ step: 'Choose', question: 'Which one?' }]
+  const replies = [{ text: 'The first', at: 8, readAt: null }]
+  const kinds = (over: Partial<Parameters<typeof topic>[0]>) => of(new Map([['a', entry({ topics: [topic({ state: 'awaiting', asks, ...over })] })]])).map(a => a.kind)
+  assert.deepEqual([kinds({ replies }), kinds({ state: 'active', replies }), kinds({})], [[], [], ['topic']])
+})
+
 test('failed checks wait on a branch the session works on, not on one it read or already merged', () => {
   const look = (over: Partial<Place>) => (p: SessionPlace): Place => ({ ...unread(p), checks: FAILED, status: 'ok', ...over })
   const at = (p: Partial<SessionPlace>, over: Partial<Place> = {}) => of(new Map([['a', entry({ places: [place(p)] })]]), look(over)).map(a => [a.kind, a.title, a.detail, a.at, a.url])
