@@ -10,6 +10,7 @@
 
 import { readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
+import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { OrcaWorkerApi } from 'orca/worker'
 
@@ -18,6 +19,7 @@ import { actionFrom, addressPath } from './api'
 import type { SessionState } from './api'
 import { isPage } from './approvals'
 import { attentionOf } from './attention'
+import { fileOf, textCopy, workspaceOf } from './files'
 import type { Live, Machine, Place, Series, SessionView, Work } from './model'
 import { EMPTY_LIVE, EMPTY_TODO } from './model'
 import { NO_QUOTAS, historyFrom, withQuotas } from './quotas'
@@ -48,6 +50,8 @@ export const SERIES_KEEP = 150
 const PUBLISH_MS = 100
 /** What one post to the panel may weigh: Orca refuses 256 KiB. */
 export const POST_MAX = 240 * 1024
+/** The files of each place, and the temporary ones, the panel keeps when the whole weighs too much. */
+const FEW_FILES = 10
 /** The subagents and past model choices the panel keeps when the whole weighs too much. */
 const FEW = 20
 
@@ -55,7 +59,7 @@ const FEW = 20
  * `live` as the panel gets it. The session's own copy of the quotas and the
  * reports never goes: they are the account's, and `live` has the newest. Past
  * what Orca posts, the oldest half of the reports goes, again and again, then
- * the oldest subagents and model choices.
+ * the oldest subagents and model choices, then all but the first files.
  */
 export const forPanel = (live: Live): Live => {
   const s = live.session
@@ -72,6 +76,15 @@ export const forPanel = (live: Live): Live => {
   const auto = session?.state?.autoModel
   if (session?.state && auto && isHeavy())
     sent = { ...sent, session: { ...session, state: { ...session.state, autoModel: { ...auto, history: auto.history.slice(-FEW), agents: auto.agents.slice(-FEW) } } } }
+  if (sent.session?.state && isHeavy()) {
+    const { places, temporary } = sent.session.state
+    const state = {
+      ...sent.session.state,
+      places: places.map(p => (p.files ? { ...p, files: p.files.slice(0, FEW_FILES) } : p)),
+      ...(temporary && { temporary: { ...temporary, files: temporary.files.slice(0, FEW_FILES) } }),
+    }
+    sent = { ...sent, session: { ...sent.session, state } }
+  }
   return sent
 }
 
@@ -413,6 +426,28 @@ export default function activate(orca: OrcaWorkerApi, sources: typeof SOURCES = 
       return { ok: true }
     }
     return { ok: false, ...(refusal ? { reason: refusal.includes('invalid_relative_path') ? 'Orca only opens the files of this workspace' : refusal } : {}) }
+  })
+  // A file of a place, or a temporary one, named by where the session's state has it.
+  panels.handle('openFile', async ({ sessionId, ...ref }) => {
+    const state = entries.get(sessionId)?.state
+    const own = sessions.find(s => s.sessionId === sessionId)?.workspaceId
+    const file = state && fileOf(state, ref)
+    if (!file || !own) return { ok: false }
+    // A temporary file is read as text, wherever it is.
+    const list = ref.place === null ? null : await host.call('workspace.list').catch(() => null)
+    const target = list && workspaceOf(file.path, list.workspaces, own)
+    let args: string[]
+    if (target) {
+      args = file.hasDiff ? ['file', 'diff', file.path, ...(file.isStaged ? ['--staged'] : [])] : ['file', 'open', file.path]
+    } else {
+      if (file.isDeleted) return { ok: false, reason: 'Deleted: there is nothing to show' }
+      const copy = await textCopy(file.path, join(homedir(), '.cache', 'orca-cockpit', 'view'))
+      if ('reason' in copy) return { ok: false, reason: copy.reason }
+      args = ['tab', 'create', '--url', copy.url]
+    }
+    // The text shows where the person is: a tab does not bring its workspace on screen.
+    const { code, refusal } = await run(cli(), [...args, '--focus', '--worktree', target || focused || own])
+    return { ok: code === 0, ...(code !== 0 && refusal ? { reason: refusal } : {}) }
   })
   // What a press on the status bar's item runs.
   orca.commands.register('open', async () => {

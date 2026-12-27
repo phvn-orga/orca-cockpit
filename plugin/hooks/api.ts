@@ -294,6 +294,15 @@ export type SessionCache = {
 /** One usage window of the Claude account: `five_hour`, `seven_day`, as the engine names it. `resetsAt` in ms. */
 export type QuotaWindow = { name: string; percent: number; resetsAt: number | null }
 
+/** What became of a file; `written` is one the session wrote where no git tells. */
+export type FileChange = 'added' | 'modified' | 'deleted' | 'renamed' | 'untracked' | 'written'
+
+/** A file of a place, its path relative to it. One both staged and modified since is listed twice. A path ending with `/` is a new folder git does not look into. */
+export type PlaceFile = { path: string; change: FileChange; isStaged: boolean }
+
+/** How many files of a place are listed of each kind: staged, modified, untracked, written. */
+export const MAX_FILES = 50
+
 /** A git worktree, or a folder outside git, the session works in. */
 export type SessionPlace = {
   path: string
@@ -310,6 +319,16 @@ export type SessionPlace = {
   staged: number | null
   modified: number | null
   untracked: number | null
+  /** The files counted above, staged first, at most `MAX_FILES` of each kind; outside git, those the session wrote. Absent from an older session. */
+  files?: PlaceFile[]
+}
+
+/** What the session wrote in temporary folders outside git, which are no place to show. */
+export type SessionTemporary = {
+  /** Absolute paths, the last written first. */
+  files: string[]
+  /** The folders written in with no file known. */
+  folders: string[]
 }
 
 /** The coach mod: what blocks, and its two settings as written. */
@@ -375,6 +394,8 @@ export type SessionState = {
   quotas: { at: number; windows: QuotaWindow[] } | null
   /** The one the session is in first, then the last worked in. */
   places: SessionPlace[]
+  /** Absent from an older session. */
+  temporary?: SessionTemporary
   coach: SessionCoach | null
   /** Null until the reports were read; `at` is when (ms). */
   reads: { at: number; reports: ReadReport[] } | null

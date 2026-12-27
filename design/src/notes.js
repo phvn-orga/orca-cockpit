@@ -4,7 +4,7 @@ const PARTS=[
  ['What waits for the person','With the button that settles it.','need'],
  ['Topics','What each one asks or waits on, and the reply.','topics'],
  ['Subagents','Model, effort and why.','subs'],
- ['Workspace','Branch, files, pull request and each check.','places'],
+ ['Workspace','Branch, changed files, pull request and each check. Then the other places, and the temporary files.','places'],
  ['Model choice','Why this model, its effort, the last picks.','engine'],
  ['Cost and cache','And how long to keep the cache warm.','meld'],
  ['Tasks and their menus','Date, project, labels, hand to an agent.','tasks'],

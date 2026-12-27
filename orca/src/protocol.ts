@@ -36,6 +36,12 @@ declare module 'orca' {
     open: { input: { url: string }; output: { ok: boolean; reason?: string } }
     /** Opens a link of a waiting request, by its place in the request's list: a file in Orca's editor, a page in its browser. */
     openLink: { input: { sessionId: string; id: number; index: number }; output: { ok: boolean; reason?: string } }
+    /**
+     * Opens a file of a session's state: `place` its place's path, null for a temporary one.
+     * A change opens its diff in the workspace that holds it, a file with none opens there,
+     * and one no workspace holds, or a temporary one, shows as text.
+     */
+    openFile: { input: { sessionId: string; place: string | null; path: string; isStaged: boolean }; output: { ok: boolean; reason?: string } }
     /** Reads the focused workspace's agents again: the panel asks when Orca says a workspace or an agent changed. */
     'session.sync': { output: Ok }
     /** Shows this session, and brings its terminal to the front with `isFocused`. */

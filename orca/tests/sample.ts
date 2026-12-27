@@ -1,7 +1,7 @@
 // Invented data for the harness and the tests of the views: a payment feature in
 // a web shop, two other sessions, a machine with a disk almost full.
 
-import type { SessionAutoModel, SessionDecision, SessionState, SessionTopic } from '../src/api'
+import type { PlaceFile, SessionAutoModel, SessionDecision, SessionState, SessionTopic } from '../src/api'
 import { EMPTY_LIVE, EMPTY_TODO } from '../src/model'
 import type { Attention, Live, Machine, Place, PlaceJob, Series, SessionChoice, SessionView, Task, Todo, Work } from '../src/model'
 
@@ -92,6 +92,7 @@ export const posted = (now: number, over: Partial<SessionState> = {}): SessionSt
   usage: { tokens: { input: 212_000, output: 96_000, cacheWrite: 1_100_000, cacheRead: 18_400_000 }, usd: 21.4 },
   quotas: null,
   places: [],
+  temporary: { files: ['/tmp/scratch/split-check.py', '/tmp/scratch/orders.csv'], folders: ['/tmp/build-preview'] },
   coach: { blocking: [{ id: '1', title: 'Water the plants', since: '00:05', rule: 'timed' }], readAt: now - MIN, pausedUntil: null, isFree: false, block: 'timed', except: '@info' },
   reads: null,
   refusal: null,
@@ -118,6 +119,13 @@ export const place = (name: string, over: Partial<Place> = {}): Place => ({
   ...over,
 })
 
+const CHANGE_OF = { '+': 'added', '-': 'deleted', '>': 'renamed', '?': 'untracked' } as const
+/** A file of a place, a mark before its path saying what became of it. */
+const file = (marked: string, isStaged: boolean): PlaceFile => {
+  const change = CHANGE_OF[marked[0] as keyof typeof CHANGE_OF]
+  return { path: change ? marked.slice(1) : marked, change: change ?? 'modified', isStaged }
+}
+
 const places = (now: number): Place[] => {
   const start = now - 190_000
   return [
@@ -126,6 +134,10 @@ const places = (now: number): Place[] => {
       staged: 3,
       modified: 5,
       untracked: 1,
+      files: [
+        ...['+src/cart/schedule.ts', '+src/cart/schedule.test.ts', '>src/orders/instalments.ts'].map(f => file(f, true)),
+        ...['src/cart/schedule.ts', 'src/checkout/PaymentStep.tsx', 'src/checkout/payment-step.css', 'src/orders/refund.ts', '-src/orders/legacy-split.ts', '?src/cart/rounding.ts'].map(f => file(f, false)),
+      ],
       pr: { number: 131, state: 'open', isDraft: false, base: 'main', url: 'https://github.com/shop/storefront/pull/131' },
       checks: {
         state: 'running',
