@@ -2,7 +2,7 @@
 
 import { expect, test } from 'claude-code/testing'
 
-import { chosenFrom, countsFrom, nameOf } from '../hooks/places'
+import { chosenFrom, nameOf, statusFrom, temporaryFrom } from '../hooks/places'
 import { MODS, NOW, START, says, world } from './world'
 
 const entry = (path: string, lastAt: number, given: object = {}) => ({
@@ -19,14 +19,14 @@ const repo = (branch: string, status = '') => ({ branch, remote: 'https://exampl
 const statusRuns = (calls: string[]) => calls.filter(c => c.startsWith('git ')).map(c => c.split(' @ ')[1])
 
 test('the current place comes first, each with its branch and its changes, one outside git with its name alone', { plugins: MODS }, async ($, on) => {
-  const w = world(on, { git: { '/work/app': repo('main', ' M a.ts\n'), '/work/widget-2': repo('fix', 'A  b.ts\n?? c.ts\n') } })
+  const w = world(on, { git: { '/work/app': repo('main', ' M a.ts\0'), '/work/widget-2': repo('fix', 'A  b.ts\0?? c.ts\0') } })
   await $.session.start(START)
-  await says($, 'trail', [entry('/work/widget-2', NOW, { writers: ['main'] }), entry('/work/app', NOW - 1, { active: true }), entry('/tmp/notes', NOW - 2, { repo: null })])
+  await says($, 'trail', [entry('/work/widget-2', NOW, { writers: ['main'] }), entry('/work/app', NOW - 1, { active: true }), entry('/home/notes', NOW - 2, { repo: null, files: ['/home/notes/sub/todo.md'] })])
   const git = { name: 'widget', remote: 'https://example.com/acme/widget.git' }
   expect((await w.state()).places).toEqual([
-    { path: '/work/app', ...git, branch: 'main', staged: 0, modified: 1, untracked: 0, isCurrent: true, isWritten: false },
-    { path: '/work/widget-2', ...git, branch: 'fix', staged: 1, modified: 0, untracked: 1, isCurrent: false, isWritten: true },
-    { path: '/tmp/notes', name: 'notes', remote: null, branch: null, staged: 0, modified: 0, untracked: 0, isCurrent: false, isWritten: false },
+    { path: '/work/app', ...git, branch: 'main', staged: 0, modified: 1, untracked: 0, files: [{ path: 'a.ts', change: 'modified', isStaged: false }], isCurrent: true, isWritten: false },
+    { path: '/work/widget-2', ...git, branch: 'fix', staged: 1, modified: 0, untracked: 1, files: [{ path: 'b.ts', change: 'added', isStaged: true }, { path: 'c.ts', change: 'untracked', isStaged: false }], isCurrent: false, isWritten: true },
+    { path: '/home/notes', name: 'notes', remote: null, branch: null, staged: 0, modified: 0, untracked: 0, files: [{ path: 'sub/todo.md', change: 'written', isStaged: false }], isCurrent: false, isWritten: false },
   ])
 })
 
@@ -66,7 +66,7 @@ test('what git did not tell stays as it last did, and is unknown until it told',
   await $.session.start(START)
   await says($, 'trail', [entry('/work/app', NOW, { active: true })])
   expect(await place()).toEqual(['app', null, null, null, null])
-  w.now.git['/work/app'] = repo('main', ' M a.ts\n')
+  w.now.git['/work/app'] = repo('main', ' M a.ts\0')
   await end()
   expect(await place()).toEqual(['widget', 'main', 0, 1, 0])
   // The status alone fails, then git altogether.
@@ -85,11 +85,23 @@ test('past the bound, the places only read leave before those written in', () =>
   expect([chosen[0], chosen[1], chosen.at(-1)]).toEqual(['/here', '/read/0', '/written'])
 })
 
-test('the files git lists are counted, one in conflict as modified, on Windows line ends too', () => {
-  const lines = ['M  a', ' M b', 'MM c', ' D d', 'R  e -> f', 'UU g', 'AA h', '?? i', '']
-  expect(countsFrom(lines.join('\n'))).toEqual({ staged: 3, modified: 5, untracked: 1 })
-  expect(countsFrom(lines.join('\r\n'))).toEqual({ staged: 3, modified: 5, untracked: 1 })
-  expect(countsFrom('')).toEqual({ staged: 0, modified: 0, untracked: 0 })
+test('the files git lists are counted and named, one in conflict as modified', () => {
+  const lines = ['M  a', ' M b', 'MM c', ' D d', 'R  f', 'e', 'UU g', 'AA h', '?? i j', '']
+  const { files, ...counts } = statusFrom(lines.join('\0'))
+  expect(counts).toEqual({ staged: 3, modified: 5, untracked: 1 })
+  expect(files.map(f => `${f.isStaged ? '+' : ''}${f.change[0]} ${f.path}`)).toEqual(['+m a', '+m c', '+r f', 'm b', 'm c', 'd d', 'm g', 'm h', 'u i j'])
+  expect(statusFrom('')).toEqual({ staged: 0, modified: 0, untracked: 0, files: [] })
+})
+
+test('a temporary folder is no place unless the session is in it, and its written files are told apart', () => {
+  const temp = (path: string, given: object = {}) => entry(path, 1, { repo: null, temporary: true, writers: ['main'], ...given })
+  const many = Array.from({ length: 20 }, (_, i) => temp(`/tmp/${i}`))
+  const trail = [...many, temp('/tmp/scratch', { files: ['/tmp/scratch/a.csv'] }), temp('/tmp/read', { writers: [] }), entry('/work/app', 1)]
+  expect(chosenFrom(trail).map(e => e.path)).toEqual(['/work/app'])
+  expect(chosenFrom([temp('/tmp/here', { active: true })]).map(e => e.path)).toEqual(['/tmp/here'])
+  const { files, folders } = temporaryFrom(trail)
+  expect(files).toEqual(['/tmp/scratch/a.csv'])
+  expect([folders.length, folders[0]]).toEqual([20, '/tmp/0'])
 })
 
 test("a repository is named by its remote, else by its folder; a folder outside git by its own name", () => {

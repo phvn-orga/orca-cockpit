@@ -1,11 +1,11 @@
-import { mkdtemp, readFile, rm, stat } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
 import type { MockHostOptions } from 'orca/testing'
 
 import { actionsFrom, actionsPath, addressFrom, addressPath, baseUrl, headersFor, sessionPath } from '../src/api'
-import type { SessionPlace, SessionState } from '../src/api'
+import type { PlaceFile, SessionPlace, SessionState } from '../src/api'
 import type { Live, Machine } from '../src/model'
 import { EMPTY_LIVE } from '../src/model'
 import { FRONT_MS } from '../src/sources/front'
@@ -412,4 +412,41 @@ onWorker("a request's link opens in the Orca of its session, a file in the edito
     ['orca', 'file', 'open', '/work/shop/notes.md', '--focus', '--worktree', 'w1'],
     ['orca', 'tab', 'create', '--url', 'https://example.com/pr/4', '--focus', '--worktree', 'w1'],
   ])
+})
+
+onWorker('a file the panel names opens its diff or itself in the workspace that holds it, and one held by none as text', async w => {
+  const outside = await mkdtemp(join(tmpdir(), 'orca-outside-'))
+  await writeFile(join(outside, 'notes.md'), 'kept')
+  const file = (path: string, change: PlaceFile['change'], isStaged = false): PlaceFile => ({ path, change, isStaged })
+  await w.post('a', {
+    places: [
+      place({ path: '/w/w1', files: [file('a.ts', 'added', true), file('a.ts', 'modified'), file('new.ts', 'untracked')] }),
+      place({ path: '/w/w2', isCurrent: false, files: [file('b.ts', 'modified')] }),
+      place({ path: outside, branch: null, isCurrent: false, files: [file('notes.md', 'written'), file('gone.md', 'deleted')] }),
+    ],
+    temporary: { files: [join(outside, 'notes.md')], folders: [] },
+  })
+  const open = (at: string | null, path: string, isStaged = false) => w.worker.request('openFile', { sessionId: 'a', place: at, path, isStaged })
+  w.ran.length = 0
+  for (const [at, path, isStaged] of [['/w/w1', 'a.ts', true], ['/w/w1', 'a.ts', false], ['/w/w1', 'new.ts', false], ['/w/w2', 'b.ts', false]] as const) assert.deepEqual(await open(at, path, isStaged), { ok: true })
+  const opened = () => w.ran.filter(r => r[1] === 'file' || r[1] === 'tab').map(r => r.slice(1).join(' '))
+  assert.deepEqual(opened(), [
+    'file diff /w/w1/a.ts --staged --focus --worktree w1',
+    'file diff /w/w1/a.ts --focus --worktree w1',
+    'file open /w/w1/new.ts --focus --worktree w1',
+    'file diff /w/w2/b.ts --focus --worktree w2',
+  ])
+
+  w.ran.length = 0
+  assert.deepEqual([await open(outside, 'notes.md'), await open(null, join(outside, 'notes.md'))], [{ ok: true }, { ok: true }])
+  const [command] = opened()
+  assert.match(command!, /^tab create --url file:\S+notes\.md\.txt --focus --worktree w1$/)
+  assert.equal(await readFile(new URL(command!.split(' ')[3]!), 'utf8'), '\ufeffkept')
+
+  w.ran.length = 0
+  assert.deepEqual(await open(outside, 'gone.md'), { ok: false, reason: 'Deleted: there is nothing to show' })
+  // What the state does not name is not opened.
+  assert.deepEqual([await open('/w/w1', '../secret'), await open(null, '/etc/hosts'), await open('/w/w1', 'new.ts', true)], [{ ok: false }, { ok: false }, { ok: false }])
+  assert.deepEqual(opened(), [])
+  await rm(outside, { recursive: true, force: true })
 })

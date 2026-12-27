@@ -3,7 +3,7 @@
 // data is left out. HTML text only.
 
 import type { Asked } from '../asked'
-import type { ContextCategory, ModelName, SessionAgent, SessionCache, SessionDecision, SessionHeld, SessionTopic, WorkSize } from '../api'
+import type { ContextCategory, FileChange, ModelName, PlaceFile, SessionAgent, SessionCache, SessionDecision, SessionHeld, SessionTopic, WorkSize } from '../api'
 import { MODELS } from '../api'
 import { capital, clock, compact, countdown, dayClock, esc, modelName, pastClock, plural, size, spent } from '../format'
 import { icon } from '../icons'
@@ -292,29 +292,99 @@ const changesOf = (p: Place) =>
 const whereOf = (p: Place) => (p.branch ? `${icon('git-branch', 13)}<span class="el" ${tip(p.branch)}>${esc(p.branch)}</span>` : `<span class="el" ${tip(p.path)}>${esc(p.path)}</span>`)
 const forgeRows = (p: Place, isOpen: IsOpen, now: number) => `${p.status === null ? '' : pullRequest(p)}${p.checks ? checks(p, p.checks, isOpen, `place:${p.path}`, now) : ''}`
 
-/** The session's main place, whole. */
-function place(p: Place, isOpen: IsOpen, now: number) {
+// ---- The files of a place ----
+
+/** The letter and color of each change, as VS Code marks them. */
+const LETTER: Record<FileChange, [letter: string, color: string]> = {
+  added: ['A', 'var(--good)'], modified: ['M', 'var(--warn)'], deleted: ['D', 'var(--bad)'], renamed: ['R', ''], untracked: ['U', 'var(--good)'], written: ['', ''],
+}
+/** The files a list shows before "N more". */
+const MANY = 10
+
+/** A file's line: its name, then its folder. `press` is the attributes of its button, empty when it opens nothing. */
+function fileRow(path: string, press: string, hint: string, label: string, color = '', end = '', cls = '') {
+  const slash = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'))
+  const inner = `${icon('file-text', 13)}<span class="fn"${color ? ` style="color:${color}"` : ''}>${esc(path.slice(slash + 1))}</span><span class="el mu">${esc(path.slice(0, Math.max(slash, 0)))}</span>${end}`
+  return press ? `<button class="fl${cls}" ${press} aria-label="${esc(label)}" ${tip(hint)}>${inner}</button>` : `<div class="fl${cls}" ${tip(hint)}>${inner}</div>`
+}
+
+/** The first rows, the others behind "N more", and how many the session did not name. */
+function listed(rows: string[], key: string, isOpen: IsOpen, unnamed = 0) {
+  const rest = rows.length > MANY + 2 ? rows.slice(MANY) : []
+  const more = rest.length ? fold(isOpen(key), key, isOpen(key) ? 'Show fewer' : `${rest.length} more`, `<div>${rest.join('')}</div>`, 'fl mu') : ''
+  return (rest.length ? rows.slice(0, MANY) : rows).join('') + more + (unnamed > 0 ? `<div class="fl mu">${unnamed} more not listed</div>` : '')
+}
+
+/** As VS Code's source control draws them: what is staged apart from the other changes. */
+function filesOf(p: Place, v: SessionView, isOpen: IsOpen) {
+  const files = p.files ?? []
+  const row = (f: PlaceFile) => {
+    const [letter, color] = LETTER[f.change]
+    const press = v.isEnded ? '' : `data-a="file" data-v="${esc(f.path)}" data-place="${esc(p.path)}"${f.isStaged ? ' data-staged' : ''} data-f="${esc(`fl-${p.path}-${f.isStaged}-${f.path}`)}"`
+    const end = letter ? `<b class="lt"${color ? ` style="color:${color}"` : ''}>${letter}</b>` : ''
+    return fileRow(f.path, press, capital(f.change), `${f.path}, ${f.isStaged ? 'staged, ' : ''}${f.change}. Open`, color, end, f.change === 'deleted' ? ' gone' : '')
+  }
+  if (files.every(f => f.change === 'written') && files.length) return `<div class="fls">${listed(files.map(row), `files:${p.path}`, isOpen)}</div>`
+  const groupOf = (name: string, key: string, list: PlaceFile[], total: number) => {
+    if (!total) return ''
+    const open = isOpen(key, true)
+    return fold(open, key, `${icon(open ? 'chevron-down' : 'chevron-right', 13)}<span>${name}</span>${count(total)}`, `<div>${listed(list.map(row), `${key}:more`, isOpen, total - list.length)}</div>`, 'fgh')
+  }
   return (
-    `<div class="pl" data-f="pl-${esc(p.path)}"><div class="plh">${icon('folder', 14)}<b class="el">${esc(p.name)}</b>${p.isCurrent ? tag('current', 'var(--ac)') : ''}<span class="gc">${changesOf(p)}</span></div><div class="plb">${whereOf(p)}</div>` +
-    `${forgeRows(p, isOpen, now)}</div>`
+    '<div class="fls">' +
+    groupOf('Staged Changes', `staged:${p.path}`, files.filter(f => f.isStaged), p.staged ?? 0) +
+    groupOf('Changes', `changes-group:${p.path}`, files.filter(f => !f.isStaged), (p.modified ?? 0) + (p.untracked ?? 0)) +
+    '</div>'
   )
 }
 
-/** Another place: two lines that unfold to its rows, and to leaving it. */
+/** What a place's changes sum up to: counts in git, the files written outside it. */
+const summaryOf = (p: Place) => (p.files?.[0]?.change === 'written' ? `<span class="gc mu">${p.files.length} written</span>` : `<span class="gc">${changesOf(p)}</span>`)
+
+/** The main place's changes, on a row that unfolds to the files. */
+function changesRow(p: Place, v: SessionView, isOpen: IsOpen) {
+  const name = `${icon('file-text', 14)}<span>Changes</span>`
+  if (!p.files?.length) return `<div class="row">${name}<span class="v mu">${p.staged === null ? 'Git did not say' : 'None'}</span></div>`
+  const key = `changes:${p.path}`
+  return fold(isOpen(key), key, `${name}<span class="v">${summaryOf(p)}${chevron}</span>`, filesOf(p, v, isOpen))
+}
+
+/** Every temporary folder in one line: the files written there. */
+function temporaries(v: SessionView, isOpen: IsOpen) {
+  const t = v.state?.temporary
+  if (!t || (!t.files.length && !t.folders.length)) return ''
+  const rows = t.files.map(path => fileRow(path, v.isEnded ? '' : `data-a="file" data-v="${esc(path)}" data-f="${esc(`tmp-${path}`)}"`, path, `${path}, temporary. Open as text`))
+  const unnamed = t.folders.map(dir => `<div class="fl mu" ${tip(dir)}>${icon('folder', 13)}<span class="el">Other files in ${esc(dir)}</span></div>`)
+  const body = `<div class="more"><div class="fls">${listed(rows, 'temporary:more', isOpen)}${unnamed.join('')}</div></div>`
+  return fold(isOpen('temporary'), 'temporary', `Temporary files${t.files.length ? count(t.files.length) : ''}${chevron}`, body, 'fin')
+}
+
+/** The session's main place, whole. */
+function place(p: Place, v: SessionView, isOpen: IsOpen, now: number) {
+  // A session too old to name the files leaves the counts beside the name.
+  const counts = p.files ? '' : `<span class="gc">${changesOf(p)}</span>`
+  return (
+    `<div class="pl" data-f="pl-${esc(p.path)}"><div class="plh">${icon('folder', 14)}<b class="el">${esc(p.name)}</b>${p.isCurrent ? tag('current', 'var(--ac)') : ''}${counts}</div><div class="plb">${whereOf(p)}</div>` +
+    `${p.files ? changesRow(p, v, isOpen) : ''}${forgeRows(p, isOpen, now)}</div>`
+  )
+}
+
+/** Another place: two lines that unfold to its files, its rows, and to leaving it. */
 function otherPlace(p: Place, v: SessionView, isOpen: IsOpen, now: number) {
   const leave = v.isEnded ? '' : `<button class="row lv" data-a="unfollow" data-v="${esc(p.path)}" data-f="uf-${esc(p.path)}" aria-label="Stop following ${esc(p.name)}">${icon('x', 14)}<span>Stop following</span></button>`
-  const rows = forgeRows(p, isOpen, now) + leave
+  const rows = (p.files?.length ? filesOf(p, v, isOpen) : '') + forgeRows(p, isOpen, now) + leave
   const forge = p.pr ? `<span>#${p.pr.number}</span>${tag(...(prOf(p.pr).slice(0, 2) as [string, string]))}` : p.status && p.status !== 'ok' ? `<span class="el" ${tip(UNREAD[p.status])}>${UNREAD[p.status]}</span>` : ''
   const lines =
-    `<span class="l1">${icon('folder', 14)}<b class="el">${esc(p.name)}</b><span class="gc">${changesOf(p)}</span>${rows ? chevron : ''}</span>` +
+    `<span class="l1">${icon('folder', 14)}<b class="el">${esc(p.name)}</b>${summaryOf(p)}${rows ? chevron : ''}</span>` +
     `<span class="l2">${whereOf(p)}<span class="st2">${forge}${p.checks ? checksTag(p.checks) : ''}</span></span>`
   const key = `place:${p.path}`
   return `<div class="pl oth1" data-f="pl-${esc(p.path)}">${rows ? fold(isOpen(key), key, lines, `<div>${rows}</div>`, 'osm') : `<div class="osm">${lines}</div>`}</div>`
 }
 
 function workspace(v: SessionView, ui: SessionUi, now: number) {
-  if (!v.places.length) return ''
-  const main = v.places.find(p => p.isCurrent) ?? v.places[0]!
+  const temporary = temporaries(v, ui.isOpen)
+  const main = v.places.find(p => p.isCurrent) ?? v.places[0]
+  if (!main) return temporary && group(ui.isOpen('g-places', true), 'places', 'Workspace', null, '', temporary)
   const others = v.places.filter(p => p !== main)
   const isOpen = ui.isOpen('g-places', true)
   const summary = isOpen ? '' : main.pr && !main.pr.hasMoved ? `#${main.pr.number}${main.checks ? checksTag(main.checks) : ''}` : esc(main.branch ?? main.name)
@@ -327,7 +397,7 @@ function workspace(v: SessionView, ui: SessionUi, now: number) {
         'fin',
       )
     : ''
-  return group(isOpen, 'places', 'Workspace', null, summary, place(main, ui.isOpen, now) + rest)
+  return group(isOpen, 'places', 'Workspace', null, summary, place(main, v, ui.isOpen, now) + rest + temporary)
 }
 
 // ---- Its topics ----

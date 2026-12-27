@@ -120,7 +120,7 @@ test('shows a choice as awaited, in place of what the session still runs', () =>
 })
 
 test('leaves out what is not known', () => {
-  const html = draw(withState({ autoModel: null, model: null, effort: null, context: { percent: null, tokens: null, window: null, categories: [] }, usage: null, cache: null, topics: [] }, { resources: null, places: [] }), ui(), { work: null, sent: [] })
+  const html = draw(withState({ autoModel: null, model: null, effort: null, context: { percent: null, tokens: null, window: null, categories: [] }, usage: null, cache: null, topics: [], temporary: undefined }, { resources: null, places: [] }), ui(), { work: null, sent: [] })
   for (const word of ['Context', 'Topics', 'Usage', 'Prompt cache', 'Resources', 'Workspace', 'Subagents', 'NaN', 'undefined', 'null']) assert.ok(!html.includes(word), word)
   assert.ok(draw(view(now, { state: null })).includes('Nothing from this session yet'))
   assert.ok(sessionTab({ ...live, session: null, sessions: [] }, EMPTY_TODO, ui(), now).includes('No session yet'))
@@ -147,4 +147,31 @@ test('folds each other place into one entry, left from what it unfolds to', () =
   const count = (isOpen: boolean) => draw(withState({}, { places }), ui({}, { 'g-places': true, 'places-more': true, [`place:${places[1]!.path}`]: isOpen, [`place:${places[2]!.path}`]: isOpen })).split('data-a="unfollow"').length - 1
   assert.equal(count(false), 0)
   assert.equal(count(true), 2)
+})
+
+test('lists a place’s files under what is staged and what is not, the first ten, and presses name them', () => {
+  const file = (path: string, isStaged = false) => ({ path, change: 'modified' as const, isStaged })
+  const files = [file('src/a.ts', true), ...Array.from({ length: 14 }, (_, i) => file(`src/f${i}.ts`))]
+  const web = place('web', { isCurrent: true, staged: 1, modified: 14, files })
+  const drawn = (folds: Record<string, boolean>) => draw(withState({}, { places: [web] }), ui({}, folds))
+  assert.ok(!drawn({}).includes('data-a="file"'))
+  const open = drawn({ [`changes:${web.path}`]: true })
+  assert.ok(open.includes('Staged Changes') && open.includes('4 more'))
+  assert.equal(open.split('data-a="file"').length - 1, 11)
+  assert.match(open, /data-v="src\/a\.ts" data-place="\/work\/web" data-staged/)
+  assert.equal(drawn({ [`changes:${web.path}`]: true, [`changes-group:${web.path}:more`]: true }).split('data-a="file"').length - 1, 15)
+})
+
+test('gathers the temporary files in one line, and presses nothing once the session ended', () => {
+  const temporary = { files: ['/tmp/a/split.py'], folders: ['/tmp/build'] }
+  const drawn = (isEnded: boolean) => draw(withState({ temporary }, { isEnded, places: [] }), ui({}, { temporary: true }))
+  assert.ok(drawn(false).includes('Temporary files') && drawn(false).includes('Other files in /tmp/build'))
+  assert.ok(drawn(false).includes('data-v="/tmp/a/split.py"') && !drawn(true).includes('data-a="file"'))
+})
+
+test('tells a folder outside git by the files the session wrote there', () => {
+  const files = ['a.md', 'b.md'].map(path => ({ path, change: 'written' as const, isStaged: false }))
+  const notes = place('notes', { branch: null, remote: null, status: null, files })
+  const html = draw(withState({}, { places: [place('web', { isCurrent: true }), notes] }), ui({}, { 'places-more': true, [`place:${notes.path}`]: true }))
+  assert.ok(html.includes('2 written') && html.includes('data-v="b.md"') && !html.includes('Staged Changes'))
 })

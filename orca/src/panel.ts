@@ -238,6 +238,14 @@ async function openLink(id: string, index: number) {
   if (!ok) toast(reason, undefined, 'bad')
 }
 
+async function openFile(path: string, el: HTMLElement) {
+  const sessionId = live.session?.sessionId
+  if (!sessionId) return
+  const ref = { sessionId, place: el.dataset.place ?? null, path, isStaged: el.dataset.staged !== undefined }
+  const { ok, reason = 'Orca could not open it' } = await orca.plugin.request('openFile', ref).catch(() => ({ ok: false, reason: undefined }))
+  if (!ok) toast(reason, undefined, 'bad')
+}
+
 // ---- Needs you ----
 
 /** Each kind of thing that waits: its icon, and what its button does. */
@@ -371,6 +379,7 @@ const ACTIONS: Record<string, (value: string, el: HTMLElement) => void> = {
   correct: openCorrection,
   sendCorrection: v => void answerRequest(v, 'correct'),
   link: (v, el) => void openLink(v, Number(el.dataset.link)),
+  file: (v, el) => void openFile(v, el),
   reply: openReply,
   send: v => void sendReply(v),
   by: v => {

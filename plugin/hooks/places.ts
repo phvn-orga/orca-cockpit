@@ -5,15 +5,17 @@
 
 import type { EngineInterface, PluginState } from 'claude-code'
 
-import type { SessionPlace } from './api'
+import { MAX_FILES, type PlaceFile, type SessionPlace, type SessionTemporary } from './api'
 
 type $ = EngineInterface
 type Entry = PluginState['session-trail']['trail']['entries'][number]
-type Reading = Pick<SessionPlace, 'name' | 'branch' | 'remote' | 'staged' | 'modified' | 'untracked'> & { at: number }
+type Reading = Pick<SessionPlace, 'name' | 'branch' | 'remote' | 'staged' | 'modified' | 'untracked' | 'files'> & { at: number }
 
 /** How many places are sent, those written in before those only read: each costs a git status. */
 const MAX_PLACES = 12
 const GIT_TIMEOUT_MS = 10_000
+const MAX_TEMPORARY = 100
+const MAX_TEMPORARY_FOLDERS = 20
 
 const readings = new Map<string, Reading>()
 const reading = new Set<string>()
@@ -35,16 +37,32 @@ export function placesFrom($: $, entries: readonly Entry[], onRead: () => void):
     const r = readings.get(e.path)
     if (r === undefined) return []
     const { at: _, ...facts } = r
-    return [{ path: e.path, ...facts, isCurrent: e.active, isWritten: e.writers.length > 0 }]
+    // Outside git the files are the trail's, which changes without a git reading.
+    const files = e.repo === null ? writtenIn(e) : facts.files
+    return [{ path: e.path, ...facts, ...(files && { files }), isCurrent: e.active, isWritten: e.writers.length > 0 }]
   })
 }
 
 /** The entries sent, of a trail most recent first: the current one leads, the others keep their order. */
 export function chosenFrom(entries: readonly Entry[]): Entry[] {
   const rank = (e: Entry) => (e.active ? 0 : e.writers.length > 0 ? 1 : 2)
-  const kept = new Set([...entries].sort((a, b) => rank(a) - rank(b)).slice(0, MAX_PLACES))
-  return [...entries.filter(e => e.active), ...entries.filter(e => !e.active && kept.has(e))]
+  // A temporary folder is no place, unless the session is in it.
+  const places = entries.filter(e => e.active || !e.temporary)
+  const kept = new Set([...places].sort((a, b) => rank(a) - rank(b)).slice(0, MAX_PLACES))
+  return [...places.filter(e => e.active), ...places.filter(e => !e.active && kept.has(e))]
 }
+
+/** What was written in the temporary folders left out of the places, of a trail most recent first. */
+export function temporaryFrom(entries: readonly Entry[]): SessionTemporary {
+  const written = entries.filter(e => e.temporary && !e.active && e.writers.length > 0)
+  return {
+    files: written.flatMap(e => e.files ?? []).slice(0, MAX_TEMPORARY),
+    folders: written.filter(e => !e.files?.length).map(e => e.path).slice(0, MAX_TEMPORARY_FOLDERS),
+  }
+}
+
+const writtenIn = (e: Entry): PlaceFile[] =>
+  (e.files ?? []).slice(0, MAX_FILES).map(f => ({ path: f.slice(e.path.length).replace(/^[/\\]+/, ''), change: 'written', isStaged: false }))
 
 function isOld(e: Entry): boolean {
   const at = readings.get(e.path)?.at
@@ -60,12 +78,12 @@ async function readPlace($: $, e: Entry): Promise<void> {
       readings.set(e.path, { at, name: nameOf(e, null), branch: null, remote: null, staged: 0, modified: 0, untracked: 0 })
       return
     }
-    const [copy, counts] = await Promise.all([$.vcs.detect({ path: e.path }).catch(() => null), changes($, e.path)])
+    const [copy, status] = await Promise.all([$.vcs.detect({ path: e.path }).catch(() => null), changes($, e.path)])
     // What git did not tell this time stays as it last did.
     const was = readings.get(e.path)
     const { branch, remote } = copy ?? was ?? { branch: null, remote: null }
-    const { staged, modified, untracked } = counts ?? was ?? { staged: null, modified: null, untracked: null }
-    readings.set(e.path, { at, name: nameOf(e, remote), branch, remote, staged, modified, untracked })
+    const { staged, modified, untracked, files } = status ?? was ?? { staged: null, modified: null, untracked: null, files: undefined }
+    readings.set(e.path, { at, name: nameOf(e, remote), branch, remote, staged, modified, untracked, files })
   } finally {
     reading.delete(e.path)
   }
@@ -74,21 +92,42 @@ async function readPlace($: $, e: Entry): Promise<void> {
 // Null when git did not answer. `$.vcs.status` answers only for the session's own repository, and does not tell staged from modified.
 async function changes($: $, path: string) {
   try {
-    const r = await $.process.run(['git', '--no-optional-locks', 'status', '--porcelain'], { cwd: path, timeoutMs: GIT_TIMEOUT_MS })
-    return r.exitCode === 0 ? countsFrom(String(r.stdout)) : null
+    // `-z` leaves the names as they are; `all` lists the files of a new folder, not the folder.
+    const argv = ['git', '--no-optional-locks', 'status', '--porcelain', '-z', '--untracked-files=all']
+    const r = await $.process.run(argv, { cwd: path, timeoutMs: GIT_TIMEOUT_MS })
+    return r.exitCode === 0 ? statusFrom(String(r.stdout)) : null
   } catch {
     return null
   }
 }
 
-/** The files `git status --porcelain` lists, counted; one in conflict counts as modified. */
-export function countsFrom(porcelain: string) {
-  const codes = porcelain.split(/\r?\n/).map(l => l.slice(0, 2))
-  const isConflict = (c: string) => /U|AA|DD/.test(c)
+const CHANGE: Record<string, PlaceFile['change']> = { A: 'added', C: 'added', D: 'deleted', R: 'renamed', M: 'modified', T: 'modified' }
+
+/** What `git status --porcelain -z` lists, counted and named; a file in conflict counts as modified. */
+export function statusFrom(porcelain: string) {
+  const staged: PlaceFile[] = []
+  const modified: PlaceFile[] = []
+  const untracked: PlaceFile[] = []
+  const fields = porcelain.split('\0')
+  for (let i = 0; i < fields.length; i++) {
+    const code = fields[i]!.slice(0, 2)
+    const path = fields[i]!.slice(3)
+    if (path === '') continue
+    // A rename or a copy is followed by the path it comes from.
+    if (/[RC]/.test(code)) i++
+    const [index, tree] = [code[0]!, code[1]!]
+    if (code === '??') untracked.push({ path, change: 'untracked', isStaged: false })
+    else if (/U|AA|DD/.test(code)) modified.push({ path, change: 'modified', isStaged: false })
+    else {
+      if (CHANGE[index]) staged.push({ path, change: CHANGE[index], isStaged: true })
+      if (CHANGE[tree]) modified.push({ path, change: CHANGE[tree], isStaged: false })
+    }
+  }
   return {
-    staged: codes.filter(c => /^[MTADRC]/.test(c) && !isConflict(c)).length,
-    modified: codes.filter(c => /^.[MTADRC]/.test(c) || isConflict(c)).length,
-    untracked: codes.filter(c => c === '??').length,
+    staged: staged.length,
+    modified: modified.length,
+    untracked: untracked.length,
+    files: [staged, modified, untracked].flatMap(list => list.slice(0, MAX_FILES)),
   }
 }
 

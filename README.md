@@ -15,7 +15,7 @@ It comes as two parts that work together:
 | Part | Content |
 |---|---|
 | **Needs you** | Requests for approval, with their links and answers, questions, failed checks, topics awaiting an answer (a topic you replied to leaves until the agent updates it), tasks that block or are late. A status bar item counts them when the panel is closed. |
-| **Session** | The session in front: its issue or epic, model, context, topics (with a reply field), subagents, the repositories it worked in with their pull requests and checks, cost and prompt cache. |
+| **Session** | The session in front: its issue or epic, model, context, topics (with a reply field), subagents, the repositories it worked in with their changed files, pull requests and checks, the files written in temporary folders, cost and prompt cache. |
 | **Tasks** | Your Todoist tasks of the day, what comes next and the backlog. Add one in a line, send one to an agent, set what the coach blocks on. |
 | **Machine** | CPU, memory, GPU and network, and which programs use them. |
 | **Reads** | Weekly reading reports from your claude.ai artifacts. |
@@ -82,6 +82,7 @@ claude plugin configure orca-cockpit@orca-cockpit
 
 ## Good to know
 
+- A press on a changed file opens its diff in the Orca workspace that holds it, and moves you there. A file git does not track opens as it is. A temporary file, or one no workspace holds, shows in Orca's browser as a read-only text copy, kept under `~/.cache/orca-cockpit/view`.
 - Quotas are read from a session's answers: usage made elsewhere shows at the next one.
 - Token totals are unknown in a conversation started before the companion was installed.
 - A session sends its data to the worker on `127.0.0.1`. It first checks that the worker knows the token written in `~/.cache/orca-cockpit/api.json`, and sends nothing otherwise.
