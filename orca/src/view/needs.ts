@@ -2,7 +2,7 @@
 // action that settles it. HTML text only.
 
 import type { SessionApproval } from '../api'
-import { isOnItsWay } from '../approvals'
+import { isOnItsWay, isPage } from '../approvals'
 import { esc, plural } from '../format'
 import { icon } from '../icons'
 import type { IconName } from '../icons'
@@ -30,7 +30,7 @@ function answers(n: Need, { request: r, isWriting, draft, sent, failed }: NonNul
     `<button class="b${look}" data-a="${answer}" data-v="${id}" data-f="${answer}-${id}" aria-label="${esc(`${label}: ${r.action}`)}">${label}</button>`
   const links = r.links.map((l, i) => {
     const where = l.kind === 'file' ? l.path : l.url
-    return `<button class="row" data-a="link" data-v="${id}" data-link="${i}" data-f="link-${i}-${id}" aria-label="${esc(`Open ${where}`)}" ${tip(where)}>${icon(l.kind === 'file' ? 'file-text' : 'link', 14)}<span class="el">${esc(lastParts(where))}</span><span class="v mu">${l.kind === 'file' ? 'Editor' : 'Browser'}${icon('external-link', 13)}</span></button>`
+    return `<button class="row" data-a="link" data-v="${id}" data-link="${i}" data-f="link-${i}-${id}" aria-label="${esc(`Open ${where}`)}" ${tip(where)}>${icon(l.kind === 'file' ? 'file-text' : 'link', 14)}<span class="el">${esc(lastParts(where))}</span><span class="v mu">${isPage(l) ? 'Browser' : 'Editor'}${icon('external-link', 13)}</span></button>`
   })
   const said = (title: string, text: string | null | undefined) => `<div class="sent">${spinner()}<span><b>${title}</b>${esc(text ?? '')}</span></div>`
   const isSent = isOnItsWay(sent ?? undefined, r.updatedAt)
