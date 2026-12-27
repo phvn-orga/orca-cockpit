@@ -44,6 +44,8 @@ const start = async (options: { agents?: Record<string, ReturnType<typeof agent>
   const running = new Set<string>()
   const ran: string[][] = []
   let refusal: string | undefined
+  let editorSays: string | null = null
+  const unreadable = new Set<string>()
   const followed: { places: SessionPlace[]; awaited: unknown[]; work: string | null } = { places: [], awaited: [], work: null }
   const emits = {} as { machine: (m: Machine) => void; processes: (p: any) => void; forge: () => void }
   let failed: string | null = null
@@ -71,6 +73,7 @@ const start = async (options: { agents?: Record<string, ReturnType<typeof agent>
     runCli: async (command, args) => {
       ran.push([command, ...args])
       if (refusal) return { code: null, stdout: '', stderr: refusal, isMissing: false, refusal }
+      if (args[0] === 'file' && editorSays) return { code: 1, stdout: '', stderr: editorSays, isMissing: false }
       if (args[0] === 'terminal' && inFront) {
         const panes = { type: 'terminal', handle: inFront, leafId: 'l' }
         const root = { type: 'group', activeTabId: 't', tabs: [{ tabId: 't', activeLeafId: 'l', panes }] }
@@ -83,6 +86,7 @@ const start = async (options: { agents?: Record<string, ReturnType<typeof agent>
       return { code: 0, stdout: args[0] === 'plugin' && args[1] === 'list' ? JSON.stringify({ ok: true, result: { plugins } }) : '', stderr: '', isMissing: false }
     },
     orcaCli: () => 'orca',
+    isReadable: async path => !unreadable.has(path),
   }
   const worker = await mountWorker({ default: orca => activate(orca, sources), deactivate }, { host })
   const file = addressPath(home)
@@ -111,6 +115,9 @@ const start = async (options: { agents?: Record<string, ReturnType<typeof agent>
     asked: () => ran.filter(r => r[1] === 'terminal').length,
     /** No command runs any more, for this reason. */
     refuse: (reason: string) => void (refusal = reason),
+    /** Orca's editor opens nothing any more, and prints this. */
+    refuseFiles: (says: string) => void (editorSays = says),
+    lose: (path: string) => void unreadable.add(path),
     /** Orca lists its workspaces only once `until` is over. */
     hold: (until: Promise<void>) => void (held = until),
     fail: (branch: string) => void (failed = branch),
@@ -424,6 +431,27 @@ onWorker("a request's link opens in the Orca of its session, a file in the edito
   assert.deepEqual(w.host.callsOf('workspace.open'), [])
   assert.deepEqual([await open(0, 'b'), await open(2, 'b')], [{ ok: true }, { ok: true }])
   assert.deepEqual(w.host.callsOf('workspace.open'), [{ workspaceId: 'w2' }])
+})
+
+onWorker("a request's file outside the workspace opens in the browser, and one that does not open says why", async w => {
+  const links = ['/tmp/draft é.md', 'C:\\Temp\\draft.md', '/tmp/gone.md', '/tmp/gone.html'].map(path => ({ kind: 'file' as const, path }))
+  const request = { id: 3, action: 'Post it', target: 'acme/shop#4', reason: 'voice' as const, ifRefused: 'Nothing is posted.', links, state: 'pending' as const, updatedAt: 20 }
+  await w.post('b', entry({ approvals: [request] }).state)
+  const open = (index: number) => w.worker.request('openLink', { sessionId: 'b', id: 3, index })
+  const tabs = () => w.ran.filter(r => r[1] === 'tab').map(r => r.slice(1).join(' '))
+  w.refuseFiles('invalid_relative_path\n')
+  w.lose('/tmp/gone.md')
+  w.lose('/tmp/gone.html')
+  assert.deepEqual([await open(0), await open(1)], [{ ok: true }, { ok: true }])
+  assert.deepEqual(tabs(), ['tab create --url file:///tmp/draft%20%C3%A9.md --focus --worktree w2', 'tab create --url file:///C:/Temp/draft.md --focus --worktree w2'])
+  // The tab's workspace is not the one on screen.
+  assert.deepEqual(w.host.callsOf('workspace.open'), [{ workspaceId: 'w2' }, { workspaceId: 'w2' }])
+  const unread = { ok: false, reason: 'This file cannot be read' }
+  assert.deepEqual([await open(2), await open(3)], [unread, unread])
+  // Any other failure of the editor is not a file outside the workspace.
+  w.refuseFiles('renderer_unavailable')
+  assert.deepEqual(await open(0), { ok: false })
+  assert.equal(tabs().length, 2)
 })
 
 onWorker('a file the panel names opens its diff or itself in the workspace that holds it, and one held by none as text', async w => {

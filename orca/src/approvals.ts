@@ -18,12 +18,14 @@ export type Answers = {
   sent: Record<string, SentAnswer>
   /** Why the last answer did not go. */
   failed: Record<string, string>
+  /** Why the last link pressed did not open. */
+  unopened: Record<string, string>
 }
 
-/** Whether a link opens in the browser: a page, or an HTML file, which is read as one. */
+/** Whether a link always opens in the browser: a page, or an HTML file, which is read as one. */
 export const isPage = (link: ApprovalLink): boolean => link.kind === 'url' || /\.html?$/i.test(link.path)
 
-export const noAnswers = (): Answers => ({ writing: null, drafts: {}, sent: {}, failed: {} })
+export const noAnswers = (): Answers => ({ writing: null, drafts: {}, sent: {}, failed: {}, unopened: {} })
 
 /** Whether an answer is on its way: the request is still as it was when it was given. */
 export const isOnItsWay = (sent: SentAnswer | undefined, updatedAt: number) => sent !== undefined && sent.updatedAt === updatedAt
@@ -51,13 +53,14 @@ export function takeAnswerBack(a: Answers, id: string, reason: string): void {
 /** Follows what the sessions say of the requests that wait. */
 export function settleAnswers(a: Answers, attention: readonly Attention[]): void {
   const waiting = new Map(attention.flatMap(x => (x.approval ? [[x.id, x] as const] : [])))
-  for (const id of new Set([...Object.keys(a.drafts), ...Object.keys(a.sent), ...Object.keys(a.failed), ...(a.writing === null ? [] : [a.writing])])) {
+  for (const id of new Set([...Object.keys(a.drafts), ...Object.keys(a.sent), ...Object.keys(a.failed), ...Object.keys(a.unopened), ...(a.writing === null ? [] : [a.writing])])) {
     const found = waiting.get(id)
     const sent = a.sent[id]
     if (!found) {
       delete a.drafts[id]
       delete a.sent[id]
       delete a.failed[id]
+      delete a.unopened[id]
       if (a.writing === id) a.writing = null
     } else if (sent && isOnItsWay(sent, found.approval!.updatedAt)) {
       if (found.refusal && found.refusal.at >= sent.at) takeAnswerBack(a, id, found.refusal.reason)
