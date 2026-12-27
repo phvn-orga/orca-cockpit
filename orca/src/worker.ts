@@ -44,9 +44,6 @@ import { createTodoist } from './todoist'
 /** What the worker reads the world through; the tests give their own. */
 export const SOURCES = { startMachine, startProcesses, createForge, createWork, createTodoist, runCli, orcaCli, isReadable }
 
-/** Where the text copies of the files shown in the browser are. */
-const viewFolder = () => join(homedir(), '.cache', 'orca-cockpit', 'view')
-
 /** Chart samples kept: five minutes of machine readings. */
 export const SERIES_KEEP = 150
 /** Readings that come together are posted to the panel once; Orca takes 200 posts per 10 s. */
@@ -412,6 +409,13 @@ export default function activate(orca: OrcaWorkerApi, sources: typeof SOURCES = 
     const { code, refusal } = await run(cli(), ['tab', 'create', '--url', url, '--focus', ...(focused ? ['--worktree', focused] : [])])
     return { ok: code === 0, ...(refusal ? { reason: refusal } : {}) }
   })
+  /** The address a file shows at in the browser: its own, or a text copy's; `reason` in words when there is none. */
+  const pageOf = async (path: string): Promise<{ url: string } | { reason: string }> => {
+    if (!(await sources.isReadable(path))) return { reason: 'This file cannot be read' }
+    // The path's own form says its system.
+    if (isShown(path)) return { url: pathToFileURL(path, { windows: !path.startsWith('/') }).href }
+    return textCopy(path, join(homedir(), '.cache', 'orca-cockpit', 'view'))
+  }
   // A link of a waiting request, named by its place in it: the panel never sends a path or an address of its own.
   panels.handle('openLink', async ({ sessionId, id, index }) => {
     const link = entries.get(sessionId)?.state.approvals?.find(r => r.id === id)?.links[index]
@@ -425,17 +429,9 @@ export default function activate(orca: OrcaWorkerApi, sources: typeof SOURCES = 
       // Orca's editor opens the files of the workspace only: any other shows in the browser.
       if (!stderr.includes('invalid_relative_path')) return { ok: false, ...(refusal ? { reason: refusal } : {}) }
     }
-    if (link.kind === 'file' && !(await sources.isReadable(link.path))) return { ok: false, reason: 'This file cannot be read' }
-    let url: string
-    if (link.kind === 'url') url = link.url
-    // The path's own form says its system.
-    else if (isShown(link.path)) url = pathToFileURL(link.path, { windows: !link.path.startsWith('/') }).href
-    else {
-      const copy = await textCopy(link.path, viewFolder())
-      if ('reason' in copy) return { ok: false, reason: copy.reason }
-      url = copy.url
-    }
-    const { code, refusal } = await run(cli(), ['tab', 'create', '--url', url, ...at])
+    const page = link.kind === 'url' ? link : await pageOf(link.path)
+    if ('reason' in page) return { ok: false, reason: page.reason }
+    const { code, refusal } = await run(cli(), ['tab', 'create', '--url', page.url, ...at])
     if (code !== 0) return { ok: false, ...(refusal ? { reason: refusal } : {}) }
     // A tab comes forward in its workspace without bringing that one on screen, which a file does.
     if (workspaceId !== focused) await host.call('workspace.open', { workspaceId }).catch(() => null)
@@ -447,7 +443,7 @@ export default function activate(orca: OrcaWorkerApi, sources: typeof SOURCES = 
     const own = sessions.find(s => s.sessionId === sessionId)?.workspaceId
     const file = state && fileOf(state, ref)
     if (!file || !own) return { ok: false }
-    // A temporary file is read as text, wherever it is.
+    // A temporary file shows in the browser, wherever it is.
     const list = ref.place === null ? null : await host.call('workspace.list').catch(() => null)
     const target = list && workspaceOf(file.path, list.workspaces, own)
     let args: string[]
@@ -455,11 +451,11 @@ export default function activate(orca: OrcaWorkerApi, sources: typeof SOURCES = 
       args = file.hasDiff ? ['file', 'diff', file.path, ...(file.isStaged ? ['--staged'] : [])] : ['file', 'open', file.path]
     } else {
       if (file.isDeleted) return { ok: false, reason: 'Deleted: there is nothing to show' }
-      const copy = await textCopy(file.path, viewFolder())
-      if ('reason' in copy) return { ok: false, reason: copy.reason }
-      args = ['tab', 'create', '--url', copy.url]
+      const page = await pageOf(file.path)
+      if ('reason' in page) return { ok: false, reason: page.reason }
+      args = ['tab', 'create', '--url', page.url]
     }
-    // The text shows where the person is: a tab does not bring its workspace on screen.
+    // It shows where the person is: a tab does not bring its workspace on screen.
     const { code, refusal } = await run(cli(), [...args, '--focus', '--worktree', target || focused || own])
     return { ok: code === 0, ...(code !== 0 && refusal ? { reason: refusal } : {}) }
   })

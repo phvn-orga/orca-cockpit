@@ -1,6 +1,7 @@
 import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
 import type { MockHostOptions } from 'orca/testing'
 
@@ -465,17 +466,18 @@ onWorker("a request's file outside the workspace opens in the browser, and one t
   assert.equal(tabs().length, 4)
 })
 
-onWorker('a file the panel names opens its diff or itself in the workspace that holds it, and one held by none as text', async w => {
+onWorker('a file the panel names opens its diff or itself in the workspace that holds it, and one held by none in the browser', async w => {
   const outside = await mkdtemp(join(tmpdir(), 'orca-outside-'))
-  await writeFile(join(outside, 'notes.md'), 'kept')
+  await writeFile(join(outside, 'notes.sh'), 'kept')
+  await writeFile(join(outside, 'mockup.html'), '<p>')
   const file = (path: string, change: PlaceFile['change'], isStaged = false): PlaceFile => ({ path, change, isStaged })
   await w.post('a', {
     places: [
       place({ path: '/w/w1', files: [file('a.ts', 'added', true), file('a.ts', 'modified'), file('new.ts', 'untracked')] }),
       place({ path: '/w/w2', isCurrent: false, files: [file('b.ts', 'modified')] }),
-      place({ path: outside, branch: null, isCurrent: false, files: [file('notes.md', 'written'), file('gone.md', 'deleted')] }),
+      place({ path: outside, branch: null, isCurrent: false, files: [file('notes.sh', 'written'), file('mockup.html', 'written'), file('gone.md', 'deleted')] }),
     ],
-    temporary: { files: [join(outside, 'notes.md')], folders: [] },
+    temporary: { files: [join(outside, 'notes.sh')], folders: [] },
   })
   const open = (at: string | null, path: string, isStaged = false) => w.worker.request('openFile', { sessionId: 'a', place: at, path, isStaged })
   w.ran.length = 0
@@ -489,13 +491,15 @@ onWorker('a file the panel names opens its diff or itself in the workspace that 
   ])
 
   w.ran.length = 0
-  assert.deepEqual([await open(outside, 'notes.md'), await open(null, join(outside, 'notes.md'))], [{ ok: true }, { ok: true }])
+  assert.deepEqual([await open(outside, 'notes.sh'), await open(null, join(outside, 'notes.sh'))], [{ ok: true }, { ok: true }])
   const [command] = opened()
-  assert.match(command!, /^tab create --url file:\S+notes\.md\.txt --focus --worktree w1$/)
+  assert.match(command!, /^tab create --url file:\S+notes\.sh\.txt --focus --worktree w1$/)
   assert.equal(await readFile(new URL(command!.split(' ')[3]!), 'utf8'), '\ufeffkept')
+  assert.deepEqual(await open(outside, 'mockup.html'), { ok: true })
+  assert.equal(opened().at(-1), `tab create --url ${pathToFileURL(join(outside, 'mockup.html')).href} --focus --worktree w1`)
   // The session is in w1; the person has gone to w2, where a tab shows.
   await w.worker.emit('workspace.changed', { context: w.context('w2') })
-  assert.deepEqual(await open(outside, 'notes.md'), { ok: true })
+  assert.deepEqual(await open(outside, 'notes.sh'), { ok: true })
   assert.match(opened().at(-1)!, / --focus --worktree w2$/)
 
   w.ran.length = 0
