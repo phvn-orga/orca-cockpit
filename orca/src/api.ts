@@ -237,6 +237,8 @@ export type SessionTopic = {
   effort: Effort
   waitingOn: string | null
   wait: TopicWait | null
+  /** The person's replies the agent has yet to take into account, oldest first; `readAt` is null until it reads one. Absent without any, and from a topics mod that does not tell of them. */
+  replies?: { text: string; at: number; readAt: number | null }[]
   updatedAt: number
 }
 
@@ -338,6 +340,8 @@ export type SessionRefusal = {
   reason: string
   /** The topic of a refused `reply`. The refusal can come long after the action: a reply waits for the running turn to end. */
   topic?: string
+  /** The text of a refused `reply`, to give back. */
+  text?: string
   /** The request of a refused `approval`. */
   request?: number
 }

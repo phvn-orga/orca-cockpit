@@ -207,10 +207,17 @@ test('a refused reply names its topic, at once or when the turn it waited for en
   await w.ask({ type: 'reply', topic: 'Fix the parser', text: 'yes' })
   expect((await w.state()).refusal).toBeNull()
   await says($, 'refused', { at: NOW + 5, topic: 'Fix the parser', text: 'yes', reason: 'A task is due' })
-  expect((await w.state()).refusal).toEqual({ at: NOW + 5, action: 'reply', topic: 'Fix the parser', reason: 'A task is due' })
+  expect((await w.state()).refusal).toEqual({ at: NOW + 5, action: 'reply', topic: 'Fix the parser', text: 'yes', reason: 'A task is due' })
   // Forgotten by the mod, it was told all the same.
   await says($, 'refused', null)
   expect((await w.state()).refusal?.topic).toBe('Fix the parser')
+})
+
+test('a reply given back as the conversation is resumed is told, though it was before the session was heard', { plugins: MODS }, async ($, on) => {
+  const w = world(on)
+  await says($, 'refused', { at: NOW, topic: 'Fix the parser', text: 'yes', reason: 'the session closed' })
+  await $.session.start(START)
+  expect((await w.state()).refusal).toEqual({ at: NOW, action: 'reply', topic: 'Fix the parser', text: 'yes', reason: 'the session closed' })
 })
 
 test('an action whose mod is absent is refused in words', async ($, on) => {

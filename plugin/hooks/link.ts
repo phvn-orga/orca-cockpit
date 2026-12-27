@@ -49,6 +49,9 @@ export async function open($: $, workspace: string): Promise<void> {
   disconnect()
   refusal = null
   session = { id: await $.session.id(), workspace }
+  // One the topics mod gave back as it entered the conversation, before this was heard.
+  const refused = (await $.state.get({ plugin: 'topics', key: 'refusedReply' })).value
+  if (refused) refusal ??= refusalOf(refused)
   changed($, 0)
 }
 
@@ -184,12 +187,16 @@ async function listen($: $, a: Address, id: string, stopped: AbortController): P
 
 async function act($: $, action: Action): Promise<void> {
   const reason = await run($, action)
-  refusal = reason === null ? null : { at: await $.clock.now(), action: action.type, reason, ...(action.type === 'reply' ? { topic: action.topic } : {}), ...(action.type === 'approval' ? { request: action.id } : {}) }
+  refusal = reason === null ? null : { at: await $.clock.now(), action: action.type, reason, ...(action.type === 'reply' ? { topic: action.topic, text: action.text } : {}), ...(action.type === 'approval' ? { request: action.id } : {}) }
   await post($)
 }
 
+type RefusedReply = { at: number; topic: string; text: string; reason: string }
+
+const refusalOf = ({ at, topic, text, reason }: RefusedReply): SessionRefusal => ({ at, action: 'reply', topic, text, reason })
+
 /** The topics mod says that a reply it had taken was refused once the turn ended. */
-export function replyRefused($: $, { at, topic, reason }: { at: number; topic: string; reason: string }): void {
-  refusal = { at, action: 'reply', topic, reason }
+export function replyRefused($: $, refused: RefusedReply): void {
+  refusal = refusalOf(refused)
   changed($, 0)
 }

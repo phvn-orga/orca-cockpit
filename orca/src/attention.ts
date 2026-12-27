@@ -2,6 +2,7 @@
 
 import type { SessionPlace } from './api'
 import type { Attention, Place } from './model'
+import { isAnswered } from './replies'
 import type { Entries, Session } from './sessions'
 
 const ORDER: Attention['kind'][] = ['question', 'approval', 'checks', 'topic']
@@ -25,7 +26,7 @@ export const attentionOf = (sessions: readonly Session[], entries: Entries, plac
     else if (s.agentState === 'blocked' || s.agentState === 'waiting') add({ ...base, id: `question:${s.sessionId}`, kind: 'question', title: s.title, at: s.stateStartedAt })
     for (const r of state?.approvals ?? []) add({ ...base, id: `approval:${s.sessionId}:${r.id}`, kind: 'approval', title: r.action, at: r.updatedAt, approval: r, ...(state?.refusal?.request === r.id ? { refusal: state.refusal } : {}) })
     for (const t of state?.topics ?? []) {
-      if (t.state === 'done' || (t.state !== 'awaiting' && !t.asks.length)) continue
+      if (t.state === 'done' || isAnswered(t) || (t.state !== 'awaiting' && !t.asks.length)) continue
       const asked = t.asks.length ? `${t.asks.length} ${t.asks.length === 1 ? 'answer' : 'answers'} awaited` : 'Awaits you'
       add({ ...base, id: `topic:${s.sessionId}:${t.label}`, kind: 'topic', title: t.label, detail: `${asked} · ${s.workspace}`, at: t.updatedAt, topic: t.label })
     }

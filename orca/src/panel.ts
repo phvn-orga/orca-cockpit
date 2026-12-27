@@ -17,7 +17,7 @@ import { closeMenu, checkTip, drawMenu, hideTip, isInMenu, isMenuOpen, openMenu,
 import { ago } from './format'
 import { EMPTY_LIVE, EMPTY_TODO } from './model'
 import type { Attention, Live, SessionView, Todo } from './model'
-import { dropReply, noReplies, refuseReply, replyKey, startReply, takeBack } from './replies'
+import { dropReply, noReplies, refuseReply, replyKey, settleReplies, startReply, takeBack } from './replies'
 import type { Curve } from './spark'
 import { STYLE } from './styles'
 import { createTasksPanel } from './tasks-panel'
@@ -502,12 +502,15 @@ function receive(next: Live) {
   }
   if (v?.resources) sessionUi.cpu = [...sessionUi.cpu, v.resources.cpu].slice(-CPU_READINGS)
   if (v && refusal) {
-    const text = refuseReply(sessionUi, v.sessionId, refusal)
-    if (text !== null) showRefused(v, refusal, text)
-    // The one a session is first seen with is old news.
+    const text = refuseReply(sessionUi, v.sessionId, refusal, v.state?.topics ?? [], heard.get(v.sessionId))
+    // The one a session is first seen with is old news: its text is back on the topic, no more.
+    if (text !== null) {
+      if (heard.has(v.sessionId)) showRefused(v, refusal, text)
+    }
     // A refused answer says so on its request.
     else if (refusal.action !== 'approval' && refusal.at > (heard.get(v.sessionId) ?? refusal.at)) toast(refusal.reason, undefined, 'bad')
   }
+  if (v) settleReplies(sessionUi, v.sessionId, v.state?.topics ?? [])
   if (v) heard.set(v.sessionId, Math.max(heard.get(v.sessionId) ?? 0, refusal?.at ?? 0))
   if (v && sessionUi.asked[v.sessionId]) sessionUi.asked[v.sessionId] = stillAsked(sessionUi.asked[v.sessionId]!, v, Date.now())
   draw()

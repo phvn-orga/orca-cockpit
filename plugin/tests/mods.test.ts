@@ -23,6 +23,8 @@ const listed = (given: object) => ({ id: 'a1', description: 'Scan the repository
 test("a topic's absent parts are filled", () => {
   const topic = { label: 'Fix the parser', state: 'active' as const, history: ['read it'], next: ['write it'], model: 'sonnet' as const, effort: 'low' as const, updatedAt: 1 }
   expect(topicsFrom([topic])).toEqual([{ ...topic, asks: [], waitingOn: null, wait: null }])
+  const replies = [{ text: 'go on', at: 2, readAt: null }]
+  expect(topicsFrom([{ ...topic, replies }])[0]?.replies).toEqual(replies)
   expect(topicsFrom(undefined)).toEqual([])
 })
 

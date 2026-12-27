@@ -9,7 +9,7 @@ import { capital, clock, compact, countdown, dayClock, esc, modelName, pastClock
 import { icon } from '../icons'
 import type { IconName } from '../icons'
 import type { AgentState, ForgeStatus, JobState, Live, Place, PlaceChecks, PlacePr, SessionChoice, SessionView, Todo, Work, WorkItem } from '../model'
-import { replyKey, unread } from '../replies'
+import { isAnswered, replyKey, untold } from '../replies'
 import type { Replies, SentReply } from '../replies'
 import { spark } from '../spark'
 import { chevron, choice, count, dot, empty, fold, group, meter, opens, spinner, tag, tip, whenAsked } from '../ui'
@@ -375,7 +375,8 @@ function waitBox(t: SessionTopic, v: SessionView, now: number) {
 }
 
 function reply(t: SessionTopic, v: SessionView, ui: SessionUi) {
-  if (v.isEnded) return ''
+  const answered = isAnswered(t) ? t.replies!.map(s => `<div class="sent">${icon('check', 13, 2.2)}<span><b>Answered</b>${esc(s.text)}</span></div>`).join('') : ''
+  if (v.isEnded) return answered
   const key = replyKey(v.sessionId, t.label)
   const failed = ui.failed[key]
   // A closed topic takes no reply, but shows the one that came back.
@@ -385,7 +386,8 @@ function reply(t: SessionTopic, v: SessionView, ui: SessionUi) {
   const said = (s: SentReply) => `<div class="sent">${s.isSending ? spinner() : icon('check', 13, 2.2)}<span><b>${s.isSending ? 'Sending' : 'Sent to the session'}</b>${esc(s.text)}</span></div>`
   const refused = failed ? `<div class="sent bad" role="alert">${icon('circle-alert', 13, 2.2)}<span><b>Not sent</b>${esc(failed.reason)}${failed.isBack ? '' : `<q>${esc(failed.text)}</q>`}</span></div>` : ''
   return (
-    unread(ui, key, t.updatedAt).map(said).join('') +
+    answered +
+    untold(ui, key, t.updatedAt).map(said).join('') +
     refused +
     (ui.replying === key || draft
       ? `<div class="rpl"><textarea data-reply="${k}" data-f="rp-${k}" rows="1" placeholder="Reply to this topic" aria-label="Reply to the topic ${esc(t.label)}">${esc(draft)}</textarea><button class="ib" data-a="send" data-v="${k}" data-f="snd-${k}" aria-label="Send the reply"${draft.trim() ? '' : ' disabled'}>${icon('arrow-right', 15)}</button></div>`
@@ -397,7 +399,7 @@ function reply(t: SessionTopic, v: SessionView, ui: SessionUi) {
 export const topicKey = (sessionId: string, topic: string) => `${sessionId}:topic:${topic}`
 
 function topic(t: SessionTopic, v: SessionView, ui: SessionUi, now: number) {
-  const [label, ic] = TOPIC[t.state]
+  const [label, ic]: [string, IconName] = isAnswered(t) ? ['Answered', 'reply'] : TOPIC[t.state]
   const key = topicKey(v.sessionId, t.label)
   const answer = reply(t, v, ui)
   const body =
@@ -410,7 +412,7 @@ function topic(t: SessionTopic, v: SessionView, ui: SessionUi, now: number) {
       ? fold(ui.isOpen(`${key}:done`, t.state === 'done'), `${key}:done`, `Done${count(t.history.length)}${chevron}`, `<ul class="st mu">${t.history.map(h => `<li>${JOB.passed[0]}<span>${esc(h)}</span></li>`).join('')}</ul>`, 'fin')
       : '') +
     '</div>'
-  return fold(ui.isOpen(key, t.state === 'awaiting'), key, `${icon(ic, 15)}<span class="l1"><b>${esc(t.label)}</b><em class="${t.state}">${label}</em></span>${chevron}`, body, 'tp')
+  return fold(ui.isOpen(key, t.state === 'awaiting'), key, `${icon(ic, 15)}<span class="l1"><b>${esc(t.label)}</b><em class="${isAnswered(t) ? 'answered' : t.state}">${label}</em></span>${chevron}`, body, 'tp')
 }
 
 function topics(v: SessionView, ui: SessionUi, now: number) {
@@ -418,7 +420,7 @@ function topics(v: SessionView, ui: SessionUi, now: number) {
   if (!all.length) return ''
   const open = all.filter(t => t.state !== 'done')
   const done = all.filter(t => t.state === 'done')
-  const awaiting = all.filter(t => t.state === 'awaiting').length
+  const awaiting = all.filter(t => t.state === 'awaiting' && !isAnswered(t)).length
   const draw = (list: SessionTopic[]) => list.map(t => topic(t, v, ui, now)).join('')
   return group(
     ui.isOpen('g-topics', true),
