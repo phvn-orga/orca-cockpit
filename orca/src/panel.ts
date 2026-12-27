@@ -511,7 +511,7 @@ function receive(next: Live) {
     else if (refusal.action !== 'approval' && refusal.at > (heard.get(v.sessionId) ?? refusal.at)) toast(refusal.reason, undefined, 'bad')
   }
   if (v) settleReplies(sessionUi, v.sessionId, v.state?.topics ?? [])
-  if (v) heard.set(v.sessionId, Math.max(heard.get(v.sessionId) ?? 0, refusal?.at ?? 0))
+  if (v?.state) heard.set(v.sessionId, Math.max(heard.get(v.sessionId) ?? 0, refusal?.at ?? 0))
   if (v && sessionUi.asked[v.sessionId]) sessionUi.asked[v.sessionId] = stillAsked(sessionUi.asked[v.sessionId]!, v, Date.now())
   draw()
   answerTopic()

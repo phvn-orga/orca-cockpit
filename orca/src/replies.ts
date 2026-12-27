@@ -5,8 +5,8 @@
 
 import type { SessionRefusal, SessionTopic } from './api'
 
-/** `isSending` until the worker took it; `isTold` once the session told of it, which an older topics mod never does. */
-export type SentReply = { text: string; at: number; isSending: boolean; isTold?: true }
+/** `isSending` until the worker took it; `isTold` while the session tells of it, which an older topics mod never does; `isRead` once the agent read it, and no refusal is about it then. */
+export type SentReply = { text: string; at: number; isSending: boolean; isTold?: boolean; isRead?: boolean }
 
 /** All by `replyKey`. */
 export type Replies = {
@@ -56,30 +56,39 @@ export function takeBack(r: Replies, key: string, replies: readonly SentReply[],
  * Takes back what the session refused, and returns its text; null when the
  * refusal is about no reply, or was already heard. Replies to one topic wait
  * for the same turn and are refused alike: one refusal is for all those the
- * topic no longer holds. `heardAt`: the session's last refusal heard, 0 or
- * undefined before the first. A reply it does not know of, sent
- * before it was loaded, then comes back unless its topic moved on.
+ * topic no longer holds unread. `heardAt`: the session's last refusal heard, 0
+ * without any, undefined before its state was. A reply the panel does not know
+ * of, sent before it was loaded, then comes back unless its topic moved on.
  */
 export function refuseReply(r: Replies, sessionId: string, refusal: SessionRefusal, topics: readonly SessionTopic[], heardAt: number | undefined): string | null {
   if (refusal.action !== 'reply' || refusal.topic === undefined) return null
   const key = replyKey(sessionId, refusal.topic)
   const topic = topics.find(t => t.label === refusal.topic)
-  const refused = (r.sent[key] ?? []).filter(s => s.at <= refusal.at && !isOn(topic, s.text))
-  const isNews = !heardAt ? topic !== undefined && !isAnswered(topic) && topic.updatedAt <= refusal.at : refusal.at > heardAt
+  const refused = (r.sent[key] ?? []).filter(s => !s.isRead && s.at <= refusal.at && !isOn(topic, s.text))
+  const isNews = heardAt === undefined ? topic !== undefined && !isAnswered(topic) && topic.updatedAt <= refusal.at : refusal.at > heardAt
   if (!refused.length && refusal.text !== undefined && isNews) refused.push({ text: refusal.text, at: refusal.at, isSending: false })
   if (!refused.length) return null
   takeBack(r, key, refused, refusal.reason)
   return refused.map(s => s.text).join('\n\n')
 }
 
-/** Leaves to the session the replies it tells of, and forgets those the agent took into account. After `refuseReply`, which takes back the others. */
+/**
+ * Leaves to the session the replies it tells of, and forgets those the agent
+ * took into account: it read them, or moved the topic since. One gone
+ * otherwise was refused: it shows as sent again until its refusal is heard.
+ * After `refuseReply`, which takes back the ones refused.
+ */
 export function settleReplies(r: Replies, sessionId: string, topics: readonly SessionTopic[]): void {
   for (const t of topics) {
     const key = replyKey(sessionId, t.label)
     const sent = r.sent[key]
     if (!sent) continue
-    r.sent[key] = sent.filter(s => !s.isTold || isOn(t, s.text))
-    for (const s of sent) if (isOn(t, s.text)) s.isTold = true
+    r.sent[key] = sent.filter(s => !s.isTold || isOn(t, s.text) || (!s.isRead && t.updatedAt <= s.at))
+    for (const s of r.sent[key]) {
+      const told = (t.replies ?? []).filter(x => x.text === s.text)
+      s.isTold = told.length > 0
+      if (s.isTold) s.isRead = told.every(x => x.readAt !== null)
+    }
   }
 }
 

@@ -76,7 +76,33 @@ test('once the session tells of a reply, the panel leaves it to the session, and
   // The worker answers after the session did.
   reply.isSending = false
   assert.equal(r.sent[KEY]!.length, 1)
+  settleReplies(r, 's1', one([], { updatedAt: 12 }))
+  assert.deepEqual(r.sent[KEY], [])
+})
+
+test('a reply the agent read is not given back by the refusal of a later one, once the topic no longer holds it', () => {
+  const r = typed('First')
+  startReply(r, KEY, 10, 5)
+  r.drafts[KEY] = 'Second'
+  startReply(r, KEY, 11, 5)
+  const read = [{ text: 'First', at: 11, readAt: 12 }]
+  settleReplies(r, 's1', one([], { replies: [...read, { text: 'Second', at: 13, readAt: null }] }))
+  const said = refusal(20, { text: 'Second' })
+  assert.equal(refuseReply(r, 's1', said, one([], { replies: read }), 0), 'Second')
+  settleReplies(r, 's1', one([], { replies: read }))
+  // The session posts its last refusal again with every state.
+  assert.equal(refuseReply(r, 's1', said, one([], { updatedAt: 30 }), 20), null)
+  settleReplies(r, 's1', one([], { updatedAt: 30 }))
+  assert.deepEqual([r.sent[KEY], r.drafts[KEY], r.failed[KEY]?.text], [[], 'Second', 'Second'])
+})
+
+test('a reply gone from its topic unread, before its refusal is heard, stays until it is', () => {
+  const r = typed('Go on')
+  startReply(r, KEY, 10, 5)
+  settleReplies(r, 's1', one(['Go on']))
   settleReplies(r, 's1', one([]))
+  assert.deepEqual(shown(r), ['Go on'])
+  assert.equal(refuseReply(r, 's1', refusal(20, { text: 'Go on' }), one([]), 0), 'Go on')
   assert.deepEqual(r.sent[KEY], [])
 })
 
@@ -101,5 +127,7 @@ test('a reply sent before the panel was loaded comes back with its text, unless 
   }
   assert.deepEqual(back(one([])), ['Go on', 'Go on'])
   assert.deepEqual(back(one([]), 9), ['Go on', 'Go on'])
+  // The first refusal of a session whose state the panel already had.
+  assert.deepEqual(back(one(['Another']), 0), ['Go on', 'Go on'])
   for (const [topics, heardAt] of [[one([]), 20], [one([], { updatedAt: 21 }), undefined], [one(['Another']), undefined], [[], undefined]] as const) assert.deepEqual(back([...topics], heardAt), [null, undefined])
 })
