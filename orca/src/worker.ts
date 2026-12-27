@@ -405,7 +405,7 @@ export default function activate(orca: OrcaWorkerApi, sources: typeof SOURCES = 
     const isTab = isPage(link)
     // The path's own form says its system.
     const url = link.kind === 'url' ? link.url : pathToFileURL(link.path, { windows: !link.path.startsWith('/') }).href
-    const args = isTab ? ['tab', 'create', '--url', url] : ['file', 'open', link.path]
+    const args = link.kind === 'file' && !isTab ? ['file', 'open', link.path] : ['tab', 'create', '--url', url]
     const { code, refusal } = await run(cli(), [...args, '--focus', '--worktree', workspaceId])
     if (code === 0) {
       // A tab comes forward in its workspace without bringing that one on screen, which a file does.
