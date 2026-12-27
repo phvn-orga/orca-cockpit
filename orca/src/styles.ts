@@ -332,8 +332,10 @@ button.osm[aria-expanded=true] { --mut: var(--mut2); background: var(--head); }
 
 /* Session: the files of a place, as VS Code's source control lists them */
 .fls { --mut: var(--mut2); padding: 4px 0 6px; background: var(--body); border-top: 1px solid var(--line); }
+.fls:has(> .fgh) { padding: 0; }
+.fgh + div { padding-bottom: 4px; }
 .more > .fls { border-top: 0; background: none; }
-.fgh { display: flex; align-items: center; gap: 5px; width: 100%; height: 24px; padding: 0 var(--px); font-size: 12px; font-weight: 650; }
+.fgh { display: flex; align-items: center; gap: 5px; width: 100%; height: 36px; padding: 0 var(--px); font-size: 12px; font-weight: 650; }
 .fgh:hover { background: var(--hov); }
 .fgh .n { margin-left: auto; }
 .fl { display: flex; align-items: center; gap: 6px; width: 100%; height: 24px; padding: 0 var(--px) 0 calc(var(--px) + 12px); font-size: 12px; }
