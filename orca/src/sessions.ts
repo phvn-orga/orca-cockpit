@@ -100,11 +100,13 @@ const rank = (s: Session, front: Front | undefined, lastFocus: number): [number,
   return s.focus === 'blurred' || (front && s.terminalId) ? [0, ...rest] : [1, s.activeAt, 0]
 }
 
+type Since = { state: AgentState; stateStartedAt: number }
+
 /**
  * What an agent does and since when: Orca's word, but for a session that only
  * keeps background tasks, which Orca goes on calling `working`.
  */
-export const agentStateOf = (a: Pick<AgentRow, 'state' | 'stateStartedAt'>, said: SessionState | undefined): Pick<AgentRow, 'state' | 'stateStartedAt'> =>
+export const agentStateOf = (a: Since, said: SessionState | undefined): Since =>
   a.state === 'working' && said?.background?.length ? { state: 'done', stateStartedAt: said.idleAt ?? a.stateStartedAt } : { state: a.state, stateStartedAt: a.stateStartedAt }
 
 /** The live Claude Code sessions, those of the focused workspace first, then the one used last. */
