@@ -27,7 +27,7 @@ export type AgentRow = {
 }
 
 /** The workspaces that run agents, by the id Orca's `workspace.list` gives them. */
-export type Roster = ReadonlyMap<string, { name: string; agents: readonly AgentRow[] }>
+export type Roster = ReadonlyMap<string, { name: string; project: string | null; agents: readonly AgentRow[] }>
 
 /** What the worker keeps of a session that posts to the local API. */
 export type Entry = {
@@ -103,7 +103,7 @@ const rank = (s: Session, front: Front | undefined, lastFocus: number): [number,
 /** The live Claude Code sessions, those of the focused workspace first, then the one used last. */
 export const sessionsOf = (roster: Roster, focused: string, entries: Entries, fronts: Fronts = new Map()): Session[] => {
   const sessions: Session[] = []
-  for (const [workspaceId, { name, agents }] of roster) {
+  for (const [workspaceId, { name, project, agents }] of roster) {
     for (const a of agents) {
       const e = a.sessionId ? entries.get(a.sessionId) : undefined
       // Orca names Claude Code `claude`; a session that posts to the API is one whatever Orca calls it.
@@ -112,6 +112,7 @@ export const sessionsOf = (roster: Roster, focused: string, entries: Entries, fr
         sessionId: a.sessionId,
         title: e?.state.title ?? a.title ?? 'Claude Code',
         workspace: name,
+        project,
         agentState: a.state,
         stateStartedAt: a.stateStartedAt,
         activeAt: Math.max(a.stateStartedAt, e?.state.turn?.startedAt ?? 0),

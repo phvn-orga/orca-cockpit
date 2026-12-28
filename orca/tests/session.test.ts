@@ -6,7 +6,7 @@ import type { Live, SessionView } from '../src/model'
 import { noReplies } from '../src/replies'
 import { activityOf, contextRows, modelOf, repoOf, sessionTab, topicKey } from '../src/view/session'
 import type { SessionUi } from '../src/view/session'
-import { autoModel, compaction, place, posted, scene, topic, view } from './sample'
+import { autoModel, choiceOf, compaction, place, posted, scene, topic, view } from './sample'
 
 const now = Date.now()
 const { live, todo } = scene('busy', now)
@@ -21,10 +21,24 @@ test('says what the session does: a question first, then its own turn, then Orca
   const question = { at: 5, header: '', text: '' }
   assert.equal(activityOf(withState({ question } as Partial<SessionState>)).state, 'waiting')
   assert.deepEqual(activityOf(withState({}, { agentState: 'blocked', stateStartedAt: 7 })), { state: 'blocked', doing: '', since: 7 })
-  assert.equal(activityOf(view(now)).doing, 'Running tools: Bash')
+  assert.equal(activityOf(view(now)).doing, 'Bash')
+  // An MCP tool goes by its own name: its server's would fill the row.
+  assert.equal(activityOf(withState({ turn: { isRunning: true, startedAt: now, tool: 'mcp__claude_ai_Docs__read' } })).doing, 'read')
   assert.equal(activityOf(withState({ turn: { isRunning: true, startedAt: now, tool: null } })).doing, 'Thinking')
   assert.equal(activityOf(view(now, { state: null })).state, 'working')
   assert.equal(activityOf(view(now, { isEnded: true })).state, 'ended')
+})
+
+test('each session names its project, then its workspace, and the one shown says what it runs', () => {
+  const named = (project: string | null, workspace: string) => {
+    const other = choiceOf(now, { sessionId: 's2', project, workspace })
+    const html = sessionTab({ ...live, sessions: [choiceOf(now), other] }, EMPTY_TODO, ui({ isOpen: key => key === 'picker' }), now)
+    return [...html.matchAll(/<small class="el">(<span class="pj">.*?)<\/small>.*?<em class="el">(.*?)<\/em>/g)].map(m => [m[1]!.replace(/<[^>]*>/g, ''), m[2]])
+  }
+  const shown = ['storefront · pay-in-three-parts', 'Bash']
+  assert.deepEqual(named('docs-site', 'main'), [shown, ['docs-site · main', 'Working']])
+  assert.deepEqual(named('notes', 'notes'), [shown, ['notes', 'Working']])
+  assert.deepEqual(named(null, 'All the shop'), [shown, ['All the shop', 'Working']])
 })
 
 test('names the full model when auto-model applied its family, and the family it applied else', () => {

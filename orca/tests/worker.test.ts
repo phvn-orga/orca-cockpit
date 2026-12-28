@@ -31,7 +31,7 @@ const start = async (options: { agents?: Record<string, ReturnType<typeof agent>
     results: {
       'workspace.readContext': context('w1'),
       'workspace.list': () => held.then(() => ({
-        workspaces: ['w1', 'w2', 'asleep'].map(id => ({ id, kind: 'worktree', name: `Name of ${id}`, path: `/w/${id}`, branch: 'main', hostId: null, status: { state: 'active', unread: false, terminalCount: id === 'asleep' ? 0 : 1, lastActivityAt: null } })),
+        workspaces: ['w1', 'w2', 'asleep'].map(id => ({ id, kind: 'worktree', name: `Name of ${id}`, ...(id === 'w1' ? { project: 'shop' } : {}), path: `/w/${id}`, branch: 'main', hostId: null, status: { state: 'active', unread: false, terminalCount: id === 'asleep' ? 0 : 1, lastActivityAt: null } })),
         truncated: false,
       })),
       'agents.list': ({ workspaceId = 'w1' }: { workspaceId?: string } = {}) => ({ agents: agents[workspaceId] ?? [] }),
@@ -155,7 +155,7 @@ const onWorker = (name: string, body: (w: Awaited<ReturnType<typeof start>>) => 
 onWorker('the machine is read from the first panel on, and the panel then gets what changes', async w => {
   assert.deepEqual([w.running.has('machine'), w.running.has('processes'), w.states()], [false, false, []])
   const first = await w.live()
-  assert.deepEqual([first.machine, first.sessions.map(s => [s.sessionId, s.workspace]), first.session!.sessionId], [null, [['a', 'Name of w1'], ['b', 'Name of w2']], 'a'])
+  assert.deepEqual([first.machine, first.sessions.map(s => [s.sessionId, s.project, s.workspace]), first.session!.sessionId], [null, [['a', 'shop', 'Name of w1'], ['b', null, 'Name of w2']], 'a'])
   await w.live()
   assert.deepEqual([w.running.has('machine'), w.running.has('processes')], [true, true])
   for (let i = 0; i < 5; i++) w.emits.machine(MACHINE)

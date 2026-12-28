@@ -195,8 +195,9 @@ button.ag:hover { background: var(--hov); }
 .ag .sp { color: var(--c); }
 .ag b { display: block; font-weight: 600; }
 .ag small { display: block; font-size: 12px; color: var(--mut); }
+.ag .pj { color: var(--fg); font-weight: 550; }
 .ag .r { text-align: right; font-size: 12px; color: var(--mut); }
-.ag .r em { display: block; font-style: normal; color: var(--c); font-weight: 550; }
+.ag .r em { display: block; max-width: 96px; font-style: normal; color: var(--c); font-weight: 550; }
 /* Claude Code is gone: its data stays, in the colour of secondary text. */
 .ended { --fg: var(--mut2); color: var(--fg); }
 

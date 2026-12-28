@@ -200,6 +200,8 @@ export type SessionChoice = {
   title: string
   /** The workspace's name in Orca. */
   workspace: string
+  /** The Orca project the workspace belongs to; null for a folder that belongs to none. */
+  project: string | null
   agentState: AgentState
   stateStartedAt: number
   activeAt: number

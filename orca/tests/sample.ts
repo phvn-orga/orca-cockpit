@@ -168,7 +168,7 @@ const places = (now: number): Place[] => {
   ]
 }
 
-export const choiceOf = (now: number, over: Partial<SessionChoice> = {}): SessionChoice => ({ sessionId: 's1', title: 'Pay in three parts', workspace: 'storefront', agentState: 'working', stateStartedAt: now - 72_000, activeAt: now, focus: null, focusedAt: null, ...over })
+export const choiceOf = (now: number, over: Partial<SessionChoice> = {}): SessionChoice => ({ sessionId: 's1', title: 'Pay in three parts', workspace: 'pay-in-three-parts', project: 'storefront', agentState: 'working', stateStartedAt: now - 72_000, activeAt: now, focus: null, focusedAt: null, ...over })
 
 export const view = (now: number, over: Partial<SessionView> = {}): SessionView => ({
   ...choiceOf(now),
@@ -321,8 +321,8 @@ const busy = (now: number): Live => ({
   attention: attention(now),
   sessions: [
     choiceOf(now),
-    choiceOf(now, { sessionId: 's2', title: 'Rebuild the search index', workspace: 'search-index', agentState: 'blocked', stateStartedAt: now - 4 * MIN }),
-    choiceOf(now, { sessionId: 's3', title: 'Reorganise the guides', workspace: 'docs-site', agentState: 'done', stateStartedAt: now - 26 * MIN }),
+    choiceOf(now, { sessionId: 's2', title: 'Rebuild the search index', workspace: 'main', project: 'search-index', agentState: 'blocked', stateStartedAt: now - 4 * MIN }),
+    choiceOf(now, { sessionId: 's3', title: 'Reorganise the guides', workspace: 'main', project: 'docs-site', agentState: 'done', stateStartedAt: now - 26 * MIN }),
   ],
   session: view(now),
   sent: [{ taskId: '5', at: now - 20 * MIN, title: 'Pay in three parts', workspaceId: 'w1', terminalId: 't1', sessionId: 's1' }],

@@ -34,6 +34,7 @@ const STATE: Record<AgentState, [label: string, color: string]> = {
 
 export const needsPerson = (state: AgentState) => state === 'blocked' || state === 'waiting'
 
+/** `doing` is more precise than the state's own word, and shows in its place; empty when nothing says more. */
 export type Activity = { state: AgentState | 'ended'; doing: string; since: number | null }
 
 /**
@@ -47,15 +48,18 @@ export const activityOf = (v: SessionView): Activity => {
   if (question) return { state: 'waiting', doing: 'Asks a question', since: question.at }
   if (needsPerson(v.agentState)) return { state: v.agentState, doing: '', since: v.stateStartedAt }
   const turn = v.state?.turn
-  if (turn?.isRunning) return { state: 'working', doing: turn.tool ? `Running tools: ${turn.tool}` : 'Thinking', since: turn.startedAt }
+  if (turn?.isRunning) return { state: 'working', doing: turn.tool?.replace(/^mcp__.*__/, '') ?? 'Thinking', since: turn.startedAt }
   return { state: v.agentState, doing: '', since: v.stateStartedAt }
 }
+
+/** The project, then the workspace; once when both have the same name. */
+const namesOf = ({ project, workspace }: SessionChoice) => (project === null || project === workspace ? `<span class="pj">${esc(workspace)}</span>` : `<span class="pj">${esc(project)}</span> · ${esc(workspace)}`)
 
 const agentRow = (c: SessionChoice, a: Activity, now: number, end: string) => {
   const [label, color] = a.state === 'ended' ? ['Ended', 'var(--mut)'] : STATE[a.state]
   return (
-    `${a.state === 'working' ? spinner() : dot(color)}<span><b class="el">${esc(c.title)}</b><small class="el">${esc([c.workspace, a.doing].filter(Boolean).join(' · '))}</small></span>` +
-    `<span class="r"><em>${label}</em>${a.since === null ? '' : spent(now - a.since)}</span>${end}`
+    `${a.state === 'working' ? spinner() : dot(color)}<span><b class="el">${esc(c.title)}</b><small class="el">${namesOf(c)}</small></span>` +
+    `<span class="r"><em class="el">${esc(a.doing || label)}</em>${a.since === null ? '' : spent(now - a.since)}</span>${end}`
   )
 }
 
