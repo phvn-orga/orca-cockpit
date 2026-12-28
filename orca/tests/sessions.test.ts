@@ -38,13 +38,13 @@ test('lists the Claude Code sessions of every workspace, without the ended ones'
 test('a session that only keeps background tasks waits for the person, whatever Orca says', () => {
   const agents = [agent('serves'), agent('works'), agent('asks', { state: 'blocked' }), agent('old')]
   const entries: Entries = new Map([
-    ['serves', entry({ background: ['Local web server'] })],
+    ['serves', entry({ background: ['Local web server'], idleAt: 900 })],
     ['works', entry({ background: [] })],
     ['asks', entry({ background: ['Local web server'] })],
     ['old', entry()],
   ])
   const list = sessionsOf(roster({ w1: agents }), 'w1', entries)
-  assert.deepEqual(Object.fromEntries(list.map(s => [s.sessionId, [s.agentState, s.background.length]])), { serves: ['done', 1], works: ['working', 0], asks: ['blocked', 1], old: ['working', 0] })
+  assert.deepEqual(Object.fromEntries(list.map(s => [s.sessionId, [s.agentState, s.background.length, s.stateStartedAt]])), { serves: ['done', 1, 900], works: ['working', 0, 100], asks: ['blocked', 1, 100], old: ['working', 0, 100] })
 })
 
 test('the terminal with the focus comes first, then the last one that had it', () => {

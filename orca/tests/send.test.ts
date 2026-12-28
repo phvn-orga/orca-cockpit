@@ -4,7 +4,7 @@ import type { SentTask } from '../src/model'
 import { createSend, nameFor, promptFor, typesFrom } from '../src/send'
 import type { SendOptions } from '../src/send'
 import { sessionsOf } from '../src/sessions'
-import { agent, roster, wait } from './worker-fixtures'
+import { agent, roster, state, wait } from './worker-fixtures'
 
 const INSTALLED = JSON.stringify({ ok: true, result: { agents: [{ id: 'codex', name: 'Codex', default: false }, { id: 'claude', name: 'Claude', default: true }] } })
 const AGENTS = [agent('a'), agent('b', { state: 'blocked' }), agent('c', { state: 'done' }), agent('d', { terminalId: null })]
@@ -63,6 +63,11 @@ test('the menu offers the agents with a terminal, the installed types, the Git p
   assert.deepEqual(targets.agents.map(a => [a.terminalId, a.title, a.state]), [['term-a', 'Agent a', 'working'], ['term-b', 'Agent b', 'blocked'], ['term-c', 'Its own title', 'done']])
   assert.deepEqual(targets.types, [{ id: 'claude', name: 'Claude' }, { id: 'codex', name: 'Codex' }])
   assert.deepEqual(targets.projects, [{ id: 'p1', name: 'shop' }])
+})
+
+test('the menu says of a session that only keeps background tasks what the session tab says', async () => {
+  const { send } = await sender({ about: id => ({ title: null, isAsking: false, said: id === 'a' ? state({ background: ['Local web server'], idleAt: 900 }) : undefined }) })
+  assert.deepEqual((await send.targets()).agents.map(a => [a.state, a.stateStartedAt]), [['done', 900], ['blocked', 100], ['done', 100]])
 })
 
 test('a part Orca does not give leaves the others', async () => {

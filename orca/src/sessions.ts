@@ -100,6 +100,13 @@ const rank = (s: Session, front: Front | undefined, lastFocus: number): [number,
   return s.focus === 'blurred' || (front && s.terminalId) ? [0, ...rest] : [1, s.activeAt, 0]
 }
 
+/**
+ * What an agent does and since when: Orca's word, but for a session that only
+ * keeps background tasks, which Orca goes on calling `working`.
+ */
+export const agentStateOf = (a: Pick<AgentRow, 'state' | 'stateStartedAt'>, said: SessionState | undefined): Pick<AgentRow, 'state' | 'stateStartedAt'> =>
+  a.state === 'working' && said?.background?.length ? { state: 'done', stateStartedAt: said.idleAt ?? a.stateStartedAt } : { state: a.state, stateStartedAt: a.stateStartedAt }
+
 /** The live Claude Code sessions, those of the focused workspace first, then the one used last. */
 export const sessionsOf = (roster: Roster, focused: string, entries: Entries, fronts: Fronts = new Map()): Session[] => {
   const sessions: Session[] = []
@@ -108,16 +115,15 @@ export const sessionsOf = (roster: Roster, focused: string, entries: Entries, fr
       const e = a.sessionId ? entries.get(a.sessionId) : undefined
       // Orca names Claude Code `claude`; a session that posts to the API is one whatever Orca calls it.
       if (!a.sessionId || e?.isEnded || (a.agent !== 'claude' && !e)) continue
-      const background = e?.state.background ?? []
+      const { state, stateStartedAt } = agentStateOf(a, e?.state)
       sessions.push({
         sessionId: a.sessionId,
         title: e?.state.title ?? a.title ?? 'Claude Code',
         workspace: name,
         project,
-        // Orca says `working` of a session that only keeps a server up.
-        agentState: a.state === 'working' && background.length > 0 ? 'done' : a.state,
-        background,
-        stateStartedAt: a.stateStartedAt,
+        agentState: state,
+        background: e?.state.background ?? [],
+        stateStartedAt,
         activeAt: Math.max(a.stateStartedAt, e?.state.turn?.startedAt ?? 0),
         focus: e?.state.focus ?? null,
         focusedAt: e?.state.focusedAt ?? null,

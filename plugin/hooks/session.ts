@@ -19,6 +19,8 @@ const QUOTED = 200
 type Dialog = 'permission prompt' | 'input needed'
 
 type Heard = Pick<SessionState, 'effort' | 'turn' | 'question' | 'focus' | 'focusedAt'> & {
+  /** When the main thread's last turn ended (ms). */
+  idleAt: number | null
   /** A turn, a command or a subagent runs, as the engine says it: a background command alone does not count. */
   isBusy: boolean
   /** What the session waits on, as the engine says it; null while it does not wait. */
@@ -30,7 +32,7 @@ type Heard = Pick<SessionState, 'effort' | 'turn' | 'question' | 'focus' | 'focu
   ended: Map<string, number>
 }
 
-const nothing = (): Heard => ({ isBusy: false, effort: null, turn: null, question: null, focus: 'unknown', focusedAt: null, waitingFor: null, dialog: null, categories: [], ended: new Map() })
+const nothing = (): Heard => ({ idleAt: null, isBusy: false, effort: null, turn: null, question: null, focus: 'unknown', focusedAt: null, waitingFor: null, dialog: null, categories: [], ended: new Map() })
 
 let heard = nothing()
 
@@ -59,14 +61,20 @@ export async function enterSession($: $): Promise<void> {
 }
 
 export async function turnStarted($: $, e: TurnStartInput): Promise<void> {
-  if (e.agentId === undefined) heard.turn = { isRunning: true, startedAt: await $.clock.now(), tool: null }
+  if (e.agentId === undefined) {
+    heard.turn = { isRunning: true, startedAt: await $.clock.now(), tool: null }
+    heard.idleAt = null
+  }
   // A finished subagent was sent another message.
   else heard.ended.delete(e.agentId)
 }
 
 export async function turnEnded($: $, e: TurnCompleteInput): Promise<void> {
-  if (e.agentId === undefined) heard.turn = { isRunning: false, startedAt: null, tool: null }
-  else heard.ended.set(e.agentId, await $.clock.now())
+  const now = await $.clock.now()
+  if (e.agentId === undefined) {
+    heard.turn = { isRunning: false, startedAt: null, tool: null }
+    heard.idleAt = now
+  } else heard.ended.set(e.agentId, now)
   await update(
     $,
     TOTALS,
@@ -161,7 +169,8 @@ export async function compactionsChanged($: $, last: { tokensAfter: number | nul
   else if (last) await readCategories($)
 }
 
-export const isBusy = (): boolean => heard.isBusy
+/** Whether the main thread is at work. A dialog hides it: the engine then says that it waits, whatever runs behind. */
+export const isBusy = (): boolean => heard.isBusy || heard.turn?.isRunning !== false
 
 export const endedAgents = (): ReadonlyMap<string, number> => heard.ended
 
@@ -174,12 +183,13 @@ export async function engineParts($: $) {
     readTitle($).catch(() => null),
     $.state.get(TOTALS),
   ])
-  const { effort, turn, question, focus, focusedAt, categories } = heard
+  const { effort, turn, idleAt, question, focus, focusedAt, categories } = heard
   return {
     title,
     model,
     effort,
     turn,
+    idleAt,
     question,
     focus,
     focusedAt,

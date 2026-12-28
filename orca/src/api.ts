@@ -405,6 +405,8 @@ export type SessionState = {
   turn: { isRunning: boolean; startedAt: number | null; tool: string | null } | null
   /** The background tasks still running, by name, once Claude has nothing else under way: the session waits for the person. Empty while Claude or a subagent works; absent from an older session. */
   background?: string[]
+  /** When the main thread's last turn ended (ms); null while one runs or when the session cannot tell. Absent from an older session. */
+  idleAt?: number | null
   /** Claude's working time over the finished turns of the main thread (ms); `turn.startedAt` gives the running one's. */
   workMs: number
   /** The question a dialog of the session asks the person now, in words; null when none is open. */

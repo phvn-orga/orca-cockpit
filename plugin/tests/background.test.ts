@@ -24,6 +24,9 @@ test('a watch ends at its deadline, a persistent one does not', () => {
 test('a notification with a status ends its task, an event on the way does not', () => {
   const text = [notification('b1', '<status>killed</status>'), notification('m1', '<event>tick</event>'), notification('b2', '<status>completed</status>')].join('\n')
   expect(endedIn(text)).toEqual(['b1', 'b2'])
+  // What the engine says as it ends a watch itself.
+  expect(endedIn(notification('m1', '<event>[Monitor stopped — too much output (90 events suppressed over 30s). Restart with a more selective source.]</event>'))).toEqual(['m1'])
+  expect(endedIn(notification('m1', '<event>[Monitor expired after 12s with 1 event delivered. Re-arm it if you still need the watch.]</event>'))).toEqual(['m1'])
 })
 
 test('the tasks are told once nothing else runs, until each one ends', async ($, on) => {
@@ -54,4 +57,37 @@ test('the tasks are told once nothing else runs, until each one ends', async ($,
   await w.clock.advance(60_000)
   await $.session.state({ status: 'idle' })
   expect(await told()).toEqual([])
+})
+
+const queue = (id: string) => ({ door: 'queue', origin: { kind: 'engine' }, uuid: 'r', message: { type: 'user', role: 'user', content: [{ type: 'text', text: notification(id, '<status>failed</status>') }] } }) as never
+const serve = (id: string) => ({ tool: 'Bash', tool_use_id: 'u', command: 'npm run dev', description: id }) as never
+
+test('a command whose end is heard before its call is not listed', async ($, on) => {
+  const w = world(on, { result: { backgroundTaskId: 'early' } })
+  await $.session.start(START)
+  await $.session.append(queue('early'))
+  await $.tool.run(serve('early'))
+  expect((await w.state()).background).toEqual([])
+})
+
+test('a dialog over a turn or a subagent does not pass for the end of the work', async ($, on) => {
+  const w = world(on, { result: { backgroundTaskId: 'b9' } })
+  const dialog = { status: 'waiting', waitingFor: 'dialog open' } as const
+  const told = async () => {
+    const { background, idleAt } = await w.state()
+    return [background, idleAt]
+  }
+  await $.session.start(START)
+  await $.turn.start({ text: 'hello', turnId: 't' })
+  await $.tool.run(serve('Local web server'))
+  await $.session.state(dialog)
+  expect(await told()).toEqual([[], null])
+  w.now.agents = [{ id: 'a1', description: 'Scan', type: 'Explore', status: 'running', startTime: 1, tokenCount: 0 }]
+  const endedAt = w.clock.now()
+  await $.turn.complete({ answer: '', durationMs: 5, isAborted: false, turnId: 't', reason: 'answer' })
+  expect(await told()).toEqual([[], endedAt])
+  w.now.agents = []
+  await $.session.state({ status: 'idle' })
+  await $.session.state(dialog)
+  expect(await told()).toEqual([['Local web server'], endedAt])
 })

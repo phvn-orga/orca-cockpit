@@ -13,6 +13,9 @@ type $ = EngineInterface
 const TASKS = { plugin: 'orca-cockpit', key: 'tasks' } as const
 const NAME_MAX = 80
 
+/** The tasks heard to end: a command that fails at once can end before its call is heard. */
+const ended = new Set<string>()
+
 /** The tools that leave a task running or stop one. A workflow is left out: it runs subagents, which is work. */
 export const TASK_TOOLS = ['Bash', 'PowerShell', 'Monitor', 'TaskStop'] as const
 
@@ -26,16 +29,15 @@ export function taskFrom(tool: string, input: unknown, result: unknown, now: num
   return {
     id,
     name: String(said).replace(/\s+/g, ' ').trim().slice(0, NAME_MAX),
-    // The notification of a watch that expires reads as one of its events.
     endsAt: tool === 'Monitor' && persistent !== true && typeof timeoutMs === 'number' ? now + timeoutMs : null,
   }
 }
 
-/** The tasks a queued row says ended: only the notification of an end holds a status. */
+/** The tasks a queued row says ended: the notification of an end holds a status, but for a watch the engine stops or lets expire, which reads as one of its events. */
 export const endedIn = (text: string): string[] =>
   [...text.matchAll(/<task-notification>([\s\S]*?)<\/task-notification>/g)].flatMap(([, body = '']) => {
     const id = /<task-id>([^<]+)<\/task-id>/.exec(body)?.[1]
-    return id !== undefined && /<status>[^<]+<\/status>/.test(body) ? [id] : []
+    return id !== undefined && /<status>[^<]+<\/status>|^(?:<event>)?\[Monitor (?:stopped|expired)\b/m.test(body) ? [id] : []
   })
 
 /** A call of the main thread to one of `TASK_TOOLS` ran. */
@@ -46,18 +48,19 @@ export async function taskToolRan($: $, tool: string, input: unknown, result: un
     return
   }
   const task = taskFrom(tool, input, result, await $.clock.now())
-  if (task) await update($, TASKS, held => [...(held ?? []), task])
+  if (task) await update($, TASKS, held => (ended.has(task.id) ? (held ?? []) : [...(held ?? []), task]))
 }
 
 /** The engine queued a row: the end of a task comes so, whether or not a turn follows. Tells whether one ended. */
 export async function rowQueued($: $, content: unknown): Promise<boolean> {
   const texts = Array.isArray(content) ? content.map(block => String(block?.text ?? '')) : [String(content)]
-  const ended = texts.flatMap(endedIn)
-  if (ended.length > 0) await drop($, ended)
-  return ended.length > 0
+  const ids = texts.flatMap(endedIn)
+  if (ids.length > 0) await drop($, ids)
+  return ids.length > 0
 }
 
 async function drop($: $, ids: readonly string[]): Promise<void> {
+  for (const id of ids) ended.add(id)
   await update($, TASKS, held => (held ?? []).filter(t => !ids.includes(t.id)))
 }
 

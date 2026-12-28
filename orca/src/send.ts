@@ -6,8 +6,10 @@ import type { PluginRequestInput, PluginRequestOutput } from 'orca'
 import type { OrcaWorkerApi } from 'orca/worker'
 
 import './protocol'
+import type { SessionState } from './api'
 import type { AgentState, SendTargets, SentTask } from './model'
 import type { runCli } from './run'
+import { agentStateOf } from './sessions'
 import type { Session } from './sessions'
 
 /** The storage key of the tasks sent. */
@@ -51,8 +53,8 @@ export type SendOptions = {
   orca: Pick<OrcaWorkerApi, 'host' | 'storage'>
   run: typeof runCli
   cli: () => string
-  /** What a session says of itself, which Orca may not know: its title, and that it asks something. */
-  about: (sessionId: string) => { title: string | null; isAsking: boolean }
+  /** What a session says of itself, which Orca may not know: its title, that it asks something, and its state whole. */
+  about: (sessionId: string) => { title: string | null; isAsking: boolean; said?: SessionState | undefined }
   /** Called when where a task went changed. */
   onChange: () => void
   notice: (text: string) => void
@@ -90,7 +92,7 @@ export function createSend(o: SendOptions): Send {
     })
     .catch(() => {})
 
-  const aboutOf = (sessionId: string | null | undefined) => (sessionId ? o.about(sessionId) : { title: null, isAsking: false })
+  const aboutOf = (sessionId: string | null | undefined): ReturnType<SendOptions['about']> => (sessionId ? o.about(sessionId) : { title: null, isAsking: false })
   const types = async () => typesFrom((await o.run(o.cli(), ['agent', 'installed', '--json'])).stdout)
 
   /** Does the sending; what it throws is why it could not. */
@@ -129,7 +131,7 @@ export function createSend(o: SendOptions): Send {
         types(),
       ])
       return {
-        agents: agents.flatMap(a => (a.terminalId ? [{ terminalId: a.terminalId, title: aboutOf(a.sessionId).title ?? a.title ?? 'Agent', agent: a.agent ?? '', state: a.state, stateStartedAt: a.stateStartedAt }] : [])),
+        agents: agents.flatMap(a => (a.terminalId ? [{ terminalId: a.terminalId, title: aboutOf(a.sessionId).title ?? a.title ?? 'Agent', agent: a.agent ?? '', ...agentStateOf(a, aboutOf(a.sessionId).said) }] : [])),
         types: installed,
         projects: projects.filter(p => p.kind === 'git' && !p.hidden).map(({ id, name }) => ({ id, name })),
       }
