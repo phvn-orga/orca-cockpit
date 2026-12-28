@@ -16,7 +16,7 @@ It comes as two parts that work together:
 |---|---|
 | **Needs you** | Requests for approval, with their links and answers, questions, failed checks, topics awaiting an answer (a topic you replied to leaves until the agent updates it), tasks that block or are late. A status bar item counts them when the panel is closed. |
 | **Session** | The session in front: its issue or epic, model, context, topics (with a reply field), subagents, the repositories it worked in with their changed files, pull requests and checks, the files written in temporary folders, cost and prompt cache. |
-| **Tasks** | Your Todoist tasks of the day, what comes next and the backlog. Add one in a line, send one to an agent, set what the coach blocks on. |
+| **Tasks** | Your Todoist tasks of the day, what comes next and the backlog. Add one in a line, make it repeat, send one to an agent, set what the coach blocks on. |
 | **Machine** | CPU, memory, GPU and network, and which programs use them. |
 | **Reads** | Weekly reading reports from your claude.ai artifacts. |
 | **Quotas** | The 5-hour and weekly windows, always at the bottom. |

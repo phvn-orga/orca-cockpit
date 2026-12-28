@@ -8,7 +8,7 @@ import { ago, esc, plural } from '../format'
 import { icon } from '../icons'
 import type { IconName } from '../icons'
 import type { SendTargets, SentTask, Task, TodoStatus } from '../model'
-import { addDays, dueParts, dueText, localClock, monthName, nextMonday, shortDay, weekday } from '../today'
+import { addDays, dueParts, dueText, localClock, monthName, nextMonday, repeatsOf, shortDay, weekday } from '../today'
 import type { Bands } from '../today'
 import { chevron, count, dot, empty, group, opens, tag, tip } from '../ui'
 import { coachRow, pauseOf, rulesOf, verdictFor } from './coach'
@@ -23,6 +23,10 @@ export type Menu = {
   month: string
   /** What is typed in the menu: the project looked for, or the hour. */
   text: string
+  /** The date menu shows the repeats. */
+  isRepeatOpen: boolean
+  /** The words typed for a repeat, null while none is. */
+  repeat: string | null
   targets: SendTargets | null
   /** The agent a new workspace starts with, null outside that step. */
   agentType: string | null
@@ -89,7 +93,7 @@ const chips = (f: Fields, card: string, { account, now }: TasksData, ui: TasksUi
   }
   return (
     chip('project', 'inbox', `${project?.name ?? 'Inbox'}${section ? ` / ${section}` : ''}`, isPlaced, project?.color) +
-    chip('date', 'calendar', dueText(f.date, f.time, localClock(now).day) || f.recurrence || 'Date', !!(f.date || f.recurrence)) +
+    chip('date', f.recurrence ? 'repeat' : 'calendar', dueText(f.date, f.time, localClock(now).day) || f.recurrence || 'Date', !!(f.date || f.recurrence)) +
     chip('label', 'tag', f.labels.join(', ') || 'Labels', f.labels.length > 0) +
     chip('priority', 'flag', f.priority > 1 ? `P${5 - f.priority}` : 'Priority', f.priority > 1, priorityColor(f.priority))
   )
@@ -220,7 +224,28 @@ const staleness = ({ status, readAt, now }: TasksData) => (TROUBLE[status] ? `<d
 
 const current = (isOn: boolean) => `aria-current="${isOn}"`
 
-export const dateMenu = (f: Fields, { month, text }: Menu, now: number) => {
+/** The hour a repeat's words end with, as `every day at 9:00`. */
+const SAID_HOUR = /\s+(at\s+)?\d{1,2}(:\d\d(\s?[ap]m)?|\s?[ap]m)$/
+
+/** How the task repeats, unfolding into Todoist's choices for its date and a field for other words. */
+const repeats = (f: Fields, { isRepeatOpen, repeat }: Menu, today: string) => {
+  const choices = repeatsOf(f.date || today)
+  const picked = choices.find(c => c.words === f.recurrence.toLowerCase().replace(SAID_HOUR, ''))
+  const head =
+    `<button class="op" data-a="repeat-menu" data-f="repeat" aria-expanded="${isRepeatOpen}">${icon('repeat', 14)}<span>Repeat</span>` +
+    `${f.recurrence ? `<span class="e el" style="flex:0 1 auto">${esc(f.recurrence)}</span>` : ''}${icon(isRepeatOpen ? 'chevron-down' : 'chevron-right', 14)}</button>`
+  if (!isRepeatOpen) return head
+  const option = (words: string, day: string, name: string, isOn: boolean) => `<button class="op in2" data-a="repeat" data-v="${words}" data-day="${day}" ${current(isOn)}><span>${name}</span></button>`
+  return (
+    head +
+    choices.map(c => option(c.words, c.day, c.name, c === picked)).join('') +
+    (f.recurrence ? option('', '', 'Does not repeat', false) : '') +
+    `<label class="hr wide">Custom<input data-f="every" data-in="repeat" value="${esc(repeat ?? (picked ? '' : f.recurrence))}" placeholder="every 3 days" aria-label="Repeat, as every 3 days" autocomplete="off"></label>`
+  )
+}
+
+export const dateMenu = (f: Fields, menu: Menu, now: number) => {
+  const { month, text } = menu
   const today = localClock(now).day
   const pick = (day: string, ic: IconName, name: string) =>
     `<button class="op" data-a="date" data-v="${day}" ${current(f.date === day && !(f.recurrence && !day))}>${icon(ic, 14)}<span>${name}</span>${day ? `<span class="e">${shortDay(day)}</span>` : ''}</button>`
@@ -231,7 +256,7 @@ export const dateMenu = (f: Fields, { month, text }: Menu, now: number) => {
     `${pick(today, 'sun', 'Today')}${pick(addDays(today, 1), 'arrow-right', 'Tomorrow')}${pick(nextMonday(today), 'calendar', 'Next week')}${pick('', 'ban', 'No date')}<hr>` +
     `<div class="cal"><header><span>${monthName(month)}</span>${turn(-1, 'Previous', month <= today)}${turn(1, 'Next')}</header><div>${['M', 'T', 'W', 'T', 'F', 'S', 'S'].map(d => `<span>${d}</span>`).join('')}${'<i></i>'.repeat((weekday(month) + 6) % 7)}` +
     days.map((d, i) => `<button data-a="date" data-v="${d}"${d < today ? ' disabled' : ''}${d === today ? ' class="td"' : ''} aria-pressed="${f.date === d}" aria-label="${shortDay(d)}">${i + 1}</button>`).join('') +
-    `</div></div><label class="hr">${icon('clock', 14)}Time<input data-f="time" data-in="time" value="${esc(text)}" placeholder="09:00" aria-label="Time, as 09:00" autocomplete="off"></label>`
+    `</div></div><label class="hr">${icon('clock', 14)}Time<input data-f="time" data-in="time" value="${esc(text)}" placeholder="09:00" aria-label="Time, as 09:00" autocomplete="off"></label><hr>${repeats(f, menu, today)}`
   )
 }
 

@@ -96,6 +96,7 @@ const used = (tasks: Task[], answer: (name: string, input: any) => unknown = () 
     pressBeside: () => fire('click', new FakeElement({})),
     type: (card: string | null, value: string, name = 'title') => fire('input', new FakeInput({ in: name, ...(card === null ? {} : { card }) }, value)),
     focusAdd: () => fire('focusin', new FakeInput({ in: 'title' })),
+    enter: (name: string) => fire('keydown', new FakeInput({ in: name }), { key: 'Enter' }),
     escape: (card?: string) => fire('keydown', new FakeElement(card === undefined ? {} : { card }), { key: 'Escape' }),
     cards: () => [...tab.html().matchAll(/data-card="([^"]+)"/g)].map(m => m[1]),
   }
@@ -162,4 +163,44 @@ test('keeps the tasks last read when Todoist stops answering, with their age', (
   const html = panel([OLD], [], { status: 'unreachable', tasksAt: NOW - 5 * 60_000 }).tab.html()
   assert.ok(html.includes('data-f="t-old"') && html.includes('Todoist does not answer. Read 5 min ago.'))
   assert.ok(!panel([OLD], [], { tasksAt: NOW - 5 * 60_000 }).tab.html().includes(' ago'))
+})
+
+test('a repeat picked for a task of the list keeps its date and hour', async () => {
+  const asked = async (over: Partial<Task>, ...done: ((u: ReturnType<typeof used>) => Promise<unknown>)[]) => {
+    const u = used([task({ id: 'x', ...over })])
+    await u.press('menu', { v: 'date', id: 'x' })
+    for (const act of done) await act(u)
+    return u.requests.filter(r => r[0] === 'task.update').map(r => (r[1] as { change: unknown }).change)
+  }
+  const due = (date: string, time: string, recurrence: string) => [{ due: { date, time, recurrence } }]
+  const weekly = (u: ReturnType<typeof used>) => u.press('repeat', { v: 'every thursday', day: '2026-09-17' })
+  assert.deepEqual(await asked({ due: '2026-09-17T09:00:00' }, weekly), due('2026-09-17', '09:00', 'every thursday'))
+  assert.deepEqual(await asked({ due: '2026-09-17' }, weekly), due('2026-09-17', '', 'every thursday'))
+  const repeating = { due: '2026-09-17T09:00:00', isRecurring: true, recurrence: 'every thursday' }
+  // Stopped, the task keeps its date.
+  assert.deepEqual(await asked(repeating, u => u.press('repeat', { v: '', day: '' })), due('2026-09-17', '09:00', ''))
+  // Other words set the first day themselves, and take the hour unless they say one.
+  const words = (text: string) => [(u: ReturnType<typeof used>) => u.type(null, text, 'repeat'), (u: ReturnType<typeof used>) => u.enter('repeat')]
+  assert.deepEqual(await asked(repeating, ...words('every 3 days ')), due('', '09:00', 'every 3 days'))
+  for (const said of ['every friday 9am', 'every day at 8', 'tous les jours à 18h', 'every day 18:00']) assert.deepEqual(await asked(repeating, ...words(said)), due('', '', said))
+  // Nothing typed, or the words it already has: nothing is asked.
+  assert.deepEqual(await asked(repeating, ...words('')), [])
+  assert.deepEqual(await asked(repeating, ...words('every thursday')), [])
+})
+
+test('a repeat picked in a card is saved with it', async () => {
+  const u = used([OLD])
+  await u.focusAdd()
+  await u.type('new', 'Water')
+  await u.press('menu', { v: 'date', to: 'new' })
+  await u.press('repeat', { v: 'every day', day: TODAY })
+  await u.press('submit', { card: 'new' })
+  const [name, input] = u.requests.at(-1)! as [string, { task: { due: unknown } }]
+  assert.deepEqual([name, input.task.due], ['task.add', { date: TODAY, time: '', recurrence: 'every day' }])
+  await u.press('edit', { id: 'old' })
+  await u.press('menu', { v: 'date', to: 'old' })
+  await u.type('old', 'every 2 weeks', 'repeat')
+  await u.enter('repeat')
+  await u.press('submit', { card: 'old' })
+  assert.deepEqual(u.requests.at(-1), ['task.update', { id: 'old', change: { due: { date: '', time: '', recurrence: 'every 2 weeks' } } }])
 })

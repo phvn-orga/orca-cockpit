@@ -25,6 +25,9 @@ const SAVE_MS = 15_000
 const did = (request: Promise<{ ok: boolean }>) => request.then(r => r.ok, () => false)
 const wait = (ms: number) => new Promise(done => setTimeout(done, ms))
 
+/** Words of a repeat that say their hour. */
+const HOUR_SAID = /\d\s?[ap]m\b|\d:\d\d|\dh(\d\d)?(?!\p{L})|(^|\s)(at|à)\s+\d/iu
+
 /** A typed hour as `HH:MM`; empty for an empty field, null when it is not one. */
 const hourOf = (text: string) => {
   const m = /^(\d{1,2}):([0-5]\d)$/.exec(text.trim())
@@ -142,8 +145,9 @@ export function createTasksPanel(ctx: PanelContext): TabPart {
 
   const reschedule = async (task: Task, due: Due | null) => {
     const was = dueOf(fieldsOfTask(task, account()))
-    const text = due ? dueText(due.date, due.time, today()) : ''
-    if (await update(task, { due })) ctx.toast(due ? `Moved to ${text.replace(/^T(?=oday|omorrow)/, 't')}: ${task.content}` : `No date: ${task.content}`, () => void update(taskOf(task.id) ?? task, { due: was }))
+    const repeat = due && due.recurrence !== (was?.recurrence ?? '') ? (due.recurrence ? `Repeats ${due.recurrence}` : 'No longer repeats') : null
+    const said = !due ? 'No date' : (repeat ?? `Moved to ${dueText(due.date, due.time, today()).replace(/^T(?=oday|omorrow)/, 't')}`)
+    if (await update(task, { due })) ctx.toast(`${said}: ${task.content}`, () => void update(taskOf(task.id) ?? task, { due: was }))
   }
 
   const send = async (task: Task, to: SendTo, name: string) => {
@@ -268,12 +272,27 @@ export function createTasksPanel(ctx: PanelContext): TabPart {
     }
   }
 
-  /** The hour typed for a task of the list is sent once, when its menu closes. */
-  const keepHour = (menu: Menu) => {
-    const task = menu.kind === 'date' && 'taskId' in menu.to ? taskOf(menu.to.taskId) : undefined
-    const time = hourOf(menu.text)
-    if (!task || time === null || time === dueParts(task.due).time) return
-    void reschedule(task, { date: dueParts(task.due).day || today(), time, recurrence: task.recurrence ?? '' })
+  /** A date chosen in a menu: sent at once for a task of the list, kept in the card otherwise. */
+  const setDate = (menu: Menu, fields: Pick<Fields, 'date' | 'time' | 'recurrence'>) => {
+    if ('card' in menu.to) return pick(menu, fields)
+    const task = taskOf(menu.to.taskId)
+    if (task) void reschedule(task, dueOf(fields as Fields))
+  }
+
+  /**
+   * What the date menu's fields hold when it closes: other words for a
+   * repeat, and for a task of the list the hour, which a card takes as it
+   * is typed.
+   */
+  const keepTyped = (menu: Menu) => {
+    const f = menu.kind === 'date' ? fieldsIn(menu.to) : null
+    if (!f) return
+    const hour = 'taskId' in menu.to ? hourOf(menu.text) : null
+    const time = hour ?? f.time
+    const recurrence = menu.repeat?.trim() ?? ''
+    // The words set the first day, as those of the task's line do.
+    if (recurrence && recurrence !== f.recurrence) setDate(menu, { recurrence, date: '', time: HOUR_SAID.test(recurrence) ? '' : time })
+    else if (hour !== null && hour !== f.time) setDate(menu, { recurrence: f.recurrence, date: f.date || today(), time })
   }
 
   const closeMenu = (isKept = true) => {
@@ -282,7 +301,7 @@ export function createTasksPanel(ctx: PanelContext): TabPart {
     ui.menu = null
     closeFloat?.()
     closeFloat = null
-    if (isKept) keepHour(menu)
+    if (isKept) keepTyped(menu)
   }
 
   const openMenu = (kind: MenuKind, to: Menu['to']) => {
@@ -291,7 +310,7 @@ export function createTasksPanel(ctx: PanelContext): TabPart {
     const f = fieldsIn(to)
     if (isSame || !f) return ctx.draw()
     const day = f.date > today() ? f.date : today()
-    const menu: Menu = { kind, to, month: `${day.slice(0, 7)}-01`, text: kind === 'date' ? f.time : '', targets: null, agentType: null }
+    const menu: Menu = { kind, to, month: `${day.slice(0, 7)}-01`, text: kind === 'date' ? f.time : '', isRepeatOpen: false, repeat: null, targets: null, agentType: null }
     ui.menu = menu
     closeFloat = ctx.float(
       () => byName(anchorOf(menu)),
@@ -299,7 +318,7 @@ export function createTasksPanel(ctx: PanelContext): TabPart {
       () => {
         if (ui.menu !== menu) return
         ui.menu = closeFloat = null
-        keepHour(menu)
+        keepTyped(menu)
         ctx.draw()
       },
     )
@@ -346,6 +365,19 @@ export function createTasksPanel(ctx: PanelContext): TabPart {
         leaveMenu(menu)
         if (task) void reschedule(task, value ? { date: value, time, recurrence: task.recurrence ?? '' } : null)
         else pick(menu, value ? { date: value } : { date: '', time: '', recurrence: '' })
+        return true
+      }
+      case 'repeat-menu':
+        menu.isRepeatOpen = !menu.isRepeatOpen
+        // It unfolds at the bottom of a menu that may be at its height.
+        drawThen(() => byName('every')?.scrollIntoView({ block: 'nearest' }))
+        return true
+      case 'repeat': {
+        const f = fieldsIn(menu.to)
+        if (!f) return true
+        const time = hourOf(menu.text) ?? f.time
+        leaveMenu(menu)
+        setDate(menu, { recurrence: value, date: el.dataset.day || f.date, time })
         return true
       }
       case 'project':
@@ -609,6 +641,10 @@ export function createTasksPanel(ctx: PanelContext): TabPart {
         ctx.draw()
         return true
       }
+      case 'repeat':
+        if (menu) menu.repeat = el.value
+        ctx.draw()
+        return true
       case 'rule':
         if (!sheet || !(el instanceof HTMLInputElement)) return true
         sheet.rules[el.dataset.k as SettingKey][Number(el.dataset.i)] = el.value
@@ -646,7 +682,7 @@ export function createTasksPanel(ctx: PanelContext): TabPart {
       if (draft) void submit(draft)
       return true
     }
-    if (e.key === 'Enter' && el.dataset.in === 'time' && menu) {
+    if (e.key === 'Enter' && (el.dataset.in === 'time' || el.dataset.in === 'repeat') && menu) {
       leaveMenu(menu, true)
       return true
     }

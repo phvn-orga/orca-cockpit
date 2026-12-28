@@ -12,7 +12,7 @@ import { ACCOUNT, NOW, TODAY, task } from './tasks-fixture'
 const coach: SessionCoach = { blocking: [], readAt: null, pausedUntil: null, isFree: false, block: 'timed', except: '' }
 const data = (tasks: Task[], over: Partial<TasksData> = {}): TasksData => ({ account: ACCOUNT, bands: bandsOf(tasks, NOW), blocking: [], paused: [], sent: [], coach, pausing: undefined, more: 0, status: 'ok', readAt: NOW, now: NOW, ...over })
 const ui = (over: Partial<TasksUi> = {}): TasksUi => ({ view: 'today', folded: new Set(), label: null, adding: null, editing: new Map(), menu: null, done: new Set(), ...over })
-const menu = (over: Partial<Menu> = {}): Menu => ({ kind: 'date', to: { card: 'new' }, month: '2026-09-01', text: '', targets: null, agentType: null, ...over })
+const menu = (over: Partial<Menu> = {}): Menu => ({ kind: 'date', to: { card: 'new' }, month: '2026-09-01', text: '', isRepeatOpen: false, repeat: null, targets: null, agentType: null, ...over })
 const fields = { projectId: 'inbox', sectionId: '', labels: [] as string[], priority: 1, date: '', time: '', recurrence: '' }
 /** The names of the elements drawn, in order. */
 const names = (html: string, of = 't-') => [...html.matchAll(/data-f="([^"]+)"/g)].map(m => m[1]!).filter(n => n.startsWith(of))
@@ -144,4 +144,40 @@ test('a task goes to an open agent, a new one, or a new workspace once its agent
   assert.deepEqual(chosen(sendMenu(targets, 'codex', NOW)), ['Codex'])
   assert.match(sendMenu(null, null, NOW), /Reading/)
   assert.match(sendMenu({ agents: [], types: [], projects: [] }, null, NOW), /No agent to send it to/)
+})
+
+test("the date menu offers Todoist's repeats, worded from the chosen date", () => {
+  const offered = (html: string) => [...html.matchAll(/data-a="repeat" data-v="([^"]*)" data-day="([^"]*)"/g)].map(m => [m[1], m[2]])
+  const open = menu({ isRepeatOpen: true })
+  // Folded, the menu says how the task repeats and nothing more.
+  const folded = dateMenu({ ...fields, date: '2026-09-21', recurrence: 'every <3> days' }, menu(), NOW)
+  assert.match(folded, /Repeat<\/span><span class="e el"[^>]*>every &#60;3&#62; days</)
+  assert.deepEqual(offered(folded), [])
+  assert.deepEqual(offered(dateMenu({ ...fields, date: '2026-09-21' }, open, NOW)), [
+    ['every day', '2026-09-21'],
+    ['every monday', '2026-09-21'],
+    ['every weekday', '2026-09-21'],
+    ['every month on the 21st', '2026-09-21'],
+    ['every year on 21 September', '2026-09-21'],
+  ])
+  // Without a date they are worded from today.
+  assert.match(dateMenu(fields, open, NOW), /Every week on Wednesday.*Every month on the 16th.*Every year on 16 September/)
+  // A weekday repeat picked on a Saturday starts the Monday after.
+  assert.deepEqual(offered(dateMenu({ ...fields, date: '2026-09-19' }, open, NOW))[2], ['every weekday', '2026-09-21'])
+  for (const [date, rank] of [['2026-10-01', '1st'], ['2026-10-02', '2nd'], ['2026-10-03', '3rd'], ['2026-10-11', '11th'], ['2026-10-23', '23rd']]) assert.match(dateMenu({ ...fields, date: date! }, open, NOW), new RegExp(`on the ${rank}<`))
+})
+
+test('the repeat of a task is marked, else written in the field for other words, and can be stopped', () => {
+  const open = menu({ isRepeatOpen: true })
+  const custom = (html: string) => /data-in="repeat" value="([^"]*)"/.exec(html)![1]
+  const friday = dateMenu({ ...fields, date: '2026-09-18', recurrence: 'every friday' }, open, NOW)
+  assert.deepEqual([chosen(friday), custom(friday)], [['Every week on Friday'], ''])
+  assert.match(friday, /data-v="" data-day=""[^>]*><span>Does not repeat/)
+  // The hour its words say makes it no other repeat.
+  for (const said of ['every day at 9:00', 'Every day 9am']) assert.deepEqual(chosen(dateMenu({ ...fields, date: '2026-09-18', recurrence: said }, open, NOW)), ['Every day'])
+  const other = dateMenu({ ...fields, date: '2026-09-18', recurrence: 'every 3 days' }, open, NOW)
+  assert.deepEqual([chosen(other).includes('Every day'), custom(other)], [false, 'every 3 days'])
+  // What is being typed stays.
+  assert.equal(custom(dateMenu({ ...fields, recurrence: 'every day' }, menu({ isRepeatOpen: true, repeat: 'every 2' }), NOW)), 'every 2')
+  assert.ok(!dateMenu({ ...fields, date: '2026-09-18' }, open, NOW).includes('Does not repeat'))
 })
