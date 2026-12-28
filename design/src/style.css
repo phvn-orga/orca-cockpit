@@ -140,9 +140,9 @@ button.row:hover{background:var(--hov)}
 .ag{display:grid;grid-template-columns:15px minmax(0,1fr) auto 14px;gap:9px;align-items:center;width:100%;height:48px;padding:0 7px;border-radius:var(--r)}.ag .dot{justify-self:center}
 .ag:hover{background:var(--hov)}
 .ag b{display:block;font-weight:600}
-.ag small{display:block;font-size:12px;color:var(--mut)}
+.ag small{display:block;font-size:12px;color:var(--mut)}.ag .pj{color:var(--fg);font-weight:550}
 .ag .r{text-align:right;font-size:12px;color:var(--mut)}
-.ag .r em{display:block;font-style:normal;color:var(--c);font-weight:550}
+.ag .r em{display:block;max-width:96px;font-style:normal;color:var(--c);font-weight:550}
 .selc [role=listbox]::before{content:"";display:block;border-top:1px solid var(--line);margin:2px 6px}
 .wo{display:flex;align-items:center;gap:9px;padding:7px 10px;border-bottom:1px solid var(--line);color:inherit;text-decoration:none;transition:background-color var(--mo),color var(--mo)}
 .wo:hover{background:var(--hov)}.wo>svg{color:var(--mut)}.wo:hover>svg:last-child{color:var(--fg)}

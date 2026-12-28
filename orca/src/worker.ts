@@ -269,7 +269,7 @@ export default function activate(orca: OrcaWorkerApi, sources: typeof SOURCES = 
     if (context !== undefined && moves === before) focused = context?.workspaceId ?? ''
     if (list) {
       const open = list.workspaces.filter(w => w.id === focused || w.status?.terminalCount !== 0)
-      roster = new Map(await Promise.all(open.map(async w => [w.id, { name: w.name, agents: await agentsOf(w.id) }] as const)))
+      roster = new Map(await Promise.all(open.map(async w => [w.id, { name: w.name, project: w.project ?? null, agents: await agentsOf(w.id) }] as const)))
       for (const id of shown.keys()) if (!list.workspaces.some(w => w.id === id)) shown.delete(id)
       fronts = new Map([...fronts].filter(([id]) => list.workspaces.some(w => w.id === id)))
     }

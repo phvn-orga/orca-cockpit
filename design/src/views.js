@@ -3,7 +3,7 @@
 const OPEN=Object.fromEntries(['topics','subs','places','meld','t-late','t-now','t-later','t-up','procs'].map(k=>['g-'+k,1]));
 const S={draft:{},sent:{},replying:null,tp:'session',scn:'busy',theme:0,w:400,open:1,sel:'pay',x:{'pay:tp-2':1,'idx:tp-0':1,...OPEN},tile:null,tab:'today',tasks:T0(),reads:{'38:3':1,'38:5':1,'37:0':1,'37:2':1,'36:0':1,'36:1':1,'36:2':1,'35:0':1,'35:1':1},wk:null,pin:{},warm:'4h',by:'cpu',nt:null,ed:null,pop:null,set:null,rules:{block:['timed','recurring from 08:00','#Admin p1 from 09:00'],except:['@info','@flexible outside sun']},paused:0,toast:null,solved:{},rq:RQ0(),cache:41*60+18,bf:''};
 const ST={work:['var(--good)','Working'],wait:['var(--warn)','Needs you'],idle:['var(--mut)','Idle']};
-const agents=()=>S.scn=='first'?[]:Object.entries(AG).map(([k,a])=>{if(S.scn=='quiet')return[k,{...a,state:'idle',now:'Idle',tool:'',subs:[],topics:a.topics.filter(t=>t[1]!='awaiting'),places:a.places.map(p=>p.ck?{...p,ck:'ok',t:'4m 12s',jobs:p.jobs.map(j=>[j[0],'ok',j[2]||'2m 05s'])}:p)}];if(k=='idx'&&S.solved.ask)return[k,{...a,state:'work',now:'Running tools',tool:'Edit',since:'2s'}];return[k,a]});
+const agents=()=>S.scn=='first'?[]:Object.entries(AG).map(([k,a])=>{if(S.scn=='quiet')return[k,{...a,state:'idle',now:'Idle',subs:[],topics:a.topics.filter(t=>t[1]!='awaiting'),places:a.places.map(p=>p.ck?{...p,ck:'ok',t:'4m 12s',jobs:p.jobs.map(j=>[j[0],'ok',j[2]||'2m 05s'])}:p)}];if(k=='idx'&&S.solved.ask)return[k,{...a,state:'work',now:'Edit',since:'2s'}];return[k,a]});
 const ord={wait:0,work:1,idle:2};
 const cur=()=>{const l=agents();return l.find(a=>a[0]==S.sel)||l[0]};
 
@@ -124,8 +124,8 @@ const report1=w=>{const A=arts(w),key=A.filter(a=>a.k),rest=A.filter(a=>!a.k),n=
  return`<button class="bk" data-wk="" data-f="wk-back">${ic('chevron-right',14)}All reports</button><div class="wh"><div><span>Week ${w.w}</span><span class="v mu">${n?`${n} of ${A.length} unread`:'All read'}</span></div><p>${w.h}</p></div><h4>Start with</h4>${key.map(a=>art(a,1)).join('')}${[...new Set(rest.map(a=>a.s))].map(s=>`<h4>${s}</h4>${rest.filter(a=>a.s==s).map(a=>art(a)).join('')}`).join('')}${report(w)}`};
 const V={
 session(){const l=agents().sort((a,b)=>ord[a[1].state]-ord[b[1].state]),c=cur();if(!c)return`<div class="empty"><b>No session yet</b>Start <code>claude</code> in a terminal of Orca and it shows here.</div>`;
- const[k,a]=c;
- const item=([k,a],attr,end)=>{const[c,n]=ST[a.state];return`<button class="ag" style="--c:${c}" ${attr}>${a.state=='work'?'<i class="sp"></i>':'<i class="dot"></i>'}<span><b class="el">${a.title}</b><small class="el">${a.ws}${a.state=='idle'?'':` · ${a.now}${a.tool?': '+a.tool:''}`}</small></span><span class="r"><em>${n}</em>${a.since}</span>${end}</button>`};
+ const[k,a]=c,me=k;
+ const item=([k,a],attr,end)=>{const[c,n]=ST[a.state];return`<button class="ag" style="--c:${c}" ${attr}>${a.state=='work'?'<i class="sp"></i>':'<i class="dot"></i>'}<span><b class="el">${a.title}</b><small class="el"><span class="pj">${a.pj}</span> · ${a.ws}</small></span><span class="r"><em class="el">${k==me&&a.state!='idle'?a.now:n}</em>${a.since}</span>${end}</button>`};
  const others=l.filter(x=>x[0]!=k),o=!!S.x.pick;
  return`<div class="sel"><div class="selc${o?' o':''}">${item(c,`data-x="pick" data-f="pick" aria-haspopup="listbox" aria-expanded="${o}"`,chev)}${o?`<div role="listbox" aria-label="Sessions">${others.map(x=>item(x,`data-ag="${x[0]}" data-f="ag-${x[0]}" role="option"`,'<span></span>')).join('')}</div>`:''}</div></div>${detail(k,a)}`},
 tasks(){if(S.scn=='first')return`<div class="empty"><b>Connect Todoist</b>Put your API token in <code>~/.config/todoist/api-token</code>, readable by you alone. Tasks show within a minute.</div>`;

@@ -88,7 +88,7 @@ export const agent = (sessionId: string | null, over: Partial<AgentRow> = {}): A
   ...over,
 })
 
-export const roster = (workspaces: Record<string, AgentRow[]>): Roster => new Map(Object.entries(workspaces).map(([id, agents]) => [id, { name: `Name of ${id}`, agents }]))
+export const roster = (workspaces: Record<string, AgentRow[]>): Roster => new Map(Object.entries(workspaces).map(([id, agents]) => [id, { name: `Name of ${id}`, project: `Project of ${id}`, agents }]))
 
 export const wait = (ms = 0) => new Promise<void>(done => setTimeout(done, ms))
 
