@@ -41,6 +41,7 @@ test('in Orca the whole state is posted under the token, and one poll is held', 
     cache: null,
     topics: [],
     approvals: [],
+    compactions: [],
     context: { percent: null, tokens: null, window: 200_000, categories: [] },
     usage: { tokens: { input: 0, output: 0, cacheWrite: 0, cacheRead: 0 }, usd: null },
     quotas: null,
@@ -226,6 +227,19 @@ test('an action whose mod is absent is refused in words', async ($, on) => {
   await $.session.start(START)
   await w.ask({ type: 'askAgain' })
   expect((await w.state()).refusal?.reason).toMatch(/^The auto-model mod did not answer: /)
+})
+
+test('the compactions of the conversation are posted as they change', { plugins: MODS }, async ($, on) => {
+  const w = world(on)
+  await $.session.start(START)
+  expect((await w.state()).compactions).toEqual([])
+  const known = { at: 10, by: 'mod', mod: 'auto-model', tokensBefore: 412_000, tokensAfter: null, modelBefore: 'claude-opus-5-6', modelAfter: null, asked: null, note: 'the plan', next: null, files: ['/work/app/a.ts'] }
+  const recorded = { ...known, session: 's1', cwd: '/work/app' }
+  await says($, 'context-guard', [recorded])
+  expect((await w.state()).compactions).toEqual([known])
+  const { mod: _, ...typed } = recorded
+  await says($, 'context-guard', [{ ...recorded, tokensAfter: 48_000, modelAfter: 'claude-opus-5-6' }, { ...typed, at: 20, by: 'person' }])
+  expect((await w.state()).compactions).toEqual([{ ...known, tokensAfter: 48_000, modelAfter: 'claude-opus-5-6' }, { ...known, at: 20, by: 'person', mod: null }])
 })
 
 test('the requests that wait are posted, and an answer goes to the approvals mod', { plugins: MODS }, async ($, on) => {

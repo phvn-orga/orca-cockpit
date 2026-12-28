@@ -149,6 +149,10 @@ export const register: Register = (on, options) => {
     changed($)
     return next(e)
   })
+  on('state.set', { plugin: 'context-guard', key: 'compactions' }, async ($, e, next) => {
+    changed($)
+    return next(e)
+  })
   on('state.set', { plugin: 'coach', key: 'gate' }, async ($, e, next) => {
     changed($)
     return next(e)

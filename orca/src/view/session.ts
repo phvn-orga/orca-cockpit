@@ -3,7 +3,7 @@
 // data is left out. HTML text only.
 
 import type { Asked } from '../asked'
-import type { ContextCategory, FileChange, ModelName, PlaceFile, SessionAgent, SessionCache, SessionDecision, SessionHeld, SessionTopic, WorkSize } from '../api'
+import type { ContextCategory, FileChange, ModelName, PlaceFile, SessionAgent, SessionCache, SessionCompaction, SessionDecision, SessionHeld, SessionTopic, WorkSize } from '../api'
 import { MODELS } from '../api'
 import { capital, clock, compact, countdown, dayClock, esc, modelName, pastClock, plural, size, spent } from '../format'
 import { icon } from '../icons'
@@ -204,20 +204,83 @@ export const contextRows = (categories: readonly ContextCategory[], window: numb
     .sort((a, b) => b.tokens - a.tokens)
     .map(c => ({ name: c.name, tokens: c.tokens, share: (c.tokens / window) * 100, color: CATEGORY_COLOR[c.id ?? ''] ?? 'color-mix(in srgb, var(--mut) 60%, var(--bg))' }))
 
-function context(v: SessionView, ui: SessionUi) {
+const ASKER: Record<Exclude<SessionCompaction['by'], 'mod'>, [name: string, said: string]> = {
+  agent: ['The agent', 'by the agent'],
+  person: ['You', 'by you'],
+  engine: ['Claude Code', 'by Claude Code'],
+  unknown: ['<span class="mu">Unknown</span>', 'asker unknown'],
+}
+const UNKNOWN = '<span class="mu">unknown</span>'
+
+/** From one value to the other, each in words or unknown. */
+const change = (before: string | null, after: string | null) => {
+  const [from, to] = [before, after].map(v => (v === null ? UNKNOWN : `<b>${esc(v)}</b>`))
+  return `<span class="szs">${from}<span class="mu">→</span>${to}</span>`
+}
+const orUnknown = <T>(value: T | null, text: (value: T) => string) => (value === null ? null : text(value))
+/** Where a size stands on the window's scale; one made on a larger window stops at its end. */
+const along = (tokens: number, window: number) => `${Math.min(100, (tokens / window) * 100).toFixed(1)}%`
+
+/** What closed says of the last compaction: `Compacted 14:32 by the agent, from 412k`. */
+const compactedText = (c: SessionCompaction, now: number) =>
+  `Compacted ${pastClock(c.at, now)}${c.by === 'unknown' ? ', ' : ' '}${c.by === 'mod' ? `by ${c.mod ?? 'a mod'}` : ASKER[c.by][1]}, ${c.tokensBefore === null ? 'size unknown' : `from ${compact(c.tokensBefore)}`}`
+
+/** A note too long to show whole at once. */
+const isLong = (note: string) => note.length > 320 || note.split('\n').length > 6
+
+function noteOf(c: SessionCompaction, key: string, isOpen: IsOpen) {
+  if (!c.note.trim()) return '<p class="mu">No note</p>'
+  if (!isLong(c.note)) return `<p class="nt">${esc(c.note)}</p>`
+  const isWhole = isOpen(key)
+  return `<div><p class="nt${isWhole ? '' : ' cut'}">${esc(c.note)}</p>${fold(isWhole, key, isWhole ? 'Show less' : 'Show the whole note', '', 'mre')}</div>`
+}
+
+function compaction(c: SessionCompaction, v: SessionView, isOpen: IsOpen, window: number | null, now: number) {
+  const key = `${v.sessionId}:compaction:${c.at}`
+  const isSame = c.modelBefore !== null && c.modelBefore === c.modelAfter
+  const models = isSame ? `<span><b>${esc(modelName(c.modelBefore!))}</b>, unchanged</span>` : change(orUnknown(c.modelBefore, modelName), orUnknown(c.modelAfter, modelName))
+  const files = c.files.map(path => fileRow(path, v.isEnded ? '' : `data-a="file" data-v="${esc(path)}" data-f="${esc(`cf-${c.at}-${path}`)}"`, path, `${path}. Open`))
+  const bars = window === null ? '' : [c.tokensBefore === null ? '' : `<i style="width:${along(c.tokensBefore, window)}"></i>`, c.tokensAfter === null ? '' : `<u style="width:${along(c.tokensAfter, window)}"></u>`].join('')
+  return fold(
+    isOpen(key),
+    key,
+    `<time>${pastClock(c.at, now)}</time><span class="el">${c.by === 'mod' ? esc(c.mod ?? 'A mod') : ASKER[c.by][0]}</span>${change(orUnknown(c.tokensBefore, compact), orUnknown(c.tokensAfter, compact))}${chevron}${bars && `<span class="cbr">${bars}</span>`}`,
+    `<div class="pd cpd"><div class="kv">Model${models}</div>${c.asked ? `<p class="mu">${esc(`Asked for ${modelName(c.asked.model)}: ${c.asked.reason.replace(/\.$/, '')}.`)}</p>` : ''}` +
+      `<h4>Told to keep</h4>${noteOf(c, `${key}:note`, isOpen)}` +
+      (c.next ? `<h4>Left to do</h4><p class="nt">${esc(c.next)}</p>` : '') +
+      (files.length ? `<h4>Files written in that turn</h4><div>${listed(files, `${key}:files`, isOpen)}</div>` : '') +
+      '</div>',
+    'pick cpn',
+  )
+}
+
+function context(v: SessionView, ui: SessionUi, now: number) {
   const c = v.state?.context
-  if (!c || c.percent === null) return ''
-  const rows = c.window ? contextRows(c.categories, c.window) : []
-  const percent = Math.round(c.percent)
-  const stack = rows.length ? rows.map(r => `<i style="--c:${r.color};width:${r.share.toFixed(2)}%" ${tip(`${r.name}: ${compact(r.tokens)} tokens`)}></i>`).join('') : `<i style="--c:var(--s1);width:${c.percent}%"></i>`
+  const compactions = [...(v.state?.compactions ?? [])].reverse()
+  const last = compactions[0]
+  // From a compaction to the next response the size is unknown: the history stays.
+  if (!c || (c.percent === null && !last)) return ''
+  // The breakdown read before a compaction is no longer what fills the window.
+  const rows = c.window && c.percent !== null ? contextRows(c.categories, c.window) : []
+  const percent = c.percent === null ? null : Math.round(c.percent)
+  const stack = rows.length ? rows.map(r => `<i style="--c:${r.color};width:${r.share.toFixed(2)}%" ${tip(`${r.name}: ${compact(r.tokens)} tokens`)}></i>`).join('') : `<i style="--c:var(--s1);width:${c.percent ?? 0}%"></i>`
   const of = c.tokens !== null && c.window !== null ? `${compact(c.tokens)} of ${compact(c.window)}` : ''
-  const inner = `<span class="cxh"><b>Context</b><span class="v">${of}<b>${percent}%</b></span>${rows.length ? chevron : ''}</span><span class="stk">${stack}</span>`
-  if (!rows.length || !c.window) return `<div class="cx">${inner}</div>`
-  const free = c.tokens === null ? null : Math.max(0, c.window - c.tokens)
+  const figure = percent === null ? `<span class="v mu">${v.isEnded ? 'Size unknown' : 'Size known at the next response'}</span>` : `<span class="v">${of}<b>${percent}%</b></span>`
+  const bar = `<span class="stk">${percent === null ? '' : stack}</span>`
+  const mark = last && last.tokensBefore !== null && c.window ? `<u style="left:${along(last.tokensBefore, c.window)}"></u>` : ''
+  const inner =
+    `<span class="cxh"><b>Context</b>${figure}${rows.length || last ? chevron : ''}</span>` +
+    (last ? `<span class="stw">${bar}${mark}</span><span class="cap">${esc(compactedText(last, now))}</span>` : bar)
+  if (!rows.length && !last) return `<div class="cx">${inner}</div>`
+  const free = c.tokens === null || c.window === null ? null : Math.max(0, c.window - c.tokens)
   const line = (color: string, name: string, tokens: number, share: number, cls = '') => `<i style="--c:${color}"></i><span class="el ${cls}">${esc(name)}</span><b>${compact(tokens)}</b><span>${share.toFixed(1)}%</span>`
-  const legend = rows.map(r => line(r.color, r.name, r.tokens, r.share)).join('') + (free === null ? '' : line('var(--fill)', 'Free', free, (free / c.window) * 100, 'mu'))
+  const legend = rows.map(r => line(r.color, r.name, r.tokens, r.share)).join('') + (free === null || !c.window ? '' : line('var(--fill)', 'Free', free, (free / c.window) * 100, 'mu'))
+  const history = last
+    ? `<h4>Compactions</h4><div${compactions.some(d => pastClock(d.at, now) !== clock(d.at)) ? ' class="days"' : ''}>${listed(compactions.map(d => compaction(d, v, ui.isOpen, c.window, now)), `${v.sessionId}:compactions`, ui.isOpen)}</div>${rows.length ? '<h4>What fills it now</h4>' : ''}`
+    : ''
   const key = `${v.sessionId}:context`
-  return fold(ui.isOpen(key), key, inner, `<div class="box"><div class="lg">${legend}</div></div>`, 'cx', `aria-label="Context ${percent} percent, what fills it"`)
+  const label = `Context ${percent === null ? 'size unknown' : `${percent} percent`}, ${last ? compactedText(last, now) : 'what fills it'}`
+  return fold(ui.isOpen(key), key, inner, `<div class="box">${history}${rows.length ? `<div class="lg">${legend}</div>` : ''}</div>`, 'cx', `aria-label="${esc(label)}"`)
 }
 
 // ---- Its places ----
@@ -579,7 +642,7 @@ function costs(v: SessionView, ui: SessionUi, now: number) {
 export const sessionTab = (live: Live, todo: Todo, ui: SessionUi, now: number) => {
   const v = live.session
   if (!v) return empty('No session yet', 'Start <code>claude</code> in a terminal of Orca and it shows here.')
-  const card = (live.work ? work(live.work, ui.isOpen('epic')) : '') + sentTasks(v, live, todo) + model(v, ui, now) + context(v, ui)
+  const card = (live.work ? work(live.work, ui.isOpen('epic')) : '') + sentTasks(v, live, todo) + model(v, ui, now) + context(v, ui, now)
   return (
     `${picker(v, live.sessions, ui.isOpen('picker'), now)}<div${v.isEnded ? ' class="ended"' : ''} data-f="detail">${card && `<div class="eng">${card}</div>`}` +
     (v.state ? '' : empty('Nothing from this session yet', 'It sends its data through the orca-cockpit plugin of Claude Code. If this stays, install the plugin there and start the session again.')) +

@@ -8,11 +8,12 @@ import { pathToFileURL } from 'node:url'
 
 import type { SessionState } from './api'
 
-/** A file as the panel names it: by its place in the state, null for a temporary one. */
+/** A file as the panel names it: by its place in the state, null for one the state has by its whole path (temporary, or written before a compaction). */
 export type FileRef = { place: string | null; path: string; isStaged: boolean }
 
 export type FoundFile = {
   path: string
+  isTemporary: boolean
   /** In a git worktree, with changes git tells: what Orca draws a diff of. */
   hasDiff: boolean
   isStaged: boolean
@@ -21,12 +22,17 @@ export type FoundFile = {
 
 /** The file of `state` that `ref` names, or null: the panel never sends a path of its own. */
 export function fileOf(state: SessionState, { place, path, isStaged }: FileRef): FoundFile | null {
-  if (place === null) return state.temporary?.files.includes(path) ? { path, hasDiff: false, isStaged: false, isDeleted: false } : null
+  if (place === null) {
+    const isTemporary = state.temporary?.files.includes(path) ?? false
+    const isKnown = isTemporary || state.compactions?.some(c => c.files.includes(path))
+    return isKnown ? { path, isTemporary, hasDiff: false, isStaged: false, isDeleted: false } : null
+  }
   const file = state.places.find(p => p.path === place)?.files?.find(f => f.path === path && f.isStaged === isStaged)
   // A folder git does not look into has nothing to open.
   if (!file || file.path.endsWith('/')) return null
   return {
     path: `${place.replace(/[/\\]+$/, '')}/${file.path}`,
+    isTemporary: false,
     hasDiff: file.change !== 'written' && file.change !== 'untracked',
     isStaged: file.isStaged,
     isDeleted: file.change === 'deleted',

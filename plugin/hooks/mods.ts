@@ -3,12 +3,13 @@
 
 import type { AgentInfo, ConfigRow, PluginState, ShapedValue } from 'claude-code'
 
-import type { SessionAgent, SessionApproval, SessionAutoModel, SessionCache, SessionCoach, SessionTopic } from './api'
+import type { SessionAgent, SessionApproval, SessionAutoModel, SessionCache, SessionCoach, SessionCompaction, SessionTopic } from './api'
 
 type Topics = PluginState['topics']['register']
 type Requests = PluginState['approvals']['requests']
 type Picker = ShapedValue<PluginState['auto-model']['picker']>
 type KeepWarm = PluginState['cache-keeper']['keepWarm']
+type Compactions = PluginState['context-guard']['compactions']
 type Gate = ShapedValue<PluginState['coach']['gate']>
 
 /** The context past which auto-model keeps the running model: its own constant, which it does not publish. */
@@ -104,6 +105,22 @@ export const cacheFrom = (k: KeepWarm): SessionCache => ({
   expiresAt: k.cache?.expiresAt ?? null,
   ttl: k.cache?.ttl ?? null,
 })
+
+/** Every compaction context-guard publishes for the conversation, oldest first as it has them. */
+export const compactionsFrom = (compactions: Compactions | undefined): SessionCompaction[] =>
+  (compactions ?? []).map(({ at, by, mod, tokensBefore, tokensAfter, modelBefore, modelAfter, asked, note, next, files }) => ({
+    at,
+    by,
+    mod: mod ?? null,
+    tokensBefore,
+    tokensAfter,
+    modelBefore,
+    modelAfter,
+    asked,
+    note,
+    next,
+    files,
+  }))
 
 /** The coach, from its gate (absent before its first reading) and its rows of `/config`; null without them, the coach not being there. */
 export function coachFrom(gate: Gate | undefined, rows: readonly ConfigRow[]): SessionCoach | null {

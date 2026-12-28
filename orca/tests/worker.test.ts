@@ -401,6 +401,10 @@ test('what goes to the panel fits what Orca posts', () => {
   const sent = forPanel({ ...EMPTY_LIVE, reads: { at: 1, reports: ['2026-50', '2026-52', '2026-51'].map(report) }, session })
   assert.ok(Buffer.byteLength(JSON.stringify(sent)) <= POST_MAX)
   assert.deepEqual([sent.reads!.reports.map(r => r.week), sent.session!.state!.autoModel!.history.length], [['2026-52'], 20])
+  const compactions = Array.from({ length: 80 }, (_, at) => ({ at, by: 'agent' as const, mod: null, tokensBefore: null, tokensAfter: null, modelBefore: null, modelAfter: null, asked: null, note: 'x'.repeat(8000), next: null, files: [] }))
+  const noted = forPanel({ ...EMPTY_LIVE, session: { ...session, state: entry({ compactions }).state } })
+  assert.ok(Buffer.byteLength(JSON.stringify(noted)) <= POST_MAX)
+  assert.deepEqual(noted.session!.state!.compactions!.map(c => c.at), Array.from({ length: 20 }, (_, i) => 60 + i))
   const light = { ...EMPTY_LIVE, session: { ...session, state: entry().state } }
   assert.deepEqual(forPanel(light), light)
 })
@@ -478,6 +482,7 @@ onWorker('a file the panel names opens its diff or itself in the workspace that 
       place({ path: outside, branch: null, isCurrent: false, files: [file('notes.sh', 'written'), file('mockup.html', 'written'), file('gone.md', 'deleted')] }),
     ],
     temporary: { files: [join(outside, 'notes.sh')], folders: [] },
+    compactions: [{ at: 1, by: 'agent', mod: null, tokensBefore: null, tokensAfter: null, modelBefore: null, modelAfter: null, asked: null, note: '', next: null, files: ['/w/w2/written.ts'] }],
   })
   const open = (at: string | null, path: string, isStaged = false) => w.worker.request('openFile', { sessionId: 'a', place: at, path, isStaged })
   w.ran.length = 0
@@ -489,6 +494,10 @@ onWorker('a file the panel names opens its diff or itself in the workspace that 
     'file open /w/w1/new.ts --focus --worktree w1',
     'file diff /w/w2/b.ts --focus --worktree w2',
   ])
+  // Written before a compaction: named by its whole path, and no other path opens.
+  w.ran.length = 0
+  assert.deepEqual([await open(null, '/w/w2/written.ts'), await open(null, '/w/w2/other.ts')], [{ ok: true }, { ok: false }])
+  assert.deepEqual(opened(), ['file open /w/w2/written.ts --focus --worktree w2'])
 
   w.ran.length = 0
   assert.deepEqual([await open(outside, 'notes.sh'), await open(null, join(outside, 'notes.sh'))], [{ ok: true }, { ok: true }])
