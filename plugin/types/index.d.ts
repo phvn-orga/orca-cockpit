@@ -9,10 +9,20 @@ export type OrcaCockpitTotals = {
   tokens: { input: number; output: number; cacheWrite: number; cacheRead: number } | null
 }
 
+/** A background task of the main thread that still runs, as far as the companion heard. */
+export type OrcaCockpitTask = {
+  id: string
+  /** What the call said it does, else its command. */
+  name: string
+  /** When it stops by itself (ms); null when it does not say. */
+  endsAt: number | null
+}
+
 declare module 'claude-code' {
   interface PluginState {
     'orca-cockpit': {
       totals: OrcaCockpitTotals
+      tasks: OrcaCockpitTask[]
     }
   }
 }

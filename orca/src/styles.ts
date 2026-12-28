@@ -185,16 +185,19 @@ button.row:hover { background: var(--hov); }
 
 /* Session: which one, and the menu that changes it */
 .sel { position: relative; height: 56px; margin-bottom: 12px; }
+.sel.tall { height: 74px; }
 .selc { position: absolute; inset: 0 0 auto; padding: 3px; border: 1px solid var(--line2); border-radius: var(--rl); background: var(--bg); }
 .selc.o { z-index: 4; background: var(--pop); box-shadow: 0 14px 28px -10px rgb(0 0 0 / .45); }
 .selc [role=listbox] { max-height: 60vh; overflow-y: auto; scrollbar-width: thin; }
 .selc [role=listbox]::before { content: ""; display: block; border-top: 1px solid var(--line); margin: 2px 6px; }
 .ag { display: grid; grid-template-columns: 15px minmax(0, 1fr) auto 14px; gap: 9px; align-items: center; width: 100%; height: 48px; padding: 0 7px; border-radius: var(--r); transition: background-color var(--mo); }
+.ag:has(.bg) { height: 66px; }
 button.ag:hover { background: var(--hov); }
 .ag :is(.dot, .sp) { justify-self: center; }
 .ag .sp { color: var(--c); }
 .ag b { display: block; font-weight: 600; }
 .ag small { display: block; font-size: 12px; color: var(--mut); }
+.ag .bg { display: flex; align-items: center; gap: 5px; }
 .ag .pj { color: var(--fg); font-weight: 550; }
 .ag .r { text-align: right; font-size: 12px; color: var(--mut); }
 .ag .r em { display: block; max-width: 96px; font-style: normal; color: var(--c); font-weight: 550; }

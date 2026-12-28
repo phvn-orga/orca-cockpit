@@ -32,6 +32,8 @@ export type World = {
     turns: number
     /** The engine's verdict on a call. */
     decision: 'allow' | 'ask'
+    /** What a tool answers. */
+    result: object
     /** What the engine answers, whole. */
     usage: object
     agents: object[]
@@ -74,6 +76,7 @@ export function world(on: On, given: Partial<World['now']> = {}): World {
     status: 204,
     turns: 0,
     decision: 'allow',
+    result: {},
     usage: { startedAt: NOW, context: { window: 200_000 }, rateLimits: [] },
     agents: [],
     config: { 'coach.block': 'timed', 'coach.except': '' },
@@ -136,7 +139,7 @@ export function world(on: On, given: Partial<World['now']> = {}): World {
   on('turn.start', (_, e) => ({ turnId: e.turnId }))
   on('turn.complete', () => ({ text: '' }))
   on('tool.check', () => ({ decision: now.decision }) as never)
-  on('tool.run', () => ({ result: {} }) as never)
+  on('tool.run', () => ({ result: now.result }) as never)
   on('turn.step', async function* (_, e) {
     return { turnId: e.turnId, index: e.index, answer: '', toolUses: [] } as never
   })

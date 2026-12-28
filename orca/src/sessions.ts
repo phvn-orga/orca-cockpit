@@ -108,12 +108,15 @@ export const sessionsOf = (roster: Roster, focused: string, entries: Entries, fr
       const e = a.sessionId ? entries.get(a.sessionId) : undefined
       // Orca names Claude Code `claude`; a session that posts to the API is one whatever Orca calls it.
       if (!a.sessionId || e?.isEnded || (a.agent !== 'claude' && !e)) continue
+      const background = e?.state.background ?? []
       sessions.push({
         sessionId: a.sessionId,
         title: e?.state.title ?? a.title ?? 'Claude Code',
         workspace: name,
         project,
-        agentState: a.state,
+        // Orca says `working` of a session that only keeps a server up.
+        agentState: a.state === 'working' && background.length > 0 ? 'done' : a.state,
+        background,
         stateStartedAt: a.stateStartedAt,
         activeAt: Math.max(a.stateStartedAt, e?.state.turn?.startedAt ?? 0),
         focus: e?.state.focus ?? null,
