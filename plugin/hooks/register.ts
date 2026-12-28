@@ -10,6 +10,7 @@
 
 import type { EngineInterface, Register } from 'claude-code'
 
+import { TASK_TOOLS, rowQueued, taskToolRan } from './background'
 import { DEBOUNCE_MS, SLOW_MS, changed, close, isShownInPanel, open, replyRefused } from './link'
 import { placesMayHaveChanged } from './places'
 import { readReports } from './reads'
@@ -88,6 +89,19 @@ export const register: Register = (on, options) => {
       changed($, e.agentId === undefined ? DEBOUNCE_MS : SLOW_MS)
     }
     return result
+  })
+  on('tool.run', { tool: [...TASK_TOOLS] }, async ($, e, next) => {
+    const result = await next(e)
+    if (e.agentId === undefined && (await workspaceOf($))) {
+      await taskToolRan($, e.tool, e, result.result)
+      changed($)
+    }
+    return result
+  })
+  // Named by its door: the engine tells the conversation of a hook on every row that a mod before it passed over.
+  on('session.append', { door: 'queue' }, async ($, e, next) => {
+    if ((await workspaceOf($)) && (await rowQueued($, e.message.content))) changed($)
+    return next(e)
   })
   // The two dialogs a call opens, passed on as they are.
   on('ui.render', { component: 'Ask' }, async ($, e, next) => {

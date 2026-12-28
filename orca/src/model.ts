@@ -202,7 +202,10 @@ export type SessionChoice = {
   workspace: string
   /** The Orca project the workspace belongs to; null for a folder that belongs to none. */
   project: string | null
+  /** Orca's word, but `done` for a session it calls working when only background tasks run there. */
   agentState: AgentState
+  /** The background tasks that still run in a session that waits for the person. */
+  background: string[]
   stateStartedAt: number
   activeAt: number
   focus: TerminalFocus | null

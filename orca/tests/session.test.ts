@@ -41,6 +41,20 @@ test('each session names its project, then its workspace, and the one shown says
   assert.deepEqual(named(null, 'All the shop'), [shown, ['All the shop', 'Working']])
 })
 
+test('a session that waits names what still runs in the background, all of it in the tooltip', () => {
+  const idle = { turn: { isRunning: false, startedAt: null, tool: null } }
+  const background = ['Local web server', 'Watch <logs>']
+  const other = choiceOf(now, { sessionId: 's2', agentState: 'done', background: ['Preview'] })
+  const html = sessionTab({ ...live, session: withState(idle, { agentState: 'done', background }), sessions: [choiceOf(now), other] }, EMPTY_TODO, ui({ isOpen: key => key === 'picker' }), now)
+  assert.deepEqual([...html.matchAll(/<small class="bg" data-tip="(.*?)">.*?<span class="el">(.*?)<\/span>/g)].map(m => [m[1], m[2]]), [
+    ['Still run in the background: Local web server, Watch &#60;logs&#62;', 'Local web server, Watch &#60;logs&#62;'],
+    ['Still runs in the background: Preview', 'Preview'],
+  ])
+  assert.ok(html.includes('<div class="sel tall">') && html.includes('>Idle</em>'))
+  // Its next turn runs, or it is over: the tasks are not what it does.
+  for (const over of [{}, { isEnded: true }]) assert.ok(!draw(withState({}, { agentState: 'done', background, ...over }), ui(), { sessions: [] }).includes('class="bg"'))
+})
+
 test('names the full model when auto-model applied its family, and the family it applied else', () => {
   assert.equal(modelOf(view(now)).model, 'claude-opus-5-6')
   const held = autoModel(now, { applied: { model: 'haiku', effort: 'low', source: 'auto' } })

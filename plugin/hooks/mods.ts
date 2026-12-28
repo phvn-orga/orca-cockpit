@@ -15,7 +15,7 @@ type Gate = ShapedValue<PluginState['coach']['gate']>
 /** The context past which auto-model keeps the running model: its own constant, which it does not publish. */
 const SWITCH_CONTEXT_LIMIT = 40_000
 
-const RUNNING: readonly AgentInfo['status'][] = ['pending', 'running', 'waiting']
+export const RUNNING: readonly AgentInfo['status'][] = ['pending', 'running', 'waiting']
 
 export const topicsFrom = (register: Topics | undefined): SessionTopic[] =>
   (register ?? []).map(t => ({

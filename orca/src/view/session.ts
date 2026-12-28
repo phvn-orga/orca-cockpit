@@ -55,10 +55,15 @@ export const activityOf = (v: SessionView): Activity => {
 /** The project, then the workspace; once when both have the same name. */
 const namesOf = ({ project, workspace }: SessionChoice) => (project === null || project === workspace ? `<span class="pj">${esc(workspace)}</span>` : `<span class="pj">${esc(project)}</span> · ${esc(workspace)}`)
 
+/** The background tasks on one line, cut when they are too many for it; the tooltip has them all. */
+const tasksLine = (names: readonly string[]) => `<small class="bg" ${tip(`Still ${names.length === 1 ? 'runs' : 'run'} in the background: ${names.join(', ')}`)}>${icon('terminal', 12)}<span class="el">${esc(names.join(', '))}</span></small>`
+
+const hasTasksLine = (c: SessionChoice, a: Activity) => a.state === 'done' && c.background.length > 0
+
 const agentRow = (c: SessionChoice, a: Activity, now: number, end: string) => {
   const [label, color] = a.state === 'ended' ? ['Ended', 'var(--mut)'] : STATE[a.state]
   return (
-    `${a.state === 'working' ? spinner() : dot(color)}<span><b class="el">${esc(c.title)}</b><small class="el">${namesOf(c)}</small></span>` +
+    `${a.state === 'working' ? spinner() : dot(color)}<span><b class="el">${esc(c.title)}</b><small class="el">${namesOf(c)}</small>${hasTasksLine(c, a) ? tasksLine(c.background) : ''}</span>` +
     `<span class="r"><em class="el">${esc(a.doing || label)}</em>${a.since === null ? '' : spent(now - a.since)}</span>${end}`
   )
 }
@@ -72,11 +77,12 @@ function picker(v: SessionView, sessions: readonly SessionChoice[], isOpen: bool
   const mine = activityOf(v)
   const others = sessions.filter(s => s.sessionId !== v.sessionId).sort((a, b) => ORDER[a.agentState] - ORDER[b.agentState])
   const style = `style="--c:${colorOf(mine)}"`
-  if (!others.length) return `<div class="sel"><div class="selc"><div class="ag" ${style}>${agentRow(v, mine, now, '')}</div></div></div>`
+  const sel = `sel${hasTasksLine(v, mine) ? ' tall' : ''}`
+  if (!others.length) return `<div class="${sel}"><div class="selc"><div class="ag" ${style}>${agentRow(v, mine, now, '')}</div></div></div>`
   const option = (s: SessionChoice) =>
     `<button class="ag" role="option" aria-selected="false" style="--c:${STATE[s.agentState][1]}" data-a="session" data-v="${esc(s.sessionId)}" data-f="ag-${esc(s.sessionId)}">${agentRow(s, { state: s.agentState, doing: '', since: s.stateStartedAt }, now, '<span></span>')}</button>`
   return (
-    `<div class="sel"><div class="selc${isOpen ? ' o' : ''}">` +
+    `<div class="${sel}"><div class="selc${isOpen ? ' o' : ''}">` +
     fold(isOpen, 'picker', agentRow(v, mine, now, chevron), `<div role="listbox" aria-label="Other sessions">${others.map(option).join('')}</div>`, 'ag', `aria-haspopup="listbox" ${style}`) +
     '</div></div>'
   )

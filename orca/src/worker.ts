@@ -226,7 +226,7 @@ export default function activate(orca: OrcaWorkerApi, sources: typeof SOURCES = 
     cli,
     about(sessionId) {
       const state = entries.get(sessionId)?.state
-      return { title: state?.title ?? null, isAsking: !!state?.question }
+      return { title: state?.title ?? null, isAsking: !!state?.question, said: state }
     },
     onChange: publish,
     notice,
