@@ -267,3 +267,25 @@ test('deletes a task', async () => {
   assert.deepEqual([m.writes(), m.told()], [[['DELETE', '/tasks/t1', undefined]], 1])
   await m.done()
 })
+
+test('a picked repeat goes as its words, then the hour on the date; stopped, the date is written alone', async () => {
+  const m = await mock(withDue({ date: '2026-12-22', string: 'every day', is_recurring: true }))
+  const was = task({ id: 't1', due: '2026-12-22T09:00:00' })
+  await m.todoist.updateTask('t1', { due: { date: '2026-12-22', time: '09:00', recurrence: 'every day' } }, was)
+  const [first, second] = m.writes() as Write[]
+  assert.deepEqual(first, ['POST', '/tasks/t1', { due_string: 'every day' }])
+  assert.equal(second![2].commands[0].args.due.date, '2026-12-22T09:00:00')
+  await m.todoist.updateTask('t1', { due: { date: '2026-12-22', time: '', recurrence: '' } }, task({ isRecurring: true, recurrence: 'every day', due: '2026-12-22' }))
+  assert.deepEqual(m.writes().slice(2), [['POST', '/tasks/t1', { due_date: '2026-12-22' }]])
+  await m.done()
+})
+
+test('words that set their own first day still take the hour asked for, on that day', async () => {
+  const m = await mock(withDue({ date: '2026-12-24', string: 'every 3 days', is_recurring: true }))
+  const due = { date: '', time: '09:00', recurrence: 'every 3 days' }
+  await m.todoist.updateTask('t1', { due }, task())
+  await m.todoist.addTask({ content: 'Water', projectId: null, sectionId: null, labels: [], priority: 1, due })
+  const moved = (m.writes() as Write[]).filter(w => w[1] === '/sync').map(w => w[2].commands[0].args.due.date)
+  assert.deepEqual(moved, ['2026-12-24T09:00:00', '2026-12-24T09:00:00'])
+  await m.done()
+})

@@ -152,6 +152,9 @@ export const dueFields = (due: Due | null, lang: string | null = null): Record<s
 /** Whether a task's due date already is the day and hour `due` asks for. */
 const isAt = (task: Task | null, due: Due) => !due.date || task?.due === due.date + suffixOf(due.time) || (!due.time && task?.due?.slice(0, 10) === due.date)
 
+/** The day a repeat starts on: the one asked for, else, to set an hour on, the one its words gave. */
+const startOf = (task: Task | null, due: Due) => due.date || (due.time ? (task?.due?.slice(0, 10) ?? '') : '')
+
 /** The parts of the account the worker reads, as the sync API names them. */
 const PARTS = ['items', 'projects', 'sections', 'labels'] as const
 type Part = (typeof PARTS)[number]
@@ -303,7 +306,10 @@ export function createTodoist({ fetcher = fetch, onWrite = () => {} }: Deps = {}
           }),
         )
         // A repeat's words set its next date: the day asked for comes after. Without an hour picked, the one the words gave stays.
-        if (created && task.due?.recurrence && !isAt(created, task.due)) await moveDue(created.id, task.due.date, task.due.time || undefined)
+        if (created && task.due?.recurrence) {
+          const due = { ...task.due, date: startOf(created, task.due) }
+          if (!isAt(created, due)) await moveDue(created.id, due.date, due.time || undefined)
+        }
         return created
       }),
 
@@ -333,8 +339,9 @@ export function createTodoist({ fetcher = fetch, onWrite = () => {} }: Deps = {}
           isChanged = true
         }
         const dropsHour = keepsRepeat && !due.time && !!now?.due && now.due.length > 10
-        if (due?.recurrence && due.date && (dropsHour || !isAt(now, due))) {
-          if (!(await moveDue(id, due.date, keepsRepeat ? due.time : due.time || undefined))) return false
+        const day = due?.recurrence ? startOf(now, due) : ''
+        if (due && day && (dropsHour || !isAt(now, { ...due, date: day }))) {
+          if (!(await moveDue(id, day, keepsRepeat ? due.time : due.time || undefined))) return false
           isChanged = true
         }
         if (change.place) {

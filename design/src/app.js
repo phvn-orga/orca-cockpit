@@ -44,17 +44,18 @@ function put(el,r,gap=6,end){const p=$('panel').getBoundingClientRect(),w=el.off
 function showTip(r,t){const e=$('tip');e.textContent=t;e.hidden=false;put(e,r,6)}
 function hideTip(){$('tip').hidden=true}
 function drawPop(){const e=$('pop');if(!S.pop){e.hidden=true;return}const a=qs(`#orca [data-f="${CSS.escape(S.pop.a)}"]`),t=popTask();if(!a||!t){S.pop=null;e.hidden=true;return}
- const was=e.hidden,at=e.contains(document.activeElement)?document.activeElement.dataset.set:null;e.hidden=false;const keep=document.activeElement?.matches?.('[data-q2],[data-at]');if(!keep)e.innerHTML=POP[S.pop.k](t);else if(S.pop.k=='project')$('pl2').innerHTML=POP.project(t).split('<div id="pl2">')[1].slice(0,-6);
+ const was=e.hidden,at=e.contains(document.activeElement)?document.activeElement.dataset.set:null;e.hidden=false;const keep=document.activeElement?.matches?.('[data-q2],[data-at],[data-every]');if(!keep)e.innerHTML=POP[S.pop.k](t);else if(S.pop.k=='project')$('pl2').innerHTML=POP.project(t).split('<div id="pl2">')[1].slice(0,-6);
  if(was)e.style.animation='none',e.offsetWidth,e.style.animation='';put(e,a.getBoundingClientRect(),6,true);
  // The focus enters the menu with it, and stays on the same option when the menu is drawn again.
  if(!keep&&(was||at!=null))(at&&e.querySelector(`[data-set="${CSS.escape(at)}"]:enabled`)||e.querySelector('[data-q2],[aria-current=true]')||e.querySelector('.op')).focus({preventScroll:true})}
 function setPop(d){const i=d.indexOf(':'),k=d.slice(0,i),v=d.slice(i+1),to=S.pop.to,t=to=='new'?S.nt:to=='ed'?S.ed:S.tasks.find(x=>x.id==to);
  if(k=='m'){S.pop.m=+v;return drawPop()}
  if(k=='w'){S.pop.ws=v;return drawPop()}
+ if(k=='r'){S.pop.rep=!S.pop.rep;return drawPop()}
  if(k=='s'){const f=S.pop.a;S.pop=null;t.to=v[0].toUpperCase()+v.slice(1);toast(`Sent to ${v}`);draw();qs(`#orca [data-f="${CSS.escape(f)}"]`)?.focus({preventScroll:true});return}
  if(k=='l'){t.l=t.l.includes(v)?t.l.filter(x=>x!=v):[...t.l,v];return draw()}
- const old={...t};if(k=='d'){t.d=v=='null'?null:+v;if(t.d==null)t.at=undefined}if(k=='j'){const[j,s]=v.split('/');t.j=j;t.s=s||undefined}if(k=='p')t.p=+v;
- const f=S.pop.a;S.pop=null;if(to!='new'&&to!='ed')toast(`${t.d==null?'No date':'Moved to '+when(t).toLowerCase()}: ${t.t}`,()=>Object.assign(t,old));draw();qs(`#orca [data-f="${CSS.escape(f)}"]`)?.focus({preventScroll:true})}
+ const old={...t};if(k=='d'){t.d=v=='null'?null:+v;if(t.d==null)t.at=t.every=t.rep=undefined}if(k=='e'){t.every=v;t.rep=v?1:0;t.d??=0}if(k=='j'){const[j,s]=v.split('/');t.j=j;t.s=s||undefined}if(k=='p')t.p=+v;
+ const f=S.pop.a;S.pop=null;if(to!='new'&&to!='ed')toast(`${k=='e'?(v?'Repeats '+v:'No longer repeats'):t.d==null?'No date':'Moved to '+when(t).toLowerCase()}: ${t.t}`,()=>Object.assign(t,old));draw();qs(`#orca [data-f="${CSS.escape(f)}"]`)?.focus({preventScroll:true})}
 
 /* ---------- events ---------- */
 const finish=id=>{const t=S.tasks.find(t=>t.id==id);if(!t||t.done)return;t.done=1;const i=S.tasks.indexOf(t);toast(`Done: ${t.t}`,()=>{t.done=0;if(!S.tasks.includes(t))S.tasks.splice(i,0,t)});setTimeout(()=>{if(t.done){S.tasks=S.tasks.filter(x=>x!=t);draw()}},900)};

@@ -83,6 +83,26 @@ const written = (day: string, options: Intl.DateTimeFormatOptions) => noon(day).
 export const shortDay = (day: string) => written(day, { weekday: 'short', day: 'numeric' })
 export const monthName = (day: string) => written(day, { month: 'long', year: 'numeric' })
 
+const nth = (n: number) => `${n}${[11, 12, 13].includes(n) ? 'th' : (['th', 'st', 'nd', 'rd'][n % 10] ?? 'th')}`
+
+/**
+ * Todoist's repeats from `day`: the words it reads, the name the menu shows
+ * and the first day. No hour in the words: one written there takes back, at
+ * each next date, a task whose hour was moved since.
+ */
+export const repeatsOf = (day: string) => {
+  const dayName = written(day, { weekday: 'long' })
+  const monthDay = written(day, { day: 'numeric', month: 'long' })
+  const rank = nth(noon(day).getDate())
+  return [
+    { words: 'every day', name: 'Every day', day },
+    { words: `every ${dayName.toLowerCase()}`, name: `Every week on ${dayName}`, day },
+    { words: 'every weekday', name: 'Every weekday', day: weekday(day) % 6 ? day : nextMonday(day) },
+    { words: `every month on the ${rank}`, name: `Every month on the ${rank}`, day },
+    { words: `every year on ${monthDay}`, name: `Every year on ${monthDay}`, day },
+  ]
+}
+
 /** `Today`, `Tomorrow`, `Friday`, `21 Oct`, `21 Oct 2027`. */
 export const dayText = (day: string, today: string) => {
   const n = daysBetween(today, day)

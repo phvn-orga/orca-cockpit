@@ -576,6 +576,7 @@ button.pr:hover { background: var(--hov); }
 .cal [aria-pressed=true] { background: var(--orca-primary) !important; color: var(--orca-primary-foreground); }
 .hr { display: flex; align-items: center; gap: 8px; padding: 4px 8px 6px; font-size: 12px; color: var(--mut); }
 .hr input { height: 28px; width: 92px; margin-left: auto; padding: 0 8px; border-radius: var(--rs); border: 1px solid var(--line2); background: none; }
+.hr.wide input { flex: 1; min-width: 0; }
 .tip { position: absolute; z-index: 11; width: max-content; max-width: min(260px, calc(100% - 16px)); padding: 5px 8px; border-radius: var(--rs); background: var(--fg); color: var(--bg); font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; pointer-events: none; }
 .toast { position: absolute; left: 50%; bottom: calc(var(--foot, 80px) + 14px); translate: -50%; z-index: 10; display: flex; align-items: center; gap: 8px; width: max-content; max-width: calc(100% - 24px); min-height: 36px; padding: 6px 12px; border-radius: var(--rl); background: var(--pop); color: var(--orca-popover-foreground); border: 1px solid var(--line2); box-shadow: 0 12px 28px -10px rgb(0 0 0 / .5); }
 .toast > svg { color: var(--c); }
