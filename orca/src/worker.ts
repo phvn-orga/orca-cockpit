@@ -59,7 +59,8 @@ const FEW = 20
  * `live` as the panel gets it. The session's own copy of the quotas and the
  * reports never goes: they are the account's, and `live` has the newest. Past
  * what Orca posts, the oldest half of the reports goes, again and again, then
- * the oldest subagents and model choices, then all but the first files.
+ * the oldest subagents and model choices, then all but the first files, then
+ * the oldest compactions.
  */
 export const forPanel = (live: Live): Live => {
   const s = live.session
@@ -84,6 +85,12 @@ export const forPanel = (live: Live): Live => {
       ...(temporary && { temporary: { ...temporary, files: temporary.files.slice(0, FEW_FILES) } }),
     }
     sent = { ...sent, session: { ...sent.session, state } }
+  }
+  // Their notes are long: the latest ones matter most.
+  for (let kept = sent.session?.state?.compactions?.length ?? 0; kept > 1 && isHeavy(); ) {
+    kept = Math.floor(kept / 2)
+    const { session } = sent
+    if (session?.state) sent = { ...sent, session: { ...session, state: { ...session.state, compactions: session.state.compactions?.slice(-kept) } } }
   }
   return sent
 }
@@ -437,14 +444,14 @@ export default function activate(orca: OrcaWorkerApi, sources: typeof SOURCES = 
     if (workspaceId !== focused) await host.call('workspace.open', { workspaceId }).catch(() => null)
     return { ok: true }
   })
-  // A file of a place, or a temporary one, named by where the session's state has it.
+  // A file of a place, a temporary one, or one written before a compaction, named by where the session's state has it.
   panels.handle('openFile', async ({ sessionId, ...ref }) => {
     const state = entries.get(sessionId)?.state
     const own = sessions.find(s => s.sessionId === sessionId)?.workspaceId
     const file = state && fileOf(state, ref)
     if (!file || !own) return { ok: false }
     // A temporary file shows in the browser, wherever it is.
-    const list = ref.place === null ? null : await host.call('workspace.list').catch(() => null)
+    const list = file.isTemporary ? null : await host.call('workspace.list').catch(() => null)
     const target = list && workspaceOf(file.path, list.workspaces, own)
     let args: string[]
     if (target) {

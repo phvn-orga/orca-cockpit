@@ -277,6 +277,30 @@ export type SessionContext = {
   categories: ContextCategory[]
 }
 
+/** One compaction of the conversation, as the context-guard mod recorded it. */
+export type SessionCompaction = {
+  /** When it ended (ms). */
+  at: number
+  /** Who asked: the agent, the person with `/compact`, another mod, Claude Code by itself, or nobody heard. */
+  by: 'agent' | 'person' | 'mod' | 'engine' | 'unknown'
+  /** The mod's name, when `by` is `mod`. */
+  mod: string | null
+  /** Tokens in context at the last response before it and at the first one after; null when not measured, or not yet. */
+  tokensBefore: number | null
+  tokensAfter: number | null
+  /** The model of those two responses. */
+  modelBefore: string | null
+  modelAfter: string | null
+  /** The model asked for to go on with, and why. */
+  asked: { model: ModelName; reason: string } | null
+  /** What the summary was told to keep; empty for nothing. */
+  note: string
+  /** What the agent had left to do at once. */
+  next: string | null
+  /** The files the turn that asked for it wrote, by their whole paths. */
+  files: string[]
+}
+
 /** The tokens of every request of the conversation, null when some were made before they were counted, and their cost at list price. */
 export type SessionUsage = { tokens: { input: number; output: number; cacheWrite: number; cacheRead: number } | null; usd: number | null }
 
@@ -389,6 +413,8 @@ export type SessionState = {
   /** The requests that wait; absent from an older session. */
   approvals?: SessionApproval[]
   context: SessionContext
+  /** Oldest first, those before a resume included; absent from an older session. */
+  compactions?: SessionCompaction[]
   usage: SessionUsage | null
   /** The account's windows as the session's last answer gave them; `at` is when (ms). */
   quotas: { at: number; windows: QuotaWindow[] } | null

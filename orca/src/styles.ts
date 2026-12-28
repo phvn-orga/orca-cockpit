@@ -245,6 +245,24 @@ button.ag:hover { background: var(--hov); }
 .pick time { color: var(--mut); }
 .box .pd { margin: 2px 0 8px; padding: 9px 11px; border: 1px solid var(--line2); border-radius: var(--r); background: var(--bg); }
 .pd p:last-of-type { margin-bottom: 4px; }
+/* A compaction: its sizes, and under them both on the scale of the window. */
+.szs { display: inline-flex; gap: 5px; }
+.szs b { font-weight: 600; color: var(--fg); }
+.cpn { row-gap: 5px; padding-bottom: 7px; }
+.cbr { position: relative; grid-column: 1 / -1; height: 5px; border-radius: 9px; background: var(--fill); overflow: hidden; }
+.cbr :is(i, u) { position: absolute; inset: 0 auto 0 0; border-radius: 9px; background: var(--s1); }
+.cbr i { opacity: .32; }
+.stw { position: relative; }
+.stw u { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; border-radius: 2px; background: var(--mut2); }
+.cap { font-size: 12px; font-weight: 400; color: var(--mut); }
+.box > h4:first-child { margin-top: 0; }
+.cpd h4 { margin: 10px 0 3px; }
+.cpd p { margin: 0 0 4px; }
+.cpd .nt { white-space: pre-line; overflow-wrap: anywhere; user-select: text; }
+.cpd .nt.cut { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; overflow: hidden; }
+.cpd .mre { height: 24px; color: var(--mut); }
+.cpd .mre:hover { color: var(--fg); }
+.cpd .fl { width: calc(100% + 8px); margin: 0 -4px; padding: 0 4px; border-radius: var(--rs); }
 .lg { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto 52px; gap: 6px 9px; align-items: center; }
 .lg i { width: 8px; height: 8px; border-radius: 3px; background: var(--c); }
 .lg b { font-weight: 600; text-align: right; }

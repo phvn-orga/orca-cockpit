@@ -3,12 +3,13 @@
 
 import type { AgentInfo, ConfigRow, PluginState, ShapedValue } from 'claude-code'
 
-import type { SessionAgent, SessionApproval, SessionAutoModel, SessionCache, SessionCoach, SessionTopic } from './api'
+import type { SessionAgent, SessionApproval, SessionAutoModel, SessionCache, SessionCoach, SessionCompaction, SessionTopic } from './api'
 
 type Topics = PluginState['topics']['register']
 type Requests = PluginState['approvals']['requests']
 type Picker = ShapedValue<PluginState['auto-model']['picker']>
 type KeepWarm = PluginState['cache-keeper']['keepWarm']
+type Compactions = PluginState['context-guard']['compactions']
 type Gate = ShapedValue<PluginState['coach']['gate']>
 
 /** The context past which auto-model keeps the running model: its own constant, which it does not publish. */
@@ -104,6 +105,29 @@ export const cacheFrom = (k: KeepWarm): SessionCache => ({
   expiresAt: k.cache?.expiresAt ?? null,
   ttl: k.cache?.ttl ?? null,
 })
+
+/** What the compactions of a conversation may weigh together, in characters of JSON: half of what the panel can be posted. */
+export const COMPACTIONS_MAX = 120_000
+
+/** The compactions context-guard publishes for the conversation, oldest first as it has them: the latest ones when their notes weigh too much. */
+export function compactionsFrom(compactions: Compactions | undefined): SessionCompaction[] {
+  const all = (compactions ?? []).map(({ at, by, mod, tokensBefore, tokensAfter, modelBefore, modelAfter, asked, note, next, files }) => ({
+    at,
+    by,
+    mod: mod ?? null,
+    tokensBefore,
+    tokensAfter,
+    modelBefore,
+    modelAfter,
+    asked,
+    note,
+    next,
+    files,
+  }))
+  let weight = 0
+  const tooOld = all.findLastIndex((c, i) => (weight += JSON.stringify(c).length) > COMPACTIONS_MAX && i < all.length - 1)
+  return all.slice(tooOld + 1)
+}
 
 /** The coach, from its gate (absent before its first reading) and its rows of `/config`; null without them, the coach not being there. */
 export function coachFrom(gate: Gate | undefined, rows: readonly ConfigRow[]): SessionCoach | null {

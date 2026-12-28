@@ -15,7 +15,7 @@ It comes as two parts that work together:
 | Part | Content |
 |---|---|
 | **Needs you** | Requests for approval, with their links and answers, questions, failed checks, topics awaiting an answer (a topic you replied to leaves until the agent updates it), tasks that block or are late. A status bar item counts them when the panel is closed. |
-| **Session** | The session in front: its issue or epic, model, context, topics (with a reply field), subagents, the repositories it worked in with their changed files, pull requests and checks, the files written in temporary folders, cost and prompt cache. |
+| **Session** | The session in front: its issue or epic, model, context and its compactions (when, who asked, the size before and after, what the summary was told to keep), topics (with a reply field), subagents, the repositories it worked in with their changed files, pull requests and checks, the files written in temporary folders, cost and prompt cache. |
 | **Tasks** | Your Todoist tasks of the day, what comes next and the backlog. Add one in a line, make it repeat, send one to an agent, set what the coach blocks on. |
 | **Machine** | CPU, memory, GPU and network, and which programs use them. |
 | **Reads** | Weekly reading reports from your claude.ai artifacts. |
@@ -42,10 +42,10 @@ orca-ide plugin install https://github.com/phvn-orga/orca-cockpit --ref main
 
 ### 2. The Claude Code plugin
 
-The companion reads seven mods and installs them with it, so add their marketplaces first:
+The companion reads eight mods and installs them with it, so add their marketplaces first:
 
 ```bash
-for mod in approvals topics auto-model cache-keeper session-trail ci-watch coach orca-cockpit; do
+for mod in approvals topics auto-model cache-keeper session-trail ci-watch coach context-guard orca-cockpit; do
   claude plugin marketplace add "https://github.com/phvn-orga/$mod.git"
 done
 claude plugin install orca-cockpit@orca-cockpit
@@ -55,13 +55,15 @@ claude plugin install orca-cockpit@orca-cockpit
 <summary>PowerShell</summary>
 
 ```powershell
-'approvals','topics','auto-model','cache-keeper','session-trail','ci-watch','coach','orca-cockpit' | ForEach-Object {
+'approvals','topics','auto-model','cache-keeper','session-trail','ci-watch','coach','context-guard','orca-cockpit' | ForEach-Object {
   claude plugin marketplace add "https://github.com/phvn-orga/$_.git"
 }
 claude plugin install orca-cockpit@orca-cockpit
 ```
 
 </details>
+
+To update from a version older than 0.5.0, first add the `context-guard` marketplace as above, then run `claude plugin install context-guard@context-guard`: Claude Code does not load the companion while one of the mods it reads is missing.
 
 Restart your sessions, then open the panel with the **Show the cockpit** command.
 
@@ -86,6 +88,7 @@ claude plugin configure orca-cockpit@orca-cockpit
 - Orca's browser shows the file itself when it can (`.html`, `.md`, `.json`, `.pdf`, images), else a read-only text copy, made again at each press and kept under `~/.cache/orca-cockpit/view`.
 - Past 1,000 untracked files, or when git takes more than 2 seconds to list them, a new folder counts as one file and does not unfold.
 - Quotas are read from a session's answers: usage made elsewhere shows at the next one.
+- A conversation whose compaction notes are very long shows its latest compactions only.
 - Token totals are unknown in a conversation started before the companion was installed.
 - A session sends its data to the worker on `127.0.0.1`. It first checks that the worker knows the token written in `~/.cache/orca-cockpit/api.json`, and sends nothing otherwise.
 

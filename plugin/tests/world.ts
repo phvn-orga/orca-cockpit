@@ -305,7 +305,17 @@ export const approvals: Plugin = {
   },
 }
 
-export const MODS = [approvals, topics, autoModel, cacheKeeper, sessionTrail, coach]
+export const contextGuard: Plugin = {
+  name: 'context-guard',
+  register(on) {
+    on('command.run', { command: 'context-guard-says' }, async ($, e) => {
+      await $.state.set({ plugin: 'context-guard', key: 'compactions' }, JSON.parse(e.args))
+      return {}
+    })
+  },
+}
+
+export const MODS = [approvals, topics, autoModel, cacheKeeper, sessionTrail, coach, contextGuard]
 
 /** Asks the model again in a loop, the main one without `agentId`: the tools it had asked for have ended. */
 export async function step($: Engine, effort: 'low' | 'high', agentId?: string): Promise<void> {
@@ -315,7 +325,7 @@ export async function step($: Engine, effort: 'low' | 'high', agentId?: string):
 }
 
 /** Has a stand-in mod write `value` in its state. */
-export const says = ($: Engine, mod: 'approvals' | 'topics' | 'refused' | 'auto-model' | 'trail', value: unknown) =>
+export const says = ($: Engine, mod: 'approvals' | 'topics' | 'refused' | 'auto-model' | 'trail' | 'context-guard', value: unknown) =>
   $.command.run({ command: `${mod}-says`, args: JSON.stringify(value) } as never)
 
 /** Has the terminal draw the dialog of a call, as the engine does when it opens. */

@@ -1,6 +1,6 @@
 {
   "name": "orca-cockpit",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "The Claude Code side of the orca-cockpit panel: sends each session's data to Orca, runs what the panel asks, and hides the other mods' rows inside Orca.",
   "license": "MIT",
   "types": "./types/index.d.ts",
@@ -11,7 +11,8 @@
     "cache-keeper@cache-keeper",
     "session-trail@session-trail",
     "ci-watch@ci-watch",
-    "coach@coach"
+    "coach@coach",
+    "context-guard@context-guard"
   ],
   "userConfig": {
     "reports": {

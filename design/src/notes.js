@@ -6,6 +6,7 @@ const PARTS=[
  ['Subagents','Model, effort and why.','subs'],
  ['Workspace','Branch, changed files, pull request and each check. Then the other places, and the temporary files.','places'],
  ['Model choice','Why this model, its effort, the last picks.','engine'],
+ ['Context and compactions','What fills it, and each compaction: who asked, what it freed, what it was told to keep.','ctx'],
  ['Cost and cache','And how long to keep the cache warm.','meld'],
  ['Tasks and their menus','Date, project, labels, hand to an agent.','tasks'],
  ['Adding a task','The sentence is read while it is typed.','compose'],

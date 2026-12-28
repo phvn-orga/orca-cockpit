@@ -147,6 +147,16 @@ export async function readCategories($: $): Promise<void> {
   if (rows) heard.categories = rows.map(({ id, name, tokens, kind }) => ({ ...(id === undefined ? {} : { id }), name, tokens, kind }))
 }
 
+/**
+ * context-guard published its compactions, `last` the latest: what filled the
+ * context before one no longer does. Once its size after is known, there is a
+ * new breakdown to read, which would else wait for the turn to end.
+ */
+export async function compactionsChanged($: $, last: { tokensAfter: number | null } | undefined): Promise<void> {
+  if (last?.tokensAfter === null) heard.categories = []
+  else if (last) await readCategories($)
+}
+
 export const endedAgents = (): ReadonlyMap<string, number> => heard.ended
 
 /** The parts of the state the engine gives. */

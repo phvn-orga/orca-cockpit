@@ -6,7 +6,7 @@ import type { Live, SessionView } from '../src/model'
 import { noReplies } from '../src/replies'
 import { activityOf, contextRows, modelOf, repoOf, sessionTab, topicKey } from '../src/view/session'
 import type { SessionUi } from '../src/view/session'
-import { autoModel, place, posted, scene, topic, view } from './sample'
+import { autoModel, compaction, place, posted, scene, topic, view } from './sample'
 
 const now = Date.now()
 const { live, todo } = scene('busy', now)
@@ -38,6 +38,58 @@ test('sorts what fills the context, without the free space', () => {
   const { categories } = posted(now).context!
   const rows = contextRows(categories, 1_000_000)
   assert.deepEqual([rows.length, rows[0]?.name, rows[0]?.share], [5, 'Messages', 24.4])
+})
+
+/** The tab's context, with these compactions, the oldest first. */
+const drawContext = (compactions: SessionState['compactions'], folds: Record<string, boolean> = {}, over: Partial<SessionState> = {}, more: Partial<SessionView> = {}) => draw(withState({ compactions, ...over }, more), ui({}, folds))
+const at = (hour: number) => new Date(now).setHours(hour, 5, 0, 0)
+
+test('says when the last compaction ran, who asked and from which size, with the context folded', () => {
+  const said = (over: Parameters<typeof compaction>[1]) => /<span class="cap">([^<]*)</.exec(drawContext([compaction(at(8), { by: 'person' }), compaction(at(9), over)]))?.[1]
+  assert.equal(said({}), 'Compacted 09:05 by the agent, from 412k')
+  assert.equal(said({ by: 'person' }), 'Compacted 09:05 by you, from 412k')
+  assert.equal(said({ by: 'engine' }), 'Compacted 09:05 by Claude Code, from 412k')
+  assert.equal(said({ by: 'mod', mod: 'auto-model' }), 'Compacted 09:05 by auto-model, from 412k')
+  assert.equal(said({ by: 'unknown', tokensBefore: null }), 'Compacted 09:05, asker unknown, size unknown')
+  // Its size, on the bar.
+  assert.ok(drawContext([compaction(at(9))]).includes('<u style="left:41.2%"></u>'))
+})
+
+test('lists every compaction, the latest first, and tells an unknown value as such', () => {
+  const html = drawContext([compaction(at(8), { by: 'unknown', tokensAfter: null }), compaction(at(9), { by: 'mod', mod: 'auto-model' })], { 's1:context': true })
+  const rows = html.match(/<button class="pick cpn".*?<\/button>/g) ?? []
+  assert.deepEqual(rows.map(r => r.replace(/<svg.*?<\/svg>/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()), ['09:05 auto-model 412k → 61k', '08:05 Unknown 412k → unknown'])
+  assert.ok(html.indexOf('Compactions') < html.indexOf('What fills it now'))
+})
+
+test('unfolds a compaction to its models, its note, what was left to do and the files of its turn', () => {
+  const long = 'Keep <this>. '.repeat(40)
+  const key = `s1:compaction:${at(9)}`
+  const one = (over: Parameters<typeof compaction>[1], folds = {}, more = {}) => drawContext([compaction(at(9), over)], { 's1:context': true, [key]: true, ...folds }, {}, more)
+  const html = one({ modelAfter: 'claude-haiku-5-5', asked: { model: 'haiku', reason: 'thirty renames.' }, note: long, next: 'Rename them', files: ['/work/shop/a.ts'] })
+  for (const part of ['<b>Opus 5.6</b><span class="mu">→</span><b>Haiku 5.5</b>', 'Asked for Haiku: thirty renames.</p>', 'Rename them', 'data-a="file" data-v="/work/shop/a.ts"', 'nt cut', 'Show the whole note', 'Keep &#60;this&#62;.']) assert.ok(html.includes(part), part)
+  const whole = one({ note: long }, { [`${key}:note`]: true })
+  assert.ok(whole.includes('Show less') && !whole.includes('nt cut'))
+  const bare = one({ modelAfter: null })
+  assert.ok(bare.includes('<b>Opus 5.6</b><span class="mu">→</span><span class="mu">unknown</span>') && bare.includes('No note'))
+  for (const part of ['Left to do', 'Files written', 'Asked for']) assert.ok(!bare.includes(part), part)
+  assert.ok(one({}).includes('<b>Opus 5.6</b>, unchanged'))
+  // Nothing opens the file of an ended session.
+  assert.ok(!one({ files: ['/work/shop/a.ts'] }, {}, { isEnded: true }).includes('data-v="/work/shop/a.ts"'))
+})
+
+test('keeps the history while the size of the context is unknown, without what filled it before', () => {
+  const unsized = { context: { ...posted(now).context, percent: null, tokens: null } }
+  const html = drawContext([compaction(at(9), { tokensAfter: null })], { 's1:context': true }, unsized)
+  assert.ok(html.includes('Size known at the next response') && html.includes('412k'))
+  assert.ok(!html.includes('What fills it now') && !html.includes('Messages'))
+})
+
+test('shows no compaction where there is none, or where the session does not tell of them', () => {
+  const none = drawContext([], { 's1:context': true })
+  assert.equal(drawContext(undefined, { 's1:context': true }), none)
+  assert.ok(none.includes('Messages') && !/compact(ed|ion)|What fills it now/i.test(none))
+  assert.ok(!drawContext([], {}, { context: { percent: null, tokens: null, window: null, categories: [] } }).includes('<b>Context</b>'))
 })
 
 test('reads the repository of any form of remote', () => {
@@ -120,7 +172,7 @@ test('shows a choice as awaited, in place of what the session still runs', () =>
 })
 
 test('leaves out what is not known', () => {
-  const html = draw(withState({ autoModel: null, model: null, effort: null, context: { percent: null, tokens: null, window: null, categories: [] }, usage: null, cache: null, topics: [], temporary: undefined }, { resources: null, places: [] }), ui(), { work: null, sent: [] })
+  const html = draw(withState({ autoModel: null, model: null, effort: null, context: { percent: null, tokens: null, window: null, categories: [] }, usage: null, cache: null, topics: [], temporary: undefined, compactions: undefined }, { resources: null, places: [] }), ui(), { work: null, sent: [] })
   for (const word of ['Context', 'Topics', 'Usage', 'Prompt cache', 'Resources', 'Workspace', 'Subagents', 'NaN', 'undefined', 'null']) assert.ok(!html.includes(word), word)
   assert.ok(draw(view(now, { state: null })).includes('Nothing from this session yet'))
   assert.ok(sessionTab({ ...live, session: null, sessions: [] }, EMPTY_TODO, ui(), now).includes('No session yet'))

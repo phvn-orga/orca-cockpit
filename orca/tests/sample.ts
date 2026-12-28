@@ -1,7 +1,7 @@
 // Invented data for the harness and the tests of the views: a payment feature in
 // a web shop, two other sessions, a machine with a disk almost full.
 
-import type { PlaceFile, SessionAutoModel, SessionDecision, SessionState, SessionTopic } from '../src/api'
+import type { PlaceFile, SessionAutoModel, SessionCompaction, SessionDecision, SessionState, SessionTopic } from '../src/api'
 import { EMPTY_LIVE, EMPTY_TODO } from '../src/model'
 import type { Attention, Live, Machine, Place, PlaceJob, Series, SessionChoice, SessionView, Task, Todo, Work } from '../src/model'
 
@@ -64,6 +64,19 @@ const topics = (now: number): SessionTopic[] => [
   topic('Currency in the exports', 'waiting', { model: 'sonnet', next: ['Change the export columns'], waitingOn: 'the other session to finish the export schema', wait: { kind: 'other' } }),
 ]
 
+export const compaction = (at: number, over: Partial<SessionCompaction> = {}): SessionCompaction => ({ at, by: 'agent', mod: null, tokensBefore: 412_000, tokensAfter: 61_000, modelBefore: 'claude-opus-5-6', modelAfter: 'claude-opus-5-6', asked: null, note: '', next: null, files: [], ...over })
+const compactions = (now: number): SessionCompaction[] => [
+  compaction(now - 26 * HOUR, { by: 'unknown', tokensBefore: 298_000, tokensAfter: null, modelAfter: null }),
+  compaction(now - 5 * HOUR, { by: 'person', tokensBefore: 356_000, tokensAfter: 58_000, note: 'Keep the refund rules.' }),
+  compaction(now - 95 * MIN, {
+    modelAfter: 'claude-haiku-5-5',
+    asked: { model: 'haiku', reason: 'what is left is thirty renames' },
+    note: 'Decided with the person: three parts, the first one today, no fee line when the fee is zero.\nThe last part takes the rounding, so the total always matches the order (splitAmount in src/payment/split.ts).\nRefund of a partial payment: refund the parts already paid, cancel the others. Not written yet.\nTests: 14 pass in tests/payment, the refund cases are still missing.\nBranch pay-in-three-parts, pull request #128 open as a draft.\nReferences: issue #118 for the wording, docs/payments.md for the limits of the provider (3 to 4 parts, 2,000 at most).',
+    next: 'Rename Instalment to Part in the thirty files the search listed, then run the payment tests.',
+    files: ['/work/storefront/src/payment/split.ts', '/work/storefront/tests/payment/split.test.ts'],
+  }),
+]
+
 export const posted = (now: number, over: Partial<SessionState> = {}): SessionState => ({
   workspace: 'w1',
   at: now,
@@ -89,6 +102,7 @@ export const posted = (now: number, over: Partial<SessionState> = {}): SessionSt
       { id: 'free_space', name: 'Free space', tokens: 618_000, kind: 'free' },
     ],
   },
+  compactions: compactions(now),
   usage: { tokens: { input: 212_000, output: 96_000, cacheWrite: 1_100_000, cacheRead: 18_400_000 }, usd: 21.4 },
   quotas: null,
   places: [],
