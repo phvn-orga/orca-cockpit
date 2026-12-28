@@ -59,7 +59,8 @@ const FEW = 20
  * `live` as the panel gets it. The session's own copy of the quotas and the
  * reports never goes: they are the account's, and `live` has the newest. Past
  * what Orca posts, the oldest half of the reports goes, again and again, then
- * the oldest subagents and model choices, then all but the first files.
+ * the oldest subagents and model choices, then all but the first files, then
+ * the oldest compactions.
  */
 export const forPanel = (live: Live): Live => {
   const s = live.session

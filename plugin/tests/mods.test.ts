@@ -2,7 +2,7 @@
 
 import { expect, test } from 'claude-code/testing'
 
-import { autoModelFrom, coachFrom, topicsFrom } from '../hooks/mods'
+import { COMPACTIONS_MAX, autoModelFrom, coachFrom, compactionsFrom, topicsFrom } from '../hooks/mods'
 import { PICKER } from './world'
 
 const decision = {
@@ -58,4 +58,13 @@ test('the coach is there when its settings are, its gate read or not', () => {
   const rows = [{ key: 'coach.block', value: 'p1' }, { key: 'coach.except', value: '' }] as never
   expect(coachFrom(undefined, rows)).toEqual({ blocking: [], readAt: null, pausedUntil: null, isFree: false, block: 'p1', except: '' })
   expect(coachFrom({ blocking: [], readAt: 1, pausedUntil: null, isFree: false }, [])).toBeNull()
+})
+
+test('the oldest compactions stay out when their notes weigh too much, never the latest', () => {
+  const noted = (at: number, length: number) => ({ at, session: 's1', cwd: '/w', by: 'agent' as const, tokensBefore: null, tokensAfter: null, modelBefore: null, modelAfter: null, asked: null, note: 'x'.repeat(length), next: null, files: [] })
+  const kept = (...lengths: number[]) => compactionsFrom(lengths.map((length, at) => noted(at, length))).map(c => c.at)
+  expect(kept(50_000, 50_000, 50_000)).toEqual([1, 2])
+  expect(kept(10, 10, COMPACTIONS_MAX)).toEqual([2])
+  expect(kept(10, 10)).toEqual([0, 1])
+  expect(kept()).toEqual([])
 })

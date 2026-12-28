@@ -106,9 +106,12 @@ export const cacheFrom = (k: KeepWarm): SessionCache => ({
   ttl: k.cache?.ttl ?? null,
 })
 
-/** Every compaction context-guard publishes for the conversation, oldest first as it has them. */
-export const compactionsFrom = (compactions: Compactions | undefined): SessionCompaction[] =>
-  (compactions ?? []).map(({ at, by, mod, tokensBefore, tokensAfter, modelBefore, modelAfter, asked, note, next, files }) => ({
+/** What the compactions of a conversation may weigh together, in characters of JSON: half of what the panel can be posted. */
+export const COMPACTIONS_MAX = 120_000
+
+/** The compactions context-guard publishes for the conversation, oldest first as it has them: the latest ones when their notes weigh too much. */
+export function compactionsFrom(compactions: Compactions | undefined): SessionCompaction[] {
+  const all = (compactions ?? []).map(({ at, by, mod, tokensBefore, tokensAfter, modelBefore, modelAfter, asked, note, next, files }) => ({
     at,
     by,
     mod: mod ?? null,
@@ -121,6 +124,10 @@ export const compactionsFrom = (compactions: Compactions | undefined): SessionCo
     next,
     files,
   }))
+  let weight = 0
+  const tooOld = all.findLastIndex((c, i) => (weight += JSON.stringify(c).length) > COMPACTIONS_MAX && i < all.length - 1)
+  return all.slice(tooOld + 1)
+}
 
 /** The coach, from its gate (absent before its first reading) and its rows of `/config`; null without them, the coach not being there. */
 export function coachFrom(gate: Gate | undefined, rows: readonly ConfigRow[]): SessionCoach | null {

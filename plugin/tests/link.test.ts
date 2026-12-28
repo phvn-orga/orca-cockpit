@@ -242,6 +242,21 @@ test('the compactions of the conversation are posted as they change', { plugins:
   expect((await w.state()).compactions).toEqual([{ ...known, tokensAfter: 48_000, modelAfter: 'claude-opus-5-6' }, { ...known, at: 20, by: 'person', mod: null }])
 })
 
+test('the breakdown of the context read before a compaction goes with it, and is read again with its size after', { plugins: MODS }, async ($, on) => {
+  const filledBy = (tokens: number) => ({ startedAt: 0, context: { window: 1_000_000, tokens, percent: tokens / 10_000, breakdown: { categories: [{ name: 'Messages', tokens, kind: 'used' }] } }, rateLimits: [] })
+  const usage = filledBy(412_000)
+  const w = world(on, { usage })
+  await $.session.start(START)
+  expect((await w.state()).context.categories).toMatchObject([{ tokens: 412_000 }])
+  const compaction = { at: 10, session: 's1', cwd: '/work/app', by: 'agent', tokensBefore: 412_000, tokensAfter: null, modelBefore: null, modelAfter: null, asked: null, note: '', next: null, files: [] }
+  await says($, 'context-guard', [compaction])
+  expect((await w.state()).context.categories).toEqual([])
+  // The turn that resumes goes on: only the first response has come.
+  Object.assign(usage, filledBy(61_000))
+  await says($, 'context-guard', [{ ...compaction, tokensAfter: 61_000 }])
+  expect((await w.state()).context.categories).toMatchObject([{ tokens: 61_000 }])
+})
+
 test('the requests that wait are posted, and an answer goes to the approvals mod', { plugins: MODS }, async ($, on) => {
   const w = world(on)
   await $.session.start(START)

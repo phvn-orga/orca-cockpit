@@ -13,7 +13,7 @@ import type { EngineInterface, Register } from 'claude-code'
 import { DEBOUNCE_MS, SLOW_MS, changed, close, isShownInPanel, open, replyRefused } from './link'
 import { placesMayHaveChanged } from './places'
 import { readReports } from './reads'
-import { dialogOpened, enterSession, focusChanged, readCategories, stateChanged, stepStarted, toolStarted, turnEnded, turnStarted } from './session'
+import { compactionsChanged, dialogOpened, enterSession, focusChanged, readCategories, stateChanged, stepStarted, toolStarted, turnEnded, turnStarted } from './session'
 
 type $ = EngineInterface
 
@@ -150,7 +150,7 @@ export const register: Register = (on, options) => {
     return next(e)
   })
   on('state.set', { plugin: 'context-guard', key: 'compactions' }, async ($, e, next) => {
-    changed($)
+    if (await workspaceOf($)) void compactionsChanged($, e.value?.at(-1)).then(() => changed($), () => changed($))
     return next(e)
   })
   on('state.set', { plugin: 'coach', key: 'gate' }, async ($, e, next) => {

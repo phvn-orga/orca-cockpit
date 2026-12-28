@@ -63,6 +63,8 @@ claude plugin install orca-cockpit@orca-cockpit
 
 </details>
 
+To update from a version older than 0.5.0, first add the `context-guard` marketplace as above, then run `claude plugin install context-guard@context-guard`: Claude Code does not load the companion while one of the mods it reads is missing.
+
 Restart your sessions, then open the panel with the **Show the cockpit** command.
 
 > [!NOTE]
@@ -86,6 +88,7 @@ claude plugin configure orca-cockpit@orca-cockpit
 - Orca's browser shows the file itself when it can (`.html`, `.md`, `.json`, `.pdf`, images), else a read-only text copy, made again at each press and kept under `~/.cache/orca-cockpit/view`.
 - Past 1,000 untracked files, or when git takes more than 2 seconds to list them, a new folder counts as one file and does not unfold.
 - Quotas are read from a session's answers: usage made elsewhere shows at the next one.
+- A conversation whose compaction notes are very long shows its latest compactions only.
 - Token totals are unknown in a conversation started before the companion was installed.
 - A session sends its data to the worker on `127.0.0.1`. It first checks that the worker knows the token written in `~/.cache/orca-cockpit/api.json`, and sends nothing otherwise.
 
