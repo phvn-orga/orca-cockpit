@@ -34,12 +34,12 @@ declare module 'orca' {
     'task.send': { input: { id: string; content: string; to: SendTo }; output: { ok: boolean; reason: string | null } }
     /** Opens a URL in a browser tab of the focused workspace. `reason` in words when it was refused. */
     open: { input: { url: string }; output: { ok: boolean; reason?: string } }
-    /** Opens a link of a waiting request, by its place in the request's list: a file in Orca's editor, a page in its browser. */
+    /** Opens a link of a waiting request, by its place in the request's list: a file in Orca's editor (a copy of a Markdown one outside the workspace), a page in its browser. */
     openLink: { input: { sessionId: string; id: number; index: number }; output: { ok: boolean; reason?: string } }
     /**
      * Opens a file of a session's state: `place` its place's path, null for a temporary one.
      * A change opens its diff in the workspace that holds it, a file with none opens there,
-     * and one no workspace holds, or a temporary one, shows as text.
+     * and one no workspace holds, or a temporary one, shows as text, or as a copy in Orca's editor for Markdown.
      */
     openFile: { input: { sessionId: string; place: string | null; path: string; isStaged: boolean }; output: { ok: boolean; reason?: string } }
     /** Reads the focused workspace's agents again: the panel asks when Orca says a workspace or an agent changed. */

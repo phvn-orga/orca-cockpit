@@ -9,6 +9,7 @@ import { capital, clock, compact, countdown, dayClock, esc, modelName, pastClock
 import { icon } from '../icons'
 import type { IconName } from '../icons'
 import type { AgentState, Forge, ForgeStatus, JobState, Live, Place, PlaceChecks, PlacePr, SessionChoice, SessionView, Todo, Work, WorkItem } from '../model'
+import { wholePath } from '../paths'
 import { isAnswered, replyKey, untold } from '../replies'
 import type { Replies, SentReply } from '../replies'
 import { spark } from '../spark'
@@ -249,7 +250,7 @@ function compaction(c: SessionCompaction, v: SessionView, isOpen: IsOpen, window
   const key = `${v.sessionId}:compaction:${c.at}`
   const isSame = c.modelBefore !== null && c.modelBefore === c.modelAfter
   const models = isSame ? `<span><b>${esc(modelName(c.modelBefore!))}</b>, unchanged</span>` : change(orUnknown(c.modelBefore, modelName), orUnknown(c.modelAfter, modelName))
-  const files = c.files.map(path => fileRow(path, v.isEnded ? '' : `data-a="file" data-v="${esc(path)}" data-f="${esc(`cf-${c.at}-${path}`)}"`, path, `${path}. Open`))
+  const files = c.files.map(path => fileRow(path, v.isEnded ? '' : `data-a="file" data-v="${esc(path)}" data-f="${esc(`cf-${c.at}-${path}`)}"`, v.copies?.includes(path) ? `${path}. Opens a copy` : path, `${path}. ${v.copies?.includes(path) ? 'Open a copy' : 'Open'}`))
   const bars = window === null ? '' : [c.tokensBefore === null ? '' : `<i style="width:${along(c.tokensBefore, window)}"></i>`, c.tokensAfter === null ? '' : `<u style="width:${along(c.tokensAfter, window)}"></u>`].join('')
   return fold(
     isOpen(key),
@@ -402,7 +403,8 @@ function filesOf(p: Place, v: SessionView, isOpen: IsOpen) {
     const [letter, color] = LETTER[f.change]
     const press = v.isEnded || f.path.endsWith('/') ? '' : `data-a="file" data-v="${esc(f.path)}" data-place="${esc(p.path)}"${f.isStaged ? ' data-staged' : ''} data-f="${esc(`fl-${p.path}-${f.isStaged}-${f.path}`)}"`
     const end = letter ? `<b class="lt"${color ? ` style="color:${color}"` : ''}>${letter}</b>` : ''
-    return fileRow(f.path, press, capital(f.change), `${f.path}, ${f.isStaged ? 'staged, ' : ''}${f.change}. Open`, color, end, f.change === 'deleted' ? ' gone' : '')
+    const isCopied = f.change !== 'deleted' && v.copies?.includes(wholePath(p.path, f.path))
+    return fileRow(f.path, press, `${capital(f.change)}${isCopied ? '. Opens a copy' : ''}`, `${f.path}, ${f.isStaged ? 'staged, ' : ''}${f.change}. ${isCopied ? 'Open a copy' : 'Open'}`, color, end, f.change === 'deleted' ? ' gone' : '')
   }
   if (files.every(f => f.change === 'written') && files.length) return `<div class="fls">${listed(files.map(row), `files:${p.path}`, isOpen)}</div>`
   const groupOf = (name: string, key: string, list: PlaceFile[], total: number) => {
@@ -433,7 +435,10 @@ function changesRow(p: Place, v: SessionView, isOpen: IsOpen) {
 function temporaries(v: SessionView, isOpen: IsOpen) {
   const t = v.state?.temporary
   if (!t || (!t.files.length && !t.folders.length)) return ''
-  const rows = t.files.map(path => fileRow(path, v.isEnded ? '' : `data-a="file" data-v="${esc(path)}" data-f="${esc(`tmp-${path}`)}"`, path, `${path}, temporary. Open as text`))
+  const rows = t.files.map(path => {
+    const isCopied = v.copies?.includes(path)
+    return fileRow(path, v.isEnded ? '' : `data-a="file" data-v="${esc(path)}" data-f="${esc(`tmp-${path}`)}"`, v.isEnded || !isCopied ? path : `${path}. Opens a copy`, `${path}, temporary. ${isCopied ? 'Open a copy' : 'Open as text'}`)
+  })
   const unnamed = t.folders.map(dir => `<div class="fl mu" ${tip(dir)}>${icon('folder', 13)}<span class="el">Other files in ${esc(dir)}</span></div>`)
   const body = `<div class="more"><div class="fls">${listed(rows, 'temporary:more', isOpen)}${unnamed.join('')}</div></div>`
   return fold(isOpen('temporary'), 'temporary', `Temporary files${t.files.length ? count(t.files.length) : ''}${chevron}`, body, 'fin')

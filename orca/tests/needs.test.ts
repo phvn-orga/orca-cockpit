@@ -63,6 +63,7 @@ test('a link says where it opens', () => {
   }
   const links: ApprovalLink[] = [{ kind: 'file', path: '/work/note.md' }, { kind: 'file', path: '/work/mockup.html' }, { kind: 'file', path: 'C:\\work\\mockup.html' }, { kind: 'url', url: 'https://example.com' }]
   assert.deepEqual(links.map(where), ['Open', 'Browser', 'Browser', 'Browser'])
+  assert.match(needsYou([asked('r', { copies: [0] })], false), /aria-label="Open a copy of \/work\/shop\/docs\/note\.md".*class="v mu">Open a copy</)
 })
 
 test('a link that did not open says why under the links', () => {

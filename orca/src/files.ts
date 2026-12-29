@@ -1,12 +1,15 @@
 // Opening a file the panel names: which file of the session's state it is, the
-// Orca workspace it opens in, and the text copy shown of one Orca cannot open.
+// Orca workspace it opens in, and the copy shown of one Orca cannot open: a
+// Markdown file's in the session's workspace, for Orca's editor, any other's as text.
 
 import { createHash } from 'node:crypto'
-import { access, constants, mkdir, open, writeFile } from 'node:fs/promises'
-import { basename, join } from 'node:path'
+import { realpathSync } from 'node:fs'
+import { access, constants, mkdir, open, readFile, rename, writeFile } from 'node:fs/promises'
+import { basename, dirname, join, posix, win32 } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 import type { SessionState } from './api'
+import { wholePath } from './paths'
 
 /** A file as the panel names it: by its place in the state, null for one the state has by its whole path (temporary, or written before a compaction). */
 export type FileRef = { place: string | null; path: string; isStaged: boolean }
@@ -31,7 +34,7 @@ export function fileOf(state: SessionState, { place, path, isStaged }: FileRef):
   // A folder git does not look into has nothing to open.
   if (!file || file.path.endsWith('/')) return null
   return {
-    path: `${place.replace(/[/\\]+$/, '')}/${file.path}`,
+    path: wholePath(place, file.path),
     isTemporary: false,
     hasDiff: file.change !== 'written' && file.change !== 'untracked',
     isStaged: file.isStaged,
@@ -47,14 +50,16 @@ const spelled = (path: string) => {
   return /^[a-z]:/i.test(slashed) ? slashed.toLowerCase() : slashed
 }
 
+/** Whether `folder` holds the file at `path`. */
+export const isIn = (path: string, folder: string): boolean => spelled(path).startsWith(`${spelled(folder)}/`)
+
 /**
  * The workspace a file opens in: the session's own folder when it holds it,
  * else the deepest of its host that does, as git tracks a nested worktree's
  * files there alone; null for none.
  */
 export function workspaceOf(path: string, workspaces: readonly Workspace[], own: string): string | null {
-  const file = spelled(path)
-  const holds = (w: Workspace) => !!w.path && file.startsWith(`${spelled(w.path)}/`)
+  const holds = (w: Workspace) => !!w.path && isIn(path, w.path)
   const mine = workspaces.find(w => w.id === own)
   const isHeld = !!mine && holds(mine)
   if (isHeld && mine.kind === 'folder') return own
@@ -64,11 +69,97 @@ export function workspaceOf(path: string, workspaces: readonly Workspace[], own:
   return holding.sort((a, b) => spelled(b.path).length - spelled(a.path).length)[0]?.id ?? null
 }
 
+const reals = new Map<string, string>()
+/** A path without its symbolic links, as it is when there is nothing there: Orca and a session may name one folder each its own way. */
+export function realOf(path: string): string {
+  const known = reals.get(path)
+  if (known) return known
+  try {
+    const real = realpathSync.native(path)
+    reals.set(path, real)
+    return real
+  } catch {
+    return path
+  }
+}
+
 /** Whether a file is there to read: Orca's browser opens a tab on a missing one without failing. */
 export const isReadable = (path: string): Promise<boolean> => access(path, constants.R_OK).then(() => true, () => false)
 
 /** Whether Orca's browser shows a file as it is on every system. It downloads many others, or goes by what the system says of them. */
 export const isShown = (path: string): boolean => /\.(html?|md|txt|json|xml|css|js|pdf|png|jpe?g|gif|webp|svg)$/i.test(path)
+
+/**
+ * Where the copy of a file goes in a workspace: under the original's whole
+ * path, which tells the agent that gets a note on the copy, and the approvals
+ * mod, what it is a copy of. A drive loses its colon: `C:\a.md` is `C/a.md`.
+ */
+export const copyPath = (path: string, folder: string): string => {
+  const whole = path.startsWith('/') ? posix.normalize(path) : win32.normalize(path).replace(/^([a-z]):/i, '$1').replaceAll('\\', '/')
+  return join(folder, '.drafts', 'copy-of', ...whole.split('/').filter(Boolean))
+}
+
+const hashOf = (data: Buffer | string) => createHash('sha256').update(data).digest('hex')
+const contentOf = (path: string) => readFile(path).catch(() => null)
+/** Writes a file that is not there yet, for the person alone; false when it is. */
+const writeNew = (path: string, data: string) =>
+  writeFile(path, data, { flag: 'wx', mode: 0o600 }).then(() => true, e => {
+    if (e.code === 'EEXIST') return false
+    throw e
+  })
+
+/** Moves a file beside itself, under the first name free: `a.edited.md`, `a.edited-2.md`. */
+async function setAside(path: string) {
+  const [, stem, extension] = /^(.*)(\.[^.]+)$/s.exec(path)!
+  for (let n = 1; ; n++) {
+    const aside = `${stem}.edited${n > 1 ? `-${n}` : ''}${extension}`
+    if (await writeNew(aside, '')) return rename(path, aside)
+  }
+}
+
+/**
+ * Copies a Markdown file into the workspace at `folder`, whose files alone
+ * Orca's editor opens, and gives the copy's path. The copy follows the
+ * original; one the person changed stays as it is while the original does,
+ * then is set aside. `records` holds what was last copied to each. Two calls
+ * for one copy follow each other.
+ */
+export function copyInto(path: string, folder: string, records: string): Promise<string> {
+  const copy = copyPath(path, folder)
+  const made = (making.get(copy) ?? Promise.resolve()).catch(() => {}).then(() => makeCopy(path, copy, folder, records))
+  making.set(copy, made)
+  const forget = () => void (making.get(copy) === made && making.delete(copy))
+  made.then(forget, forget)
+  return made
+}
+const making = new Map<string, Promise<unknown>>()
+
+async function makeCopy(path: string, copy: string, folder: string, records: string): Promise<string> {
+  const original = await readFile(path)
+  const drafts = join(folder, '.drafts')
+  // Not recursive: a workspace that is gone is not made again.
+  const isNew = await mkdir(drafts).then(() => true, e => {
+    if (e.code === 'EEXIST') return false
+    throw e
+  })
+  const copies = join(drafts, 'copy-of')
+  await mkdir(copies, { recursive: true, mode: 0o700 })
+  // Out of git. A `.drafts` that was there may be the project's own: only the copies are ignored then.
+  await Promise.all([copies, ...(isNew ? [drafts] : [])].map(dir => writeNew(join(dir, '.gitignore'), '*\n')))
+  const record = join(records, hashOf(copy).slice(0, 24))
+  const [current, last] = await Promise.all([contentOf(copy), contentOf(record)])
+  const isChanged = current !== null && !current.equals(original) && hashOf(current) !== last?.toString()
+  if (isChanged && hashOf(original) === last?.toString()) return copy
+  if (isChanged) await setAside(copy)
+  if (!current?.equals(original)) {
+    // The original may be private: so is its copy.
+    await mkdir(dirname(copy), { recursive: true, mode: 0o700 })
+    await writeFile(copy, original, { mode: 0o600 })
+  }
+  await mkdir(records, { recursive: true, mode: 0o700 })
+  await writeFile(record, hashOf(original), { mode: 0o600 })
+  return copy
+}
 
 /** The most of a file shown as text. */
 export const TEXT_MAX = 2 * 1024 * 1024

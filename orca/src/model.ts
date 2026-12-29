@@ -226,6 +226,8 @@ export type SessionView = SessionChoice & {
   /** What its process tree uses; null until read. */
   resources: { cpu: number; memoryMib: number; processes: number } | null
   places: Place[]
+  /** The whole paths of its Markdown files that open as a copy: no workspace holds them, or they are temporary. */
+  copies?: string[]
   awaited: AwaitedPrs
   /** The person chose it in the picker. */
   isManual: boolean
@@ -239,6 +241,8 @@ export type Attention = {
   kind: 'question' | 'approval' | 'topic' | 'checks'
   /** The request, for an `approval`. */
   approval?: SessionApproval
+  /** The places, in the request's links, of the Markdown files outside the session's workspace: they open as a copy. */
+  copies?: number[]
   /** The session's refusal of the last answer to it. */
   refusal?: SessionRefusal
   sessionId: string
