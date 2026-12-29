@@ -484,12 +484,9 @@ function workspace(v: SessionView, ui: SessionUi, now: number) {
 
 const TOPIC: Record<SessionTopic['state'], [label: string, ic: IconName]> = { active: ['Active', 'play'], awaiting: ['Awaiting you', 'user'], waiting: ['Waiting', 'clock'], done: ['Done', 'circle-check'] }
 
-/** `owner/name` of a remote's URL, whatever its form: `git@host:owner/name.git`, `https://host/owner/name`. */
-export const repoOf = (remote: string | null) => /([^/:]+\/[^/]+?)(?:\.git)?\/?$/.exec(remote ?? '')?.[1]?.toLowerCase() ?? null
-
 /** The pull request a topic waits on, on GitHub: from the place on its branch, else read on its own. */
 const awaitedOf = (v: SessionView, repo: string, pr: number) =>
-  v.places.find(p => p.pr?.number === pr && repoOf(p.remote) === repo.toLowerCase()) ?? v.awaited[`${repo}#${pr}`] ?? null
+  v.places.find(p => p.pr?.number === pr && p.forge === 'github' && p.repo === repo.toLowerCase()) ?? v.awaited[`${repo}#${pr}`] ?? null
 
 const runningAgents = (v: SessionView) => (v.isEnded ? [] : (v.state?.autoModel?.agents ?? []).filter(a => a.endedAt === null))
 

@@ -159,14 +159,14 @@ const settle = async () => {
 }
 
 /** A forge whose GitHub answers `reply` and whose `ssh` resolves `hosts`, on a clock the test moves. */
-const following = async (reply: () => (index: number) => unknown, run: (t: { forge: ReturnType<typeof createForge>; asked: number[]; changes: () => number; pass: (ms: number) => Promise<void>; refuse: (status: Answer['status'] | null) => void; hosts: Record<string, string>; resolved: string[]; azure: { asked: string[]; answer: () => Promise<Reading> } }) => Promise<void>) => {
+const following = async (reply: () => (index: number) => unknown, run: (t: { forge: ReturnType<typeof createForge>; asked: number[]; changes: () => number; pass: (ms: number) => Promise<void>; refuse: (status: Answer['status'] | null) => void; hosts: Record<string, string>; resolved: string[]; azure: { asked: string[]; answer: () => Promise<Reading>; pausedUntil: number } }) => Promise<void>) => {
   mock.timers.enable({ apis: ['setTimeout', 'Date'], now: at(START) })
   const asked: number[] = []
   let changed = 0
   let refusal: Answer['status'] | null = null
   const hosts: Record<string, string> = {}
   const resolved: string[] = []
-  const azure = { asked: [] as string[], answer: async (): Promise<Reading> => ({ pr: null, checks: null, status: 'ok' }) }
+  const azure = { asked: [] as string[], answer: async (): Promise<Reading> => ({ pr: null, checks: null, status: 'ok' }), pausedUntil: 0 }
   const forge = createForge(
     () => void changed++,
     async (_query, variables) => {
@@ -175,7 +175,7 @@ const following = async (reply: () => (index: number) => unknown, run: (t: { for
       return refusal === null ? answer(Object.fromEntries(Array.from({ length: count }, (_, i) => [`t${i}`, reply()(i)]))) : refused(refusal)
     },
     async destination => (resolved.push(destination), hosts[destination] ?? null),
-    async t => (azure.asked.push(`${t.org}/${t.project}/${t.name}@${t.branch}`), azure.answer()),
+    { read: async t => (azure.asked.push(`${t.org}/${t.project}/${t.name}@${t.branch}`), azure.answer()), pausedUntil: () => azure.pausedUntil },
   )
   const pass = async (ms: number) => {
     mock.timers.tick(ms)
@@ -367,6 +367,27 @@ test('reads a branch of Azure DevOps at the same pace, once whatever its remote'
       await pass(RUNNING_MS)
       assert.equal(azure.asked.length, 2)
       assert.deepEqual(asked, [])
+    },
+  )
+})
+
+test('waits as long as Azure DevOps asks, no longer', async () => {
+  await following(
+    () => () => onBranch(null),
+    async ({ forge, pass, azure }) => {
+      const running = checksOf(rollup([check('build', null)]))
+      azure.answer = async () => ((azure.pausedUntil = Date.now() + 15_000), { pr: null, checks: running, status: 'ok' })
+      forge.follow([place({ remote: 'https://dev.azure.com/acme/Shop/_git/web' })], [])
+      await pass(0)
+      await pass(14_999)
+      assert.equal(azure.asked.length, 1)
+      azure.answer = async () => ((azure.pausedUntil = Date.now() + 30_000), { pr: null, checks: running, status: 'rate_limited' })
+      await pass(1)
+      assert.equal(azure.asked.length, 2)
+      await pass(29_999)
+      assert.equal(azure.asked.length, 2)
+      await pass(1)
+      assert.equal(azure.asked.length, 3)
     },
   )
 })

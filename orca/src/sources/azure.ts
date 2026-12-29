@@ -52,6 +52,8 @@ class Refused extends Error {
   }
 }
 
+const statusOf = (e: unknown): Refusal => (e instanceof Refused ? e.status : 'unreachable')
+
 /** What `az account get-access-token` printed: a token and its end (ms), or why there is none. */
 export const tokenOf = (ran: Ran, now: number): { token: string; endsAt: number } | Refusal => {
   if (ran.isMissing) return 'missing'
@@ -98,11 +100,8 @@ const commitOf = (b: any): unknown => {
 const PR_STATES: Record<string, PlacePr['state']> = { completed: 'merged', abandoned: 'closed' }
 const HEADS = 'refs/heads/'
 
-/** The branch's pull request: the open one, else the last one. A fork's branch may bear the same name: its pull request is not this branch's. */
-const lastPr = (prs: any): any => {
-  const own = listOf(prs).filter(p => !p?.forkSource)
-  return own.find(p => p?.status === 'active') ?? own[0]
-}
+/** The last pull request of a list that is the branch's own. A fork's branch may bear the same name: its pull request is not this branch's. */
+const ownPr = (prs: any): any => listOf(prs).find(p => !p?.forkSource)
 
 const listOf = (answer: any): any[] => (Array.isArray(answer?.value) ? answer.value : [])
 
@@ -162,15 +161,14 @@ export function createAzure({ run = runCli, fetcher = fetch }: Deps = {}) {
     throw new Refused('unreachable')
   }
 
-  const readBranch = async ({ org, project, name, branch }: AzureRepo & { branch: string }): Promise<Reading> => {
+  const readBranch = async ({ org, project, name, branch }: AzureRepo & { branch: string }, before: Reading): Promise<Reading> => {
     const part = encodeURIComponent
     const site = `https://dev.azure.com/${part(org)}/${part(project)}`
     const git = `${site}/_apis/git/repositories/${part(name)}`
-    const [prs, refs] = await Promise.all([
-      get(`${git}/pullrequests?searchCriteria.status=all&searchCriteria.sourceRefName=${part(HEADS + branch)}&$top=5&api-version=${VERSION}`),
-      get(`${git}/refs?filter=${part(`heads/${branch}`)}&api-version=${VERSION}`),
-    ])
-    const pr = lastPr(prs)
+    const prs = (status: string, top: number) => get(`${git}/pullrequests?searchCriteria.status=${status}&searchCriteria.sourceRefName=${part(HEADS + branch)}&$top=${top}&api-version=${VERSION}`)
+    const [active, refs] = await Promise.all([prs('active', 20), get(`${git}/refs?filter=${part(`heads/${branch}`)}&api-version=${VERSION}`)])
+    // The open one, however many came after it, else the last one.
+    const pr = ownPr(active) ?? ownPr(await prs('all', 5))
     // The filter is a prefix: `main` finds `main-old` too.
     const ref = listOf(refs).find(r => r?.name === HEADS + branch)
     const prHead = text(pr?.lastMergeSourceCommit?.commitId)
@@ -180,13 +178,22 @@ export function createAzure({ run = runCli, fetcher = fetch }: Deps = {}) {
     /** The builds of `head` on a ref, the last one of each pipeline. */
     const builds = async (of: string, more = '') =>
       listOf(await get(`${site}/_apis/build/builds?branchName=${part(of)}${more}&maxBuildsPerDefinition=1&queryOrder=queueTimeDescending&$top=50&api-version=${VERSION}`)).filter(b => commitOf(b) === head)
-    let found: any[] = []
-    if (head !== null && pr) found = await builds(`refs/pull/${pr.pullRequestId}/merge`)
-    // No pull request, or none that a build tests: what the push itself started.
-    if (head !== null && ref && found.length === 0) {
+    const tested = async () => {
+      const found = pr ? await builds(`refs/pull/${pr.pullRequestId}/merge`) : []
+      if (!ref || found.length > 0) return found
+      // No pull request, or none that a build tests: what the push itself started.
       // Another repository of the project may have a branch of that name. Its id is taken from the ref's address: builds are not found by its name.
       const id = /\/repositories\/([^/?]+)/.exec(String(ref.url))?.[1]
-      found = await builds(HEADS + branch, id ? `&repositoryType=TfsGit&repositoryId=${id}` : '')
+      return builds(HEADS + branch, id ? `&repositoryType=TfsGit&repositoryId=${id}` : '')
+    }
+    let checks: Reading['checks'] = null
+    let status: ForgeStatus = 'ok'
+    try {
+      if (head !== null) checks = rollupOf((await tested()).map(checkOf))
+    } catch (e) {
+      // The pull request stands without its builds, which the account may not be allowed to see.
+      const why = statusOf(e)
+      if (why !== 'not_found') [checks, status] = [before.checks, why]
     }
 
     const state = PR_STATES[String(pr?.status)] ?? 'open'
@@ -201,21 +208,24 @@ export function createAzure({ run = runCli, fetcher = fetch }: Deps = {}) {
             url: `${site}/_git/${part(name)}/pullrequest/${pr.pullRequestId}`,
             ...(state !== 'open' && ref && head !== prHead ? { hasMoved: true as const } : {}),
           },
-      checks: rollupOf(found.map(checkOf)),
-      status: 'ok',
+      checks,
+      status,
     }
   }
 
-  /** What Azure DevOps says of a branch. A reading that failed keeps the values read before it, under its status. */
-  return async (target: AzureRepo & { branch: string }, before: Reading): Promise<Reading> => {
-    try {
-      if (Date.now() < pausedUntil) throw new Refused('rate_limited')
-      return await readBranch(target)
-    } catch (e) {
-      const status = e instanceof Refused ? e.status : 'unreachable'
-      return status === 'not_found' ? { pr: null, checks: null, status } : { ...before, status }
-    }
+  return {
+    /** What Azure DevOps says of a branch. A reading that failed keeps the values read before it, under its status. */
+    async read(target: AzureRepo & { branch: string }, before: Reading): Promise<Reading> {
+      try {
+        return await readBranch(target, before)
+      } catch (e) {
+        const status = statusOf(e)
+        return status === 'not_found' ? { pr: null, checks: null, status } : { ...before, status }
+      }
+    },
+    /** When Azure DevOps takes requests again (ms), as it said last. */
+    pausedUntil: () => pausedUntil,
   }
 }
 
-export type AskAzure = ReturnType<typeof createAzure>
+export type Azure = ReturnType<typeof createAzure>

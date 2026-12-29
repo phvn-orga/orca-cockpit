@@ -4,7 +4,7 @@ import type { SessionState, SessionTopic } from '../src/api'
 import { EMPTY_TODO } from '../src/model'
 import type { Live, Place, SessionView } from '../src/model'
 import { noReplies } from '../src/replies'
-import { activityOf, contextRows, modelOf, repoOf, sessionTab, topicKey } from '../src/view/session'
+import { activityOf, contextRows, modelOf, sessionTab, topicKey } from '../src/view/session'
 import type { SessionUi } from '../src/view/session'
 import { autoModel, choiceOf, compaction, place, posted, scene, topic, view } from './sample'
 
@@ -120,10 +120,6 @@ test('shows no compaction where there is none, or where the session does not tel
   assert.ok(!drawContext([], {}, { context: { percent: null, tokens: null, window: null, categories: [] } }).includes('<b>Context</b>'))
 })
 
-test('reads the repository of any form of remote', () => {
-  assert.deepEqual(['git@github.com:Shop/Web.git', 'https://github.com/shop/web', 'ssh://git@github.com/shop/web.git/', null].map(repoOf), ['shop/web', 'shop/web', 'shop/web', null])
-})
-
 test('puts the questions of a topic in one block with one reply', () => {
   const html = drawTopic({ asks: [{ step: 'Pick a label', question: 'This or that?' }, { step: 'Decide the fees', question: '' }], next: ['Then apply it'] }, 'awaiting')
   assert.equal(html.match(/data-a="reply"/g)?.length, 1)
@@ -142,6 +138,13 @@ test('always shows the words of a waiting topic, and what its kind allows', () =
   assert.ok(waiting({ kind: 'agents' }).includes('<span class="el">Run the payment tests</span><span class="mu">Haiku · 48s</span>'))
   assert.ok(waiting({ kind: 'run', url: 'https://example.com/r' }).includes('data-url="https://example.com/r"'))
   for (const wait of [{ kind: 'other' } as const, null]) assert.ok(waiting(wait).includes('The words'))
+})
+
+test('a topic waits on the GitHub pull request, not on one of Azure DevOps that bears its number', () => {
+  const url = 'https://dev.azure.com/acme/shop/_git/web/pullrequest/7'
+  const web = place('web', { remote: 'git@ssh.dev.azure.com:v3/acme/shop/web', forge: 'azure', repo: 'acme/shop/web', pr: { number: 7, state: 'open', isDraft: false, base: 'main', url } })
+  const awaited = { 'shop/web#7': { pr: { number: 7, state: 'merged' as const, isDraft: false, base: 'main', url: 'https://github.com/shop/web/pull/7' }, checks: null, status: 'ok' as const } }
+  assert.ok(drawTopic({ wait: { kind: 'review', repo: 'shop/web', pr: 7 } }, 'waiting', {}, { places: [web], awaited }).includes('Pull request #7 · Merged'))
 })
 
 test('shows a reply sent until the topic changes', () => {

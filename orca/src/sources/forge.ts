@@ -4,12 +4,12 @@
 // elsewhere has no reading, which its place says.
 //
 // A branch counts once, however many sessions work on it. One request reads
-// all that is due on GitHub; Azure DevOps takes three or four for each branch.
+// all that is due on GitHub; Azure DevOps takes three to five for each branch.
 
 import type { SessionPlace } from '../api'
 import type { AwaitedPrs, JobState, Place, PlaceChecks, PlacePr } from '../model'
 import { azureRepoOf, createAzure } from './azure'
-import type { AskAzure, AzureRepo } from './azure'
+import type { Azure, AzureRepo } from './azure'
 import { rollupOf, text, time } from './checks'
 import type { Check, Reading } from './checks'
 import { after, askGithub, repoOfRemote, sshHost, sshRemote } from './github'
@@ -23,7 +23,7 @@ import type { Answer, Ask, GithubRepo, HostOf } from './github'
 // settled. Past BATCH, each further one adds as much.
 //
 // Azure DevOps counts what a request costs it, not requests, and says when to
-// slow down: ./azure then waits as long as asked.
+// slow down: nothing is asked of it until then.
 export const RUNNING_MS = 10_000
 export const SETTLED_MS = 60_000
 /** After an answer another request will not change soon: a limit reached, a repository the account cannot see, a host that is no forge read here. */
@@ -177,7 +177,7 @@ const repoOfName = (name: string): GithubRepo | null => {
  * changed. What to follow is then said again: a remote's real host may be what
  * became known.
  */
-export function createForge(onChange: () => void, ask: Ask = askGithub, hostOf: HostOf = sshHost, askAzure: AskAzure = createAzure()) {
+export function createForge(onChange: () => void, ask: Ask = askGithub, hostOf: HostOf = sshHost, azure: Azure = createAzure()) {
   const entries = new Map<string, Entry>()
   // The real host by SSH destination: undefined until first known, null when `ssh` did not say it.
   const hosts = new Map<string, { host: string | null | undefined; dueAt: number }>()
@@ -207,8 +207,8 @@ export function createForge(onChange: () => void, ask: Ask = askGithub, hostOf: 
     if (!isStopped && host !== known?.host) onChange()
   }
 
-  /** Reads the entries of one forge at their pace, `ask` giving the reading of each: a forge slow to answer does not hold the other back. */
-  const reader = <T extends Target | AzureTarget>(isOurs: (target: Target | AzureTarget) => target is T, ask: (due: Entry<T>[]) => Promise<Reading[]>) => {
+  /** Reads the entries of one forge at their pace, `ask` giving the reading of each and `pausedUntil` when the forge takes requests again: a forge slow to answer does not hold the other back. */
+  const reader = <T extends Target | AzureTarget>(isOurs: (target: Target | AzureTarget) => target is T, ask: (due: Entry<T>[]) => Promise<Reading[]>, pausedUntil = () => 0) => {
     let isReading = false
     let cancel = () => {}
     const ours = () => [...entries].filter((e): e is [string, Entry<T>] => isOurs(e[1].target))
@@ -230,7 +230,8 @@ export function createForge(onChange: () => void, ask: Ask = askGithub, hostOf: 
         const reading = readings[i] as Reading
         isChanged ||= JSON.stringify(reading) !== JSON.stringify(e.reading)
         e.reading = reading
-        e.dueAt = Date.now() + periodOf(reading)
+        // The forge's own word on its limit, when it gave one.
+        e.dueAt = reading.status === 'rate_limited' && pausedUntil() > Date.now() ? pausedUntil() : Date.now() + periodOf(reading)
       })
       plan()
       if (isChanged) onChange()
@@ -240,7 +241,7 @@ export function createForge(onChange: () => void, ask: Ask = askGithub, hostOf: 
       cancel()
       const dues = ours().map(([, e]) => e.dueAt)
       if (isReading || isStopped || dues.length === 0) return
-      cancel = after(Math.max(0, Math.min(...dues) - Date.now()), () => void read())
+      cancel = after(Math.max(0, Math.max(Math.min(...dues), pausedUntil()) - Date.now()), () => void read())
     }
 
     return { plan, stop: () => cancel() }
@@ -252,7 +253,7 @@ export function createForge(onChange: () => void, ask: Ask = askGithub, hostOf: 
       const answer = await ask(query, variables)
       return due.map((e, i) => readingOf(answer, e.target, i, e.reading))
     }),
-    reader((t): t is AzureTarget => 'org' in t, due => Promise.all(due.map(e => askAzure(e.target, e.reading)))),
+    reader((t): t is AzureTarget => 'org' in t, due => Promise.all(due.map(e => azure.read(e.target, e.reading))), azure.pausedUntil),
   ]
 
   return {

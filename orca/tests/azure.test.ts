@@ -28,9 +28,9 @@ const world = (answers: Answers = {}) => {
     azCalls: [] as string[][],
     az: () => granted(`token-${w.azCalls.length}`, Date.now() + HOUR),
     refuse: null as ((url: URL, authorization: string) => Response | null) | null,
-    read: (async () => UNREAD) as ReturnType<typeof createAzure>,
+    ...({} as ReturnType<typeof createAzure>),
   }
-  w.read = createAzure({
+  Object.assign(w, createAzure({
     run: async (command, args) => (w.azCalls.push([command, ...args]), w.az()),
     fetcher: async (input, init) => {
       const url = new URL(String(input))
@@ -38,11 +38,13 @@ const world = (answers: Answers = {}) => {
       w.asked.push({ url, authorization })
       const refused = w.refuse?.(url, authorization)
       if (refused) return refused
-      const { pulls = [], refs = [], pullBuilds = [], branchBuilds = [] } = w.answers
+      const { pulls: every = [], refs = [], pullBuilds = [], branchBuilds = [] } = w.answers
+      const status = url.searchParams.get('searchCriteria.status')
+      const pulls = (every as any[]).filter(p => status === 'all' || p.status === status).slice(0, Number(url.searchParams.get('$top')))
       const value = url.pathname.endsWith('/pullrequests') ? pulls : url.pathname.endsWith('/refs') ? refs : url.searchParams.get('branchName')?.startsWith('refs/pull/') ? pullBuilds : branchBuilds
       return json({ value, count: value.length })
     },
-  })
+  }))
   return w
 }
 const read = (answers: Answers) => world(answers).read(target, UNREAD)
@@ -64,7 +66,8 @@ test('reads the token az gave, or why it gave none', () => {
 })
 
 test('shows the open pull request of a branch and the builds that test it', async () => {
-  const w = world({ pulls: [{ ...PULL, pullRequestId: 9, status: 'abandoned' }, { ...PULL, status: 'active', isDraft: true }], refs: [REF], pullBuilds: [PULL_BUILD], branchBuilds: [PUSH_BUILD] })
+  const later = Array.from({ length: 5 }, (_, i) => ({ ...PULL, pullRequestId: 20 - i, status: 'abandoned' }))
+  const w = world({ pulls: [...later, { ...PULL, status: 'active', isDraft: true }], refs: [REF], pullBuilds: [PULL_BUILD], branchBuilds: [PUSH_BUILD] })
   assert.deepEqual(await w.read(target, UNREAD), {
     pr: { number: 7, state: 'open', isDraft: true, base: 'release/next', url: 'https://dev.azure.com/acme/Online%20Shop/_git/web%20site/pullrequest/7' },
     checks: {
@@ -93,7 +96,7 @@ test('shows what the push started when no build tests the pull request, or there
   assert.equal(alone.pr, null)
   assert.deepEqual(alone.checks?.jobs.map(j => j.name), ['Shop-CI'])
   // The project's other repositories may have a branch of that name.
-  assert.equal(w.asked[2]?.url.searchParams.get('repositoryId'), REPOSITORY)
+  assert.equal(w.asked.at(-1)?.url.searchParams.get('repositoryId'), REPOSITORY)
   const untested = await read({ pulls: [{ ...PULL, status: 'active' }], refs: [REF], branchBuilds: [PUSH_BUILD] })
   assert.deepEqual([untested.pr?.number, untested.checks?.jobs[0]?.name], [7, 'Shop-CI'])
 })
@@ -179,21 +182,27 @@ test('tells a repository the account does not see from an answer that did not co
   assert.deepEqual(await w.read(target, before), { ...before, status: 'unreachable' })
 })
 
-test('asks nothing for as long as Azure DevOps says to wait', async () => {
+test('keeps the pull request when its builds cannot be read', async () => {
+  const w = world({ pulls: [{ ...PULL, status: 'active' }], refs: [REF], pullBuilds: [PULL_BUILD] })
+  const before = await w.read(target, UNREAD)
+  // The account sees the repository, not its pipelines.
+  w.refuse = url => (url.pathname.includes('/_apis/build/') ? json({}, 403) : null)
+  assert.deepEqual(await w.read(target, before), { ...before, checks: null })
+  w.refuse = url => (url.pathname.includes('/_apis/build/') ? json({}, 503) : null)
+  assert.deepEqual(await w.read(target, { ...before, pr: null }), { ...before, status: 'unreachable' })
+})
+
+test('says until when Azure DevOps asks to wait, whether it answered or refused', async () => {
   mock.timers.enable({ apis: ['Date'], now: START })
   try {
     const w = world({ refs: [REF] })
     // Slowed down: the answer comes, with how long to wait before the next one.
     w.refuse = url => (url.pathname.endsWith('/refs') ? json({ value: [REF] }, 200, { 'retry-after': '30' }) : null)
     assert.equal((await w.read(target, UNREAD)).status, 'ok')
-    const asked = w.asked.length
-    mock.timers.tick(29_000)
+    assert.equal(w.pausedUntil(), START + 30_000)
+    w.refuse = () => json({}, 429, { 'retry-after': '90' })
     assert.equal((await w.read(target, UNREAD)).status, 'rate_limited')
-    assert.equal(w.asked.length, asked)
-    mock.timers.tick(1000)
-    assert.equal((await w.read(target, UNREAD)).status, 'ok')
-    w.refuse = () => json({}, 429)
-    assert.equal((await w.read(target, UNREAD)).status, 'rate_limited')
+    assert.equal(w.pausedUntil(), START + 90_000)
   } finally {
     mock.timers.reset()
   }
