@@ -127,6 +127,7 @@ export const place = (name: string, over: Partial<Place> = {}): Place => ({
   staged: 0,
   modified: 0,
   untracked: 0,
+  forge: 'github',
   repo: `shop/${name}`,
   pr: null,
   checks: null,
@@ -165,8 +166,16 @@ const places = (now: number): Place[] => {
     }),
     place('price-library', { modified: 1, pr: { number: 47, state: 'open', isDraft: true, base: 'main', url: 'https://github.com/shop/price-library/pull/47' }, checks: { state: 'passed', startedAt: start, finishedAt: start + 40_000, url: 'https://github.com/shop/price-library/actions/runs/2', jobs: [job('Unit tests', 'passed', start, 40_000)], moreJobs: 0 } }),
     place('emails', { status: 'signed_out' }),
-    place('catalogue', { remote: 'git@gitlab.com:shop/catalogue.git', repo: null, status: 'not_github' }),
-    place('notes', { branch: null, remote: null, repo: null, status: null }),
+    place('warehouse', {
+      remote: 'https://dev.azure.com/shop/Logistics/_git/warehouse',
+      forge: 'azure',
+      repo: 'shop/logistics/warehouse',
+      pr: { number: 58, state: 'open', isDraft: false, base: 'main', url: 'https://dev.azure.com/shop/Logistics/_git/warehouse/pullrequest/58' },
+      checks: { state: 'passed', startedAt: start, finishedAt: start + 103_000, url: 'https://dev.azure.com/shop/Logistics/_build/results?buildId=1881', jobs: [job('Warehouse-PR validation', 'passed', start, 103_000)], moreJobs: 0 },
+    }),
+    place('stock', { remote: 'git@ssh.dev.azure.com:v3/shop/Logistics/stock', forge: 'azure', repo: 'shop/logistics/stock', status: 'signed_out' }),
+    place('catalogue', { remote: 'git@gitlab.com:shop/catalogue.git', forge: null, repo: null, status: 'elsewhere' }),
+    place('notes', { branch: null, remote: null, forge: null, repo: null, status: null }),
   ]
 }
 

@@ -159,12 +159,12 @@ test('what shows of a session: its state, its places, its awaited pull requests 
   const usage = { cpu: 1, memoryMib: 2, processes: 3 }
   const sessions = sessionsOf(roster({ w1: [agent('a')] }), 'w1', new Map([['a', e]]))
   const view = viewOf(sessions, 'w1', { sessionId: 'a', at: 1, workspaceId: 'w1' }, new Map([['a', e]]), null, {
-    place: p => ({ ...p, repo: 'acme/shop', ...read }),
+    place: p => ({ ...p, forge: 'github', repo: 'acme/shop', ...read }),
     awaited: () => ({ 'acme/shop#4': read, 'acme/shop#5': read }),
     resourcesOf: id => (id === 'term-a' ? usage : null),
   })!
   assert.deepEqual([view.isManual, view.isEnded, view.receivedAt, view.resources, view.terminalId], [true, false, 7, usage, 'term-a'])
-  assert.deepEqual(view.places, [{ ...place(), repo: 'acme/shop', ...read }])
+  assert.deepEqual(view.places, [{ ...place(), forge: 'github', repo: 'acme/shop', ...read }])
   assert.deepEqual(view.awaited, { 'acme/shop#4': read })
   assert.equal('workspaceId' in view, false)
 })

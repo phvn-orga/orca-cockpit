@@ -1,13 +1,17 @@
-// The pull request and the checks of each branch a session works on, and of
-// each pull request a topic waits on, read from GitHub. A remote through an
-// SSH host alias counts by its real host; one elsewhere has no reading, which
-// its place says.
+// The pull request and the checks of each branch a session works on, read from
+// GitHub or Azure DevOps, and of each pull request a topic waits on, read from
+// GitHub. A remote through an SSH host alias counts by its real host; one
+// elsewhere has no reading, which its place says.
 //
-// Everything followed is read in shared requests: a branch counts once,
-// however many sessions work on it, and one request reads all that is due.
+// A branch counts once, however many sessions work on it. One request reads
+// all that is due on GitHub; Azure DevOps takes three to five for each branch.
 
 import type { SessionPlace } from '../api'
-import type { AwaitedPrs, ForgeStatus, JobState, Place, PlaceChecks, PlaceJob, PlacePr } from '../model'
+import type { AwaitedPrs, JobState, Place, PlaceChecks, PlacePr } from '../model'
+import { azureRepoOf, createAzure } from './azure'
+import type { Azure, AzureRepo } from './azure'
+import { rollupOf, text, time } from './checks'
+import type { Check, Reading } from './checks'
 import { after, askGithub, repoOfRemote, sshHost, sshRemote } from './github'
 import type { Answer, Ask, GithubRepo, HostOf } from './github'
 
@@ -17,19 +21,20 @@ import type { Answer, Ask, GithubRepo, HostOf } from './github'
 // requests an hour, settled branches included, since they are read along:
 // 720 points at most for an hour of CI without a break, 120 once all is
 // settled. Past BATCH, each further one adds as much.
+//
+// Azure DevOps counts what a request costs it, not requests, and says when to
+// slow down: nothing is asked of it until then.
 export const RUNNING_MS = 10_000
 export const SETTLED_MS = 60_000
-/** After an answer another request will not change soon: a limit reached, a repository the account cannot see, a host that is not GitHub. */
+/** After an answer another request will not change soon: a limit reached, a repository the account cannot see, a host that is no forge read here. */
 export const REFUSED_MS = 5 * 60_000
-/** The most branches and pull requests one request reads. */
+/** The most branches and pull requests read at once on a forge. */
 export const BATCH = 20
-/** The jobs kept of a branch's checks: the panel's message stays small, and its list readable. */
-export const JOBS_KEPT = 20
 
-type Reading = { pr: PlacePr | null; checks: PlaceChecks | null; status: ForgeStatus }
-/** What to read: a branch, or a pull request by its number. */
+/** What to read on GitHub: a branch, or a pull request by its number. */
 type Target = GithubRepo & ({ branch: string } | { pr: number })
-type Entry = { target: Target; reading: Reading; dueAt: number }
+type AzureTarget = AzureRepo & { branch: string }
+type Entry<T = Target | AzureTarget> = { target: T; reading: Reading; dueAt: number }
 
 const UNREAD: Reading = { pr: null, checks: null, status: 'reading' }
 
@@ -69,12 +74,6 @@ export const requestFor = (targets: readonly Target[]): { query: string; variabl
 // ---------------------------------------------------------------------------
 // The answer
 
-const time = (v: unknown): number | null => {
-  const ms = typeof v === 'string' ? Date.parse(v) : Number.NaN
-  return ms > 0 ? ms : null
-}
-const text = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null)
-
 const CONCLUSIONS: Record<string, JobState> = { SUCCESS: 'passed', SKIPPED: 'skipped', NEUTRAL: 'skipped', STALE: 'skipped', ACTION_REQUIRED: 'pending' }
 const STATES: Record<string, JobState> = { SUCCESS: 'passed', PENDING: 'pending', EXPECTED: 'pending' }
 
@@ -83,8 +82,6 @@ const checkState = (status: unknown, conclusion: unknown): JobState => {
   if (status !== 'COMPLETED') return status === 'IN_PROGRESS' ? 'running' : 'pending'
   return CONCLUSIONS[String(conclusion)] ?? 'failed'
 }
-
-type Check = PlaceJob & { workflow: string | null; url: string | null }
 
 const checkOf = (c: any): Check => {
   if (c?.__typename === 'StatusContext') {
@@ -115,16 +112,7 @@ const newest = (nodes: any[]): any[] => {
   return [...last.values()]
 }
 
-const RANK: Record<JobState, number> = { failed: 0, running: 1, pending: 2, passed: 3, skipped: 4 }
 const ROLLUP: Record<string, PlaceChecks['state']> = { SUCCESS: 'passed', PENDING: 'running', EXPECTED: 'pending' }
-
-const stateOf = (jobs: readonly PlaceJob[]): PlaceChecks['state'] => {
-  const has = (state: JobState) => jobs.some(j => j.state === state)
-  if (has('failed')) return 'failed'
-  // Between two jobs of a pipeline nothing runs, and the pipeline does.
-  if (has('running') || (has('pending') && has('passed'))) return 'running'
-  return has('pending') ? 'pending' : 'passed'
-}
 
 /** A commit's checks as one rollup; null when nothing tested it. */
 export const checksOf = (rollup: any): PlaceChecks | null => {
@@ -133,23 +121,7 @@ export const checksOf = (rollup: any): PlaceChecks | null => {
   const unread = Math.max(0, Number(rollup.contexts.totalCount) - nodes.length || 0)
   const checks = newest(nodes).map(checkOf)
   // Past what one answer holds, only GitHub knows the whole verdict.
-  const state = unread > 0 ? (ROLLUP[String(rollup.state)] ?? 'failed') : stateOf(checks)
-  const isOver = !checks.some(c => c.state === 'running' || c.state === 'pending') && (state === 'passed' || state === 'failed')
-  const starts = checks.flatMap(c => c.startedAt ?? [])
-  const ends = checks.flatMap(c => c.finishedAt ?? [])
-  // Two workflows may each have a `test` job: named apart, as GitHub does.
-  const isNamed = new Set(checks.map(c => c.workflow)).size > 1
-  const kept = new Set([...checks].sort((a, b) => RANK[a.state] - RANK[b.state]).slice(0, JOBS_KEPT))
-  return {
-    state,
-    startedAt: starts.length > 0 ? Math.min(...starts) : null,
-    finishedAt: isOver && ends.length > 0 ? Math.max(...ends) : null,
-    url: (checks.find(c => c.state === 'failed') ?? checks[0])?.url ?? null,
-    jobs: checks
-      .filter(c => kept.has(c))
-      .map(c => ({ name: isNamed && c.workflow !== null ? `${c.workflow} / ${c.name}` : c.name, state: c.state, startedAt: c.startedAt, finishedAt: c.finishedAt })),
-    moreJobs: checks.length - kept.size + unread,
-  }
+  return rollupOf(checks, unread > 0 ? { unread, state: ROLLUP[String(rollup.state)] ?? 'failed' } : undefined)
 }
 
 const prOf = (pr: any): PlacePr | null =>
@@ -191,9 +163,9 @@ export const periodOf = ({ checks, status }: Reading): number => {
 // ---------------------------------------------------------------------------
 // The following
 
-// GitHub ignores the case of a repository's name, not of a branch's.
-const nameOf = (repo: GithubRepo) => `${repo.owner}/${repo.name}`.toLowerCase()
-const branchKey = (repo: GithubRepo, branch: string) => `${nameOf(repo)}@${branch}`
+// The forges ignore the case of a repository's name, not of a branch's.
+const nameOf = (repo: GithubRepo | AzureRepo) => ('org' in repo ? `${repo.org}/${repo.project}/${repo.name}` : `${repo.owner}/${repo.name}`).toLowerCase()
+const branchKey = (repo: GithubRepo | AzureRepo, branch: string) => `${nameOf(repo)}@${branch}`
 const prKey = (repo: GithubRepo, pr: number) => `${nameOf(repo)}#${pr}`
 const repoOfName = (name: string): GithubRepo | null => {
   const m = /^([\w.-]+)\/([\w.-]+)$/.exec(name)
@@ -205,26 +177,25 @@ const repoOfName = (name: string): GithubRepo | null => {
  * changed. What to follow is then said again: a remote's real host may be what
  * became known.
  */
-export function createForge(onChange: () => void, ask: Ask = askGithub, hostOf: HostOf = sshHost) {
+export function createForge(onChange: () => void, ask: Ask = askGithub, hostOf: HostOf = sshHost, azure: Azure = createAzure()) {
   const entries = new Map<string, Entry>()
   // The real host by SSH destination: undefined until first known, null when `ssh` did not say it.
   const hosts = new Map<string, { host: string | null | undefined; dueAt: number }>()
   let waited: { repo: string; pr: number }[] = []
-  let isReading = false
   let isStopped = false
-  let cancel = () => {}
 
-  /** The GitHub repository of a remote; else why there is none to read. */
-  const repoOf = (remote: string): GithubRepo | 'not_github' | 'unresolved' | 'reading' => {
-    const repo = repoOfRemote(remote)
+  /** The repository of a remote; else why there is none to read. */
+  const repoOf = (remote: string): GithubRepo | AzureRepo | 'elsewhere' | 'unresolved' | 'reading' => {
+    const repo = repoOfRemote(remote) ?? azureRepoOf(remote)
     const ssh = repo === null ? sshRemote(remote) : null
-    if (ssh === null) return repo ?? 'not_github'
+    if (ssh === null) return repo ?? 'elsewhere'
     const host = hosts.get(ssh.destination)?.host
     if (typeof host !== 'string') return host === null ? 'unresolved' : 'reading'
-    return repoOfRemote(`git@${host}:${ssh.path}`) ?? 'not_github'
+    const real = `git@${host}:${ssh.path}`
+    return repoOfRemote(real) ?? azureRepoOf(real) ?? 'elsewhere'
   }
 
-  /** Asks `ssh` for the real host of a remote not known to be on GitHub, and again later: its configuration may change. */
+  /** Asks `ssh` for the real host of a remote not known to be on a forge, and again later: its configuration may change. */
   const resolve = async (remote: string) => {
     const ssh = typeof repoOf(remote) === 'string' ? sshRemote(remote) : null
     if (ssh === null) return
@@ -236,41 +207,59 @@ export function createForge(onChange: () => void, ask: Ask = askGithub, hostOf: 
     if (!isStopped && host !== known?.host) onChange()
   }
 
-  const read = async () => {
-    isReading = true
-    // What is due before the next reading of a running check is read now: one request then serves all.
-    const due = [...entries]
-      .filter(([, e]) => e.dueAt < Date.now() + RUNNING_MS)
-      .sort(([, a], [, b]) => a.dueAt - b.dueAt)
-      .slice(0, BATCH)
-    const { query, variables } = requestFor(due.map(([, e]) => e.target))
-    const answer = await ask(query, variables)
-    isReading = false
-    if (isStopped) return
-    let isChanged = false
-    due.forEach(([key, e], i) => {
-      // No longer followed: nobody is told.
-      if (entries.get(key) !== e) return
-      const reading = readingOf(answer, e.target, i, e.reading)
-      isChanged ||= JSON.stringify(reading) !== JSON.stringify(e.reading)
-      e.reading = reading
-      e.dueAt = Date.now() + periodOf(reading)
-    })
-    plan()
-    if (isChanged) onChange()
+  /** Reads the entries of one forge at their pace, `ask` giving the reading of each and `pausedUntil` when the forge takes requests again: a forge slow to answer does not hold the other back. */
+  const reader = <T extends Target | AzureTarget>(isOurs: (target: Target | AzureTarget) => target is T, ask: (due: Entry<T>[]) => Promise<Reading[]>, pausedUntil = () => 0) => {
+    let isReading = false
+    let cancel = () => {}
+    const ours = () => [...entries].filter((e): e is [string, Entry<T>] => isOurs(e[1].target))
+
+    const read = async () => {
+      isReading = true
+      // What is due before the next reading of a running check is read now: one request then serves all.
+      const due = ours()
+        .filter(([, e]) => e.dueAt < Date.now() + RUNNING_MS)
+        .sort(([, a], [, b]) => a.dueAt - b.dueAt)
+        .slice(0, BATCH)
+      const readings = await ask(due.map(([, e]) => e))
+      isReading = false
+      if (isStopped) return
+      let isChanged = false
+      due.forEach(([key, e], i) => {
+        // No longer followed: nobody is told.
+        if (entries.get(key) !== e) return
+        const reading = readings[i] as Reading
+        isChanged ||= JSON.stringify(reading) !== JSON.stringify(e.reading)
+        e.reading = reading
+        // The forge's own word on its limit, when it gave one.
+        e.dueAt = reading.status === 'rate_limited' && pausedUntil() > Date.now() ? pausedUntil() : Date.now() + periodOf(reading)
+      })
+      plan()
+      if (isChanged) onChange()
+    }
+
+    const plan = () => {
+      cancel()
+      const dues = ours().map(([, e]) => e.dueAt)
+      if (isReading || isStopped || dues.length === 0) return
+      cancel = after(Math.max(0, Math.max(Math.min(...dues), pausedUntil()) - Date.now()), () => void read())
+    }
+
+    return { plan, stop: () => cancel() }
   }
 
-  const plan = () => {
-    cancel()
-    if (isReading || isStopped || entries.size === 0) return
-    const next = Math.min(...[...entries.values()].map(e => e.dueAt))
-    cancel = after(Math.max(0, next - Date.now()), () => void read())
-  }
+  const readers = [
+    reader((t): t is Target => !('org' in t), async due => {
+      const { query, variables } = requestFor(due.map(e => e.target))
+      const answer = await ask(query, variables)
+      return due.map((e, i) => readingOf(answer, e.target, i, e.reading))
+    }),
+    reader((t): t is AzureTarget => 'org' in t, due => Promise.all(due.map(e => azure.read(e.target, e.reading))), azure.pausedUntil),
+  ]
 
   return {
     /** Replaces what is followed. What is new is read at once; the rest keeps its pace. */
     follow(places: SessionPlace[], awaited: { repo: string; pr: number }[]) {
-      const targets = new Map<string, Target>()
+      const targets = new Map<string, Target | AzureTarget>()
       for (const p of places) {
         if (p.remote === null) continue
         void resolve(p.remote)
@@ -284,15 +273,16 @@ export function createForge(onChange: () => void, ask: Ask = askGithub, hostOf: 
       waited = awaited
       for (const key of entries.keys()) if (!targets.has(key)) entries.delete(key)
       for (const [key, target] of targets) if (!entries.has(key)) entries.set(key, { target, reading: UNREAD, dueAt: 0 })
-      plan()
+      for (const r of readers) r.plan()
     },
     /** `p` with its last reading. A checkout on no branch has nothing to read, which is known at once. */
     place(p: SessionPlace): Place {
       const found = p.remote === null ? null : repoOf(p.remote)
-      if (found === null || typeof found === 'string') return { ...p, repo: null, pr: null, checks: null, status: found }
+      if (found === null || typeof found === 'string') return { ...p, forge: null, repo: null, pr: null, checks: null, status: found }
+      const forge = 'org' in found ? 'azure' : 'github'
       const repo = nameOf(found)
-      if (p.branch === null) return { ...p, repo, pr: null, checks: null, status: 'ok' }
-      return { ...p, repo, ...(entries.get(branchKey(found, p.branch))?.reading ?? UNREAD) }
+      if (p.branch === null) return { ...p, forge, repo, pr: null, checks: null, status: 'ok' }
+      return { ...p, forge, repo, ...(entries.get(branchKey(found, p.branch))?.reading ?? UNREAD) }
     },
     /** The pull requests waited on, a place's own among them. */
     awaited(): AwaitedPrs {
@@ -305,7 +295,7 @@ export function createForge(onChange: () => void, ask: Ask = askGithub, hostOf: 
     },
     stop() {
       isStopped = true
-      cancel()
+      for (const r of readers) r.stop()
     },
   }
 }
