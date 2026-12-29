@@ -76,7 +76,7 @@ export const place = (over: Partial<SessionPlace> = {}): SessionPlace => ({
 export const checks = (over: Partial<PlaceChecks> = {}): PlaceChecks => ({ state: 'passed', startedAt: 1, finishedAt: 2, url: 'https://github.com/acme/shop/actions/runs/1', jobs: [], moreJobs: 0, ...over })
 
 /** A place no forge says anything of. */
-export const unread = (p: SessionPlace): Place => ({ ...p, pr: null, checks: null, status: null })
+export const unread = (p: SessionPlace): Place => ({ ...p, repo: null, pr: null, checks: null, status: null })
 
 export const agent = (sessionId: string | null, over: Partial<AgentRow> = {}): AgentRow => ({
   terminalId: `term-${sessionId}`,

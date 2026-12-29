@@ -254,7 +254,8 @@ test('reads many branches a batch at a time', async () => {
 test('a place off GitHub or on no branch asks for nothing', async () => {
   await following(
     () => () => onBranch(null),
-    async ({ forge, asked, pass }) => {
+    async ({ forge, asked, pass, hosts }) => {
+      hosts['git@gitlab.com'] = 'gitlab.com'
       const places = [place({ remote: null }), place({ remote: 'git@gitlab.com:acme/site.git' }), place({ branch: null })]
       forge.follow(places, [])
       await pass(SETTLED_MS)
@@ -287,11 +288,12 @@ test('reads a place through an SSH host alias, resolved once', async () => {
   )
 })
 
-test('a host that is not GitHub, or that ssh does not resolve, is asked again later', async () => {
+test('a host that is not GitHub is asked again later', async () => {
   await following(
     () => () => onBranch(null),
     async ({ forge, asked, changes, pass, hosts, resolved }) => {
-      hosts['git@code'] = 'gitlab.com'
+      // An alias SSH does not know is its own host.
+      Object.assign(hosts, { 'git@code': 'gitlab.com', 'github-work': 'github-work' })
       const places = [place({ remote: 'git@code:acme/site.git' }), place({ remote: 'github-work:acme/site.git' })]
       const follow = async () => (forge.follow(places, []), await pass(0), places.map(p => forge.place(p).status))
       assert.deepEqual(await follow(), ['not_github', 'not_github'])
@@ -307,6 +309,38 @@ test('a host that is not GitHub, or that ssh does not resolve, is asked again la
       assert.equal(changes(), before + 1)
       assert.deepEqual(await follow(), ['not_github', 'ok'])
       assert.equal(resolved.length, 4)
+    },
+  )
+})
+
+test('a host ssh fails to resolve is said so, and asked again soon', async () => {
+  await following(
+    () => () => onBranch(null),
+    async ({ forge, asked, pass, hosts, resolved }) => {
+      const places = [place({ remote: 'git@github-work:acme/site.git' })]
+      const follow = async () => (forge.follow(places, []), await pass(0), forge.place(places[0]!).status)
+      assert.equal(await follow(), 'unresolved')
+      assert.deepEqual(asked, [])
+      hosts['git@github-work'] = 'github.com'
+      await pass(SETTLED_MS - 1)
+      assert.equal(await follow(), 'unresolved')
+      assert.equal(resolved.length, 1)
+      await pass(1)
+      await follow()
+      assert.equal(await follow(), 'ok')
+    },
+  )
+})
+
+test('names the GitHub repository of a place, one name whatever its remote', async () => {
+  await following(
+    () => () => onBranch(null),
+    async ({ forge, pass, hosts }) => {
+      Object.assign(hosts, { 'git@github-work': 'github.com', 'git@gitlab.com': 'gitlab.com' })
+      const places = ['git@github-work:acme/site.git', 'https://github.com/Acme/Site', 'git@gitlab.com:acme/site.git', null].map(remote => place({ remote }))
+      forge.follow(places, [])
+      await pass(0)
+      assert.deepEqual(places.map(p => forge.place(p).repo), ['acme/site', 'acme/site', null, null])
     },
   )
 })

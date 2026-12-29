@@ -36,8 +36,8 @@ export const attentionOf = (sessions: readonly Session[], entries: Entries, plac
       if (!raw.isWritten && !raw.isCurrent) continue
       const p = place(raw)
       if (p.checks?.state !== 'failed' || (p.pr && p.pr.state !== 'open' && !p.pr.hasMoved)) continue
-      // Two sessions on one branch wait for one fix.
-      add({ ...base, id: `checks:${p.remote ?? p.path}:${p.branch}`, kind: 'checks', title: failedOf(p), at: p.checks.finishedAt, url: p.checks.url })
+      // Two sessions on one branch wait for one fix, in two clones by different remotes too.
+      add({ ...base, id: `checks:${p.repo ?? p.path}:${p.branch}`, kind: 'checks', title: failedOf(p), at: p.checks.finishedAt, url: p.checks.url })
     }
   }
   return [...found.values()].sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind) || (a.at ?? 0) - (b.at ?? 0))

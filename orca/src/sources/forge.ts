@@ -192,8 +192,9 @@ export const periodOf = ({ checks, status }: Reading): number => {
 // The following
 
 // GitHub ignores the case of a repository's name, not of a branch's.
-const branchKey = (repo: GithubRepo, branch: string) => `${repo.owner}/${repo.name}@`.toLowerCase() + branch
-const prKey = (repo: GithubRepo, pr: number) => `${repo.owner}/${repo.name}#${pr}`.toLowerCase()
+const nameOf = (repo: GithubRepo) => `${repo.owner}/${repo.name}`.toLowerCase()
+const branchKey = (repo: GithubRepo, branch: string) => `${nameOf(repo)}@${branch}`
+const prKey = (repo: GithubRepo, pr: number) => `${nameOf(repo)}#${pr}`
 const repoOfName = (name: string): GithubRepo | null => {
   const m = /^([\w.-]+)\/([\w.-]+)$/.exec(name)
   return m === null ? null : { owner: m[1] as string, name: m[2] as string }
@@ -213,24 +214,25 @@ export function createForge(onChange: () => void, ask: Ask = askGithub, hostOf: 
   let isStopped = false
   let cancel = () => {}
 
-  /** The GitHub repository of a remote; null when it is not there, undefined while its host is not known. */
-  const repoOf = (remote: string): GithubRepo | null | undefined => {
+  /** The GitHub repository of a remote; else why there is none to read. */
+  const repoOf = (remote: string): GithubRepo | 'not_github' | 'unresolved' | 'reading' => {
     const repo = repoOfRemote(remote)
     const ssh = repo === null ? sshRemote(remote) : null
-    if (ssh === null) return repo
+    if (ssh === null) return repo ?? 'not_github'
     const host = hosts.get(ssh.destination)?.host
-    return typeof host === 'string' ? repoOfRemote(`git@${host}:${ssh.path}`) : host
+    if (typeof host !== 'string') return host === null ? 'unresolved' : 'reading'
+    return repoOfRemote(`git@${host}:${ssh.path}`) ?? 'not_github'
   }
 
   /** Asks `ssh` for the real host of a remote not known to be on GitHub, and again later: its configuration may change. */
   const resolve = async (remote: string) => {
-    const ssh = repoOf(remote) ? null : sshRemote(remote)
+    const ssh = typeof repoOf(remote) === 'string' ? sshRemote(remote) : null
     if (ssh === null) return
     const known = hosts.get(ssh.destination)
     if (known !== undefined && Date.now() < known.dueAt) return
     hosts.set(ssh.destination, { host: known?.host, dueAt: Number.POSITIVE_INFINITY })
     const host = await hostOf(ssh.destination)
-    hosts.set(ssh.destination, { host, dueAt: Date.now() + REFUSED_MS })
+    hosts.set(ssh.destination, { host, dueAt: Date.now() + (host === null ? SETTLED_MS : REFUSED_MS) })
     if (!isStopped && host !== known?.host) onChange()
   }
 
@@ -273,7 +275,7 @@ export function createForge(onChange: () => void, ask: Ask = askGithub, hostOf: 
         if (p.remote === null) continue
         void resolve(p.remote)
         const repo = repoOf(p.remote)
-        if (repo && p.branch !== null) targets.set(branchKey(repo, p.branch), { ...repo, branch: p.branch })
+        if (typeof repo !== 'string' && p.branch !== null) targets.set(branchKey(repo, p.branch), { ...repo, branch: p.branch })
       }
       for (const { repo, pr } of awaited) {
         const r = repoOfName(repo)
@@ -286,11 +288,11 @@ export function createForge(onChange: () => void, ask: Ask = askGithub, hostOf: 
     },
     /** `p` with its last reading. A checkout on no branch has nothing to read, which is known at once. */
     place(p: SessionPlace): Place {
-      const repo = p.remote === null ? null : repoOf(p.remote)
-      if (repo === undefined) return { ...p, ...UNREAD }
-      if (repo === null) return { ...p, pr: null, checks: null, status: p.remote === null ? null : 'not_github' }
-      if (p.branch === null) return { ...p, pr: null, checks: null, status: 'ok' }
-      return { ...p, ...(entries.get(branchKey(repo, p.branch))?.reading ?? UNREAD) }
+      const found = p.remote === null ? null : repoOf(p.remote)
+      if (found === null || typeof found === 'string') return { ...p, repo: null, pr: null, checks: null, status: found }
+      const repo = nameOf(found)
+      if (p.branch === null) return { ...p, repo, pr: null, checks: null, status: 'ok' }
+      return { ...p, repo, ...(entries.get(branchKey(found, p.branch))?.reading ?? UNREAD) }
     },
     /** The pull requests waited on, a place's own among them. */
     awaited(): AwaitedPrs {

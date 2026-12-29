@@ -317,6 +317,7 @@ const JOB: Record<JobState, [html: string, color: string, label: string]> = {
 const UNREAD: Record<ForgeStatus, string> = {
   ok: 'None for this branch',
   not_github: 'Not a GitHub remote',
+  unresolved: 'SSH host not resolved',
   reading: 'Reading',
   missing: 'GitHub CLI missing, install gh',
   signed_out: 'Signed out, run gh auth login',
@@ -325,10 +326,10 @@ const UNREAD: Record<ForgeStatus, string> = {
   unreachable: 'GitHub does not answer',
 }
 
-/** Why a place has no pull request; of a remote elsewhere, the tooltip gives which it is. */
+/** Why a place has no pull request; of a remote elsewhere or not resolved, the tooltip gives which it is. */
 const unread = (p: Place) => {
   const text = UNREAD[p.status ?? 'ok']
-  return `<span class="el" ${tip(p.status === 'not_github' && p.remote ? p.remote : text)}>${text}</span>`
+  return `<span class="el" ${tip((p.status === 'not_github' || p.status === 'unresolved') && p.remote ? p.remote : text)}>${text}</span>`
 }
 
 const lasted = (startedAt: number | null, finishedAt: number | null, now: number) => (startedAt === null ? '' : spent((finishedAt ?? now) - startedAt))
