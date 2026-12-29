@@ -27,7 +27,7 @@ The panel takes the colours of your Orca theme.
 
 - Orca 1.4.321 or later, on Linux or Windows.
 - Claude Code with mods support.
-- [GitHub CLI](https://cli.github.com), signed in (`gh auth login`), for pull requests and checks. Azure DevOps repositories show their branch and changes only.
+- [GitHub CLI](https://cli.github.com), signed in (`gh auth login`), for pull requests and checks. A repository elsewhere, such as on Azure DevOps, shows its branch and changes only, and says that its remote is not on GitHub. A remote that goes through an SSH host alias (`git@github-work:owner/name.git`) is recognised by its real host, as `ssh -G` gives it on the machine Orca runs on: for a session under WSL, the alias must be in the SSH configuration on the Windows side too. When `ssh` is missing or fails, the panel says that the SSH host was not resolved.
 - A [Todoist API token](https://app.todoist.com/app/settings/integrations/developer) for the tasks, optional.
 
 ## Install

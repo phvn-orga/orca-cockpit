@@ -47,12 +47,32 @@ export type GithubRepo = { owner: string; name: string }
 
 /**
  * The GitHub repository a remote URL points to (`https://github.com/o/r`,
- * `git@github.com:o/r.git`); null for any other host, or an SSH alias.
+ * `git@github.com:o/r.git`); null for any other host. An SSH alias is one:
+ * `sshRemote` reads it, for its host to be resolved.
  */
 export const repoOfRemote = (remote: string): GithubRepo | null => {
-  const m = /^(?:https?:\/\/(?:[^@/]+@)?|ssh:\/\/[^@/]+@|[^@/]+@)github\.com[:/]([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/i.exec(remote.trim())
+  const m = /^(?:https?:\/\/(?:[^@/]+@)?|ssh:\/\/[^@/]+@|[^@/]+@)(?:ssh\.)?github\.com[:/]([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/i.exec(remote.trim())
   return m === null ? null : { owner: m[1] as string, name: m[2] as string }
 }
+
+/**
+ * An SSH remote, `[user@]host:path` or `ssh://[user@]host[:port]/path`: its
+ * destination as `ssh` takes it, and its path there. Null for any other URL
+ * and for a local path, `C:/x` included.
+ */
+export const sshRemote = (remote: string): { destination: string; path: string } | null => {
+  const url = remote.trim()
+  const m = /^ssh:\/\/([^/:]+)(?::\d+)?\/(.+)$/i.exec(url) ?? /^(?![A-Za-z]:)((?:[^@/:]+@)?[^@/:]+):(?!\/\/)\/?(.+)$/.exec(url)
+  return m === null ? null : { destination: m[1] as string, path: m[2] as string }
+}
+
+export type HostOf = (destination: string) => Promise<string | null>
+
+/** The real host `ssh -G` printed, null when it failed. */
+export const hostFrom = (ran: Ran): string | null => (ran.code === 0 ? (/^hostname (\S+)/m.exec(ran.stdout)?.[1] ?? null) : null)
+
+/** The real host of an SSH destination, an alias of this machine's SSH configuration resolved. Connects to nothing. */
+export const sshHost: HostOf = async destination => hostFrom(await runCli('ssh', ['-G', '--', destination], { timeoutMs: 10_000 }))
 
 /** Runs `task` once `ms` from now; the worker does not stay alive for it. */
 export const after = (ms: number, task: () => void): (() => void) => {

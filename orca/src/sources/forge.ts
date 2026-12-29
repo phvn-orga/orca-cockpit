@@ -1,14 +1,15 @@
 // The pull request and the checks of each branch a session works on, and of
-// each pull request a topic waits on, read from GitHub. A remote elsewhere
-// has no reading.
+// each pull request a topic waits on, read from GitHub. A remote through an
+// SSH host alias counts by its real host; one elsewhere has no reading, which
+// its place says.
 //
 // Everything followed is read in shared requests: a branch counts once,
 // however many sessions work on it, and one request reads all that is due.
 
 import type { SessionPlace } from '../api'
 import type { AwaitedPrs, ForgeStatus, JobState, Place, PlaceChecks, PlaceJob, PlacePr } from '../model'
-import { after, askGithub, repoOfRemote } from './github'
-import type { Answer, Ask, GithubRepo } from './github'
+import { after, askGithub, repoOfRemote, sshHost, sshRemote } from './github'
+import type { Answer, Ask, GithubRepo, HostOf } from './github'
 
 // The periods, against GitHub's 5000 points an hour, which `gh`, Orca and the
 // agents on the same account spend too. A request costs 1 point for a few
@@ -18,7 +19,7 @@ import type { Answer, Ask, GithubRepo } from './github'
 // settled. Past BATCH, each further one adds as much.
 export const RUNNING_MS = 10_000
 export const SETTLED_MS = 60_000
-/** After an answer another request will not change soon: a limit reached, a repository the account cannot see. */
+/** After an answer another request will not change soon: a limit reached, a repository the account cannot see, a host that is not GitHub. */
 export const REFUSED_MS = 5 * 60_000
 /** The most branches and pull requests one request reads. */
 export const BATCH = 20
@@ -190,26 +191,50 @@ export const periodOf = ({ checks, status }: Reading): number => {
 // ---------------------------------------------------------------------------
 // The following
 
-/** What to read for `p`; null when its remote is not on GitHub. */
-const targetOf = (p: SessionPlace): (GithubRepo & { branch: string | null }) | null => {
-  const repo = p.remote === null ? null : repoOfRemote(p.remote)
-  return repo === null ? null : { ...repo, branch: p.branch }
-}
 // GitHub ignores the case of a repository's name, not of a branch's.
-const branchKey = (repo: GithubRepo, branch: string) => `${repo.owner}/${repo.name}@`.toLowerCase() + branch
-const prKey = (repo: GithubRepo, pr: number) => `${repo.owner}/${repo.name}#${pr}`.toLowerCase()
+const nameOf = (repo: GithubRepo) => `${repo.owner}/${repo.name}`.toLowerCase()
+const branchKey = (repo: GithubRepo, branch: string) => `${nameOf(repo)}@${branch}`
+const prKey = (repo: GithubRepo, pr: number) => `${nameOf(repo)}#${pr}`
 const repoOfName = (name: string): GithubRepo | null => {
   const m = /^([\w.-]+)\/([\w.-]+)$/.exec(name)
   return m === null ? null : { owner: m[1] as string, name: m[2] as string }
 }
 
-/** Reads what it follows, and calls `onChange` when what it knows of it changed. */
-export function createForge(onChange: () => void, ask: Ask = askGithub) {
+/**
+ * Reads what it follows, and calls `onChange` when what it knows of it
+ * changed. What to follow is then said again: a remote's real host may be what
+ * became known.
+ */
+export function createForge(onChange: () => void, ask: Ask = askGithub, hostOf: HostOf = sshHost) {
   const entries = new Map<string, Entry>()
+  // The real host by SSH destination: undefined until first known, null when `ssh` did not say it.
+  const hosts = new Map<string, { host: string | null | undefined; dueAt: number }>()
   let waited: { repo: string; pr: number }[] = []
   let isReading = false
   let isStopped = false
   let cancel = () => {}
+
+  /** The GitHub repository of a remote; else why there is none to read. */
+  const repoOf = (remote: string): GithubRepo | 'not_github' | 'unresolved' | 'reading' => {
+    const repo = repoOfRemote(remote)
+    const ssh = repo === null ? sshRemote(remote) : null
+    if (ssh === null) return repo ?? 'not_github'
+    const host = hosts.get(ssh.destination)?.host
+    if (typeof host !== 'string') return host === null ? 'unresolved' : 'reading'
+    return repoOfRemote(`git@${host}:${ssh.path}`) ?? 'not_github'
+  }
+
+  /** Asks `ssh` for the real host of a remote not known to be on GitHub, and again later: its configuration may change. */
+  const resolve = async (remote: string) => {
+    const ssh = typeof repoOf(remote) === 'string' ? sshRemote(remote) : null
+    if (ssh === null) return
+    const known = hosts.get(ssh.destination)
+    if (known !== undefined && Date.now() < known.dueAt) return
+    hosts.set(ssh.destination, { host: known?.host, dueAt: Number.POSITIVE_INFINITY })
+    const host = await hostOf(ssh.destination)
+    hosts.set(ssh.destination, { host, dueAt: Date.now() + (host === null ? SETTLED_MS : REFUSED_MS) })
+    if (!isStopped && host !== known?.host) onChange()
+  }
 
   const read = async () => {
     isReading = true
@@ -247,8 +272,10 @@ export function createForge(onChange: () => void, ask: Ask = askGithub) {
     follow(places: SessionPlace[], awaited: { repo: string; pr: number }[]) {
       const targets = new Map<string, Target>()
       for (const p of places) {
-        const t = targetOf(p)
-        if (t !== null && t.branch !== null) targets.set(branchKey(t, t.branch), { ...t, branch: t.branch })
+        if (p.remote === null) continue
+        void resolve(p.remote)
+        const repo = repoOf(p.remote)
+        if (typeof repo !== 'string' && p.branch !== null) targets.set(branchKey(repo, p.branch), { ...repo, branch: p.branch })
       }
       for (const { repo, pr } of awaited) {
         const r = repoOfName(repo)
@@ -261,10 +288,11 @@ export function createForge(onChange: () => void, ask: Ask = askGithub) {
     },
     /** `p` with its last reading. A checkout on no branch has nothing to read, which is known at once. */
     place(p: SessionPlace): Place {
-      const t = targetOf(p)
-      if (t === null) return { ...p, pr: null, checks: null, status: null }
-      if (t.branch === null) return { ...p, pr: null, checks: null, status: 'ok' }
-      return { ...p, ...(entries.get(branchKey(t, t.branch))?.reading ?? UNREAD) }
+      const found = p.remote === null ? null : repoOf(p.remote)
+      if (found === null || typeof found === 'string') return { ...p, repo: null, pr: null, checks: null, status: found }
+      const repo = nameOf(found)
+      if (p.branch === null) return { ...p, repo, pr: null, checks: null, status: 'ok' }
+      return { ...p, repo, ...(entries.get(branchKey(found, p.branch))?.reading ?? UNREAD) }
     },
     /** The pull requests waited on, a place's own among them. */
     awaited(): AwaitedPrs {

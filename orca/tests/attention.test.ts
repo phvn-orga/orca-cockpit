@@ -66,6 +66,13 @@ test('two sessions on one branch wait for one fix, and questions come first', ()
   assert.equal(new Set(found.map(a => a.id)).size, 3)
 })
 
+test('two clones of one repository wait for one fix, whatever their remotes', () => {
+  const clone = (path: string, remote: string) => entry({ places: [place({ path, remote })] })
+  const look = (p: SessionPlace): Place => ({ ...unread(p), repo: 'acme/shop', checks: FAILED, status: 'ok' })
+  const found = of(new Map([['a', clone('/w/a', 'git@github-work:acme/shop.git')], ['b', clone('/w/b', 'https://github.com/acme/shop')]]), look)
+  assert.deepEqual(found.map(a => a.kind), ['checks'])
+})
+
 test('each request for approval waits on its own, after the questions', () => {
   const request = { id: 3, action: 'Merge it', target: 'acme/shop#4', reason: 'loss' as const, ifRefused: 'It stays open.', links: [], state: 'pending' as const, updatedAt: 20 }
   const found = of(new Map([['a', entry({ approvals: [request, { ...request, id: 4, action: 'Send it' }], question: { text: 'Go on?', at: 99 } })]]))
