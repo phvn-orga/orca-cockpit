@@ -208,7 +208,8 @@ const CATEGORY_COLOR: Record<string, string> = { messages: 'var(--s1)', skills: 
 
 export type ContextRow = { name: string; tokens: number; share: number; color: string }
 
-const isMessages = (c: ContextCategory) => c.id === 'messages'
+// The engine may send no id: the name is then all that tells the row apart.
+const isMessages = (c: ContextCategory) => (c.id === undefined ? c.name === 'Messages' : c.id === 'messages')
 
 /**
  * What fills the window, the largest first, each with its share of it; what counts outside the window is left out.

@@ -80,6 +80,8 @@ test('gives the messages what the measured total leaves to them, never less than
   assert.equal(messages(contextRows(others, 1_000_000, 500_000)), 500_000 - estimated)
   assert.equal(messages(contextRows(categories, 1_000_000, estimated - 1)), 0)
   assert.deepEqual(contextRows([], 1_000_000, 500_000), [])
+  const unnamed = categories.map(({ id: _, ...c }) => c)
+  assert.deepEqual(contextRows(unnamed, 1_000_000, 500_000).filter(r => r.name === 'Messages').map(r => r.tokens), [500_000 - estimated])
 })
 
 /** The tab's context, with these compactions, the oldest first. */
