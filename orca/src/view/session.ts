@@ -208,12 +208,27 @@ const CATEGORY_COLOR: Record<string, string> = { messages: 'var(--s1)', skills: 
 
 export type ContextRow = { name: string; tokens: number; share: number; color: string }
 
-/** What fills the window, the largest first, each with its share of it; what counts outside the window is left out. */
-export const contextRows = (categories: readonly ContextCategory[], window: number): ContextRow[] =>
-  categories
-    .filter(c => c.kind === 'used' && c.tokens > 0)
+// The engine may send no id: the name is then all that tells the row apart.
+const isMessages = (c: ContextCategory) => (c.id === undefined ? c.name === 'Messages' : c.id === 'messages')
+
+/**
+ * What fills the window, the largest first, each with its share of it; what counts outside the window is left out.
+ * The breakdown is made of estimates read between turns, so the messages, where the growth happens, are
+ * the measured `tokens` less the other rows.
+ */
+export const contextRows = (categories: readonly ContextCategory[], window: number, tokens: number | null): ContextRow[] => {
+  let used = categories.filter(c => c.kind === 'used' && c.tokens > 0)
+  const isMeasured = tokens !== null && categories.length > 0
+  if (isMeasured) {
+    const others = used.filter(c => !isMessages(c))
+    const rest = Math.max(0, tokens - others.reduce((sum, c) => sum + c.tokens, 0))
+    const messages: ContextCategory = categories.find(isMessages) ?? { id: 'messages', name: 'Messages', tokens: 0, kind: 'used' }
+    used = [...others, { ...messages, kind: 'used', tokens: rest }]
+  }
+  return used
     .sort((a, b) => b.tokens - a.tokens)
     .map(c => ({ name: c.name, tokens: c.tokens, share: (c.tokens / window) * 100, color: CATEGORY_COLOR[c.id ?? ''] ?? 'color-mix(in srgb, var(--mut) 60%, var(--bg))' }))
+}
 
 const ASKER: Record<Exclude<SessionCompaction['by'], 'mod'>, [name: string, said: string]> = {
   agent: ['The agent', 'by the agent'],
@@ -272,7 +287,7 @@ function context(v: SessionView, ui: SessionUi, now: number) {
   // From a compaction to the next response the size is unknown: the history stays.
   if (!c || (c.percent === null && !last)) return ''
   // The breakdown read before a compaction is no longer what fills the window.
-  const rows = c.window && c.percent !== null ? contextRows(c.categories, c.window) : []
+  const rows = c.window && c.percent !== null ? contextRows(c.categories, c.window, c.tokens) : []
   const percent = c.percent === null ? null : Math.round(c.percent)
   const stack = rows.length ? rows.map(r => `<i style="--c:${r.color};width:${r.share.toFixed(2)}%" ${tip(`${r.name}: ${compact(r.tokens)} tokens`)}></i>`).join('') : `<i style="--c:var(--s1);width:${c.percent ?? 0}%"></i>`
   const of = c.tokens !== null && c.window !== null ? `${compact(c.tokens)} of ${compact(c.window)}` : ''

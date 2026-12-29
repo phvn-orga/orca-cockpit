@@ -64,8 +64,24 @@ test('names the full model when auto-model applied its family, and the family it
 
 test('sorts what fills the context, without the free space', () => {
   const { categories } = posted(now).context!
-  const rows = contextRows(categories, 1_000_000)
+  const rows = contextRows(categories, 1_000_000, null)
   assert.deepEqual([rows.length, rows[0]?.name, rows[0]?.share], [5, 'Messages', 24.4])
+})
+
+test('gives the messages what the measured total leaves to them, never less than nothing', () => {
+  const { categories } = posted(now).context!
+  const others = categories.filter(c => c.kind === 'used' && c.id !== 'messages')
+  const estimated = others.reduce((sum, c) => sum + c.tokens, 0)
+  const messages = (rows: ReturnType<typeof contextRows>) => rows.find(r => r.name === 'Messages')?.tokens
+  const rows = contextRows(categories, 1_000_000, 500_000)
+  assert.equal(messages(rows), 500_000 - estimated)
+  assert.equal(rows.reduce((sum, r) => sum + r.tokens, 0), 500_000)
+  // The breakdown read as the session started had no message yet.
+  assert.equal(messages(contextRows(others, 1_000_000, 500_000)), 500_000 - estimated)
+  assert.equal(messages(contextRows(categories, 1_000_000, estimated - 1)), 0)
+  assert.deepEqual(contextRows([], 1_000_000, 500_000), [])
+  const unnamed = categories.map(({ id: _, ...c }) => c)
+  assert.deepEqual(contextRows(unnamed, 1_000_000, 500_000).filter(r => r.name === 'Messages').map(r => r.tokens), [500_000 - estimated])
 })
 
 /** The tab's context, with these compactions, the oldest first. */
