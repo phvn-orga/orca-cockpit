@@ -219,7 +219,7 @@ export function createForge(onChange: () => void, ask: Ask = askGithub, hostOf: 
     const ssh = repo === null ? sshRemote(remote) : null
     if (ssh === null) return repo
     const host = hosts.get(ssh.destination)?.host
-    return host ? repoOfRemote(`git@${host}:${ssh.path}`) : host
+    return typeof host === 'string' ? repoOfRemote(`git@${host}:${ssh.path}`) : host
   }
 
   /** Asks `ssh` for the real host of a remote not known to be on GitHub, and again later: its configuration may change. */
