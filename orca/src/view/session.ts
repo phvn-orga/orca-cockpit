@@ -8,7 +8,7 @@ import { MODELS } from '../api'
 import { capital, clock, compact, countdown, dayClock, esc, modelName, pastClock, plural, size, spent } from '../format'
 import { icon } from '../icons'
 import type { IconName } from '../icons'
-import type { AgentState, ForgeStatus, JobState, Live, Place, PlaceChecks, PlacePr, SessionChoice, SessionView, Todo, Work, WorkItem } from '../model'
+import type { AgentState, Forge, ForgeStatus, JobState, Live, Place, PlaceChecks, PlacePr, SessionChoice, SessionView, Todo, Work, WorkItem } from '../model'
 import { isAnswered, replyKey, untold } from '../replies'
 import type { Replies, SentReply } from '../replies'
 import { spark } from '../spark'
@@ -314,22 +314,18 @@ const JOB: Record<JobState, [html: string, color: string, label: string]> = {
 }
 
 /** What a part of the forge says in place of its value, and how to get it back. */
-const UNREAD: Record<ForgeStatus, string> = {
-  ok: 'None for this branch',
-  not_github: 'Not a GitHub remote',
-  unresolved: 'SSH host not resolved',
-  reading: 'Reading',
-  missing: 'GitHub CLI missing, install gh',
-  signed_out: 'Signed out, run gh auth login',
-  not_found: 'Repository not found',
-  rate_limited: 'GitHub limits the reading for now',
-  unreachable: 'GitHub does not answer',
-}
+const UNREAD: Record<Forge, Record<ForgeStatus, string>> = (() => {
+  const any = { ok: 'None for this branch', elsewhere: 'Not on GitHub or Azure DevOps', unresolved: 'SSH host not resolved', reading: 'Reading' }
+  return {
+    github: { ...any, missing: 'GitHub CLI missing, install gh', signed_out: 'Signed out, run gh auth login', not_found: 'Repository not found', rate_limited: 'GitHub limits the reading for now', unreachable: 'GitHub does not answer' },
+    azure: { ...any, missing: 'Azure CLI missing, install az', signed_out: 'Signed out, run az login', not_found: 'Not found with this az account', rate_limited: 'Azure DevOps limits the reading for now', unreachable: 'Azure DevOps does not answer' },
+  }
+})()
 
 /** Why a place has no pull request; of a remote elsewhere or not resolved, the tooltip gives which it is. */
 const unread = (p: Place) => {
-  const text = UNREAD[p.status ?? 'ok']
-  return `<span class="el" ${tip((p.status === 'not_github' || p.status === 'unresolved') && p.remote ? p.remote : text)}>${text}</span>`
+  const text = UNREAD[p.forge ?? 'github'][p.status ?? 'ok']
+  return `<span class="el" ${tip((p.status === 'elsewhere' || p.status === 'unresolved') && p.remote ? p.remote : text)}>${text}</span>`
 }
 
 const lasted = (startedAt: number | null, finishedAt: number | null, now: number) => (startedAt === null ? '' : spent((finishedAt ?? now) - startedAt))
@@ -491,7 +487,7 @@ const TOPIC: Record<SessionTopic['state'], [label: string, ic: IconName]> = { ac
 /** `owner/name` of a remote's URL, whatever its form: `git@host:owner/name.git`, `https://host/owner/name`. */
 export const repoOf = (remote: string | null) => /([^/:]+\/[^/]+?)(?:\.git)?\/?$/.exec(remote ?? '')?.[1]?.toLowerCase() ?? null
 
-/** The pull request a topic waits on, from the place on its branch, else read on its own. */
+/** The pull request a topic waits on, on GitHub: from the place on its branch, else read on its own. */
 const awaitedOf = (v: SessionView, repo: string, pr: number) =>
   v.places.find(p => p.pr?.number === pr && repoOf(p.remote) === repo.toLowerCase()) ?? v.awaited[`${repo}#${pr}`] ?? null
 
@@ -524,7 +520,7 @@ function waitBox(t: SessionTopic, v: SessionView, now: number) {
   }
   const pr = found?.pr
   const status = found?.status
-  const state = pr ? `Pull request #${pr.number} · ${prOf(pr)[0]}` : status && status !== 'ok' ? UNREAD[status] : ''
+  const state = pr ? `Pull request #${pr.number} · ${prOf(pr)[0]}` : status && status !== 'ok' ? UNREAD.github[status] : ''
   return box(icon(pr ? prOf(pr)[2] : 'clock', 14), state && `<small>${state}</small>`, pr?.url ?? null, 'Open the pull request')
 }
 

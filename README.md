@@ -27,7 +27,11 @@ The panel takes the colours of your Orca theme.
 
 - Orca 1.4.321 or later, on Linux or Windows.
 - Claude Code with mods support.
-- [GitHub CLI](https://cli.github.com), signed in (`gh auth login`), for pull requests and checks. A repository elsewhere, such as on Azure DevOps, shows its branch and changes only, and says that its remote is not on GitHub. A remote that goes through an SSH host alias (`git@github-work:owner/name.git`) is recognised by its real host, as `ssh -G` gives it on the machine Orca runs on: for a session under WSL, the alias must be in the SSH configuration on the Windows side too. When `ssh` is missing or fails, the panel says that the SSH host was not resolved.
+- For pull requests and checks, the CLI of the forge your repositories are on, signed in:
+  - GitHub: [GitHub CLI](https://cli.github.com), with `gh auth login`.
+  - Azure DevOps: [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli), with `az login`. Its `azure-devops` extension is not needed. The panel asks it for a token, keeps the token in memory, and reads Azure DevOps's REST API with it. An `az devops login` or a personal access token is not used.
+
+  A repository elsewhere shows its branch and changes only, and says that its remote is on neither.
 - A [Todoist API token](https://app.todoist.com/app/settings/integrations/developer) for the tasks, optional.
 
 ## Install
@@ -84,6 +88,8 @@ claude plugin configure orca-cockpit@orca-cockpit
 
 ## Good to know
 
+- On Azure DevOps, the checks are the last build of each pipeline on the pushed commit: the pull request's builds, or those the push started when it has none. The other branch policies, such as required reviewers, do not show, and a topic that waits on a pull request shows its state on GitHub only.
+- A remote that goes through an SSH host alias (`git@github-work:owner/name.git`) is recognised by its real host, as `ssh -G` gives it on the machine Orca runs on: for a session under WSL, the alias must be in the SSH configuration on the Windows side too. When `ssh` is missing or fails, the panel says that the SSH host was not resolved.
 - A press on a changed file opens its diff in the Orca workspace that holds it, and moves you there. A file git does not track opens as it is. A temporary file, or one no workspace holds, shows in Orca's browser, as does a request's link to a file outside its session's workspace.
 - Orca's browser shows the file itself when it can (`.html`, `.md`, `.json`, `.pdf`, images), else a read-only text copy, made again at each press and kept under `~/.cache/orca-cockpit/view`.
 - Past 1,000 untracked files, or when git takes more than 2 seconds to list them, a new folder counts as one file and does not unfold.

@@ -2,7 +2,7 @@ import { assert, test } from 'orca/testing'
 
 import type { SessionState, SessionTopic } from '../src/api'
 import { EMPTY_TODO } from '../src/model'
-import type { Live, SessionView } from '../src/model'
+import type { Live, Place, SessionView } from '../src/model'
 import { noReplies } from '../src/replies'
 import { activityOf, contextRows, modelOf, repoOf, sessionTab, topicKey } from '../src/view/session'
 import type { SessionUi } from '../src/view/session'
@@ -229,10 +229,21 @@ test('folds each other place into one entry, left from what it unfolds to', () =
   assert.equal(count(true), 2)
 })
 
-test('says of a remote that is not on GitHub that it is not read, and which it is', () => {
+test('says of a remote on neither forge that it is not read, and which it is', () => {
   const remote = 'git@github-work:shop/web.git'
-  const html = draw(withState({}, { places: [place('web', { isCurrent: true, remote, status: 'not_github' })] }))
-  assert.ok(html.includes(`data-tip="${remote}">Not a GitHub remote`))
+  const html = draw(withState({}, { places: [place('web', { isCurrent: true, remote, status: 'elsewhere' })] }))
+  assert.ok(html.includes(`data-tip="${remote}">Not on GitHub or Azure DevOps`))
+})
+
+test('names the forge and its CLI in what keeps a pull request from being read', () => {
+  const said = (over: Partial<Place>) => draw(withState({}, { places: [place('web', { isCurrent: true, ...over })] }))
+  for (const [forge, status, text] of [
+    ['github', 'signed_out', 'Signed out, run gh auth login'],
+    ['azure', 'signed_out', 'Signed out, run az login'],
+    ['github', 'missing', 'GitHub CLI missing, install gh'],
+    ['azure', 'missing', 'Azure CLI missing, install az'],
+    ['azure', 'unreachable', 'Azure DevOps does not answer'],
+  ] as const) assert.ok(said({ forge, status }).includes(text), text)
 })
 
 test('says of a remote whose SSH host was not resolved which it is', () => {

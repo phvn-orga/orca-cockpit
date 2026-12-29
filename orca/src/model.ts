@@ -180,11 +180,14 @@ export type PlaceChecks = {
   moreJobs: number
 }
 
-/** How a reading of the forge went; `reading` until the first one is over, `missing` without its CLI, `signed_out` when that CLI has no account, `not_github` for a remote elsewhere, which is not read, `unresolved` when `ssh` did not say the remote's real host. */
-export type ForgeStatus = 'ok' | 'not_github' | 'unresolved' | 'reading' | 'missing' | 'signed_out' | 'not_found' | 'rate_limited' | 'unreachable'
+/** Where a pull request is read. */
+export type Forge = 'github' | 'azure'
 
-/** A place with what the forge says of its branch. `pr` and `checks` are null when it has none, which is only known once `status` is `ok`; `status` is null without a remote. `repo` is its GitHub repository, `owner/name` in lower case, once known to be one. */
-export type Place = SessionPlace & { repo: string | null; pr: PlacePr | null; checks: PlaceChecks | null; status: ForgeStatus | null }
+/** How a reading of the forge went; `reading` until the first one is over, `missing` without its CLI, `signed_out` when that CLI has no account, `elsewhere` for a remote on neither forge, which is not read, `unresolved` when `ssh` did not say the remote's real host. */
+export type ForgeStatus = 'ok' | 'elsewhere' | 'unresolved' | 'reading' | 'missing' | 'signed_out' | 'not_found' | 'rate_limited' | 'unreachable'
+
+/** A place with what the forge says of its branch. `pr` and `checks` are null when it has none, which is only known once `status` is `ok`; `status` is null without a remote. `forge` and `repo` are null until known: the repository is `owner/name` on GitHub, `organization/project/name` on Azure DevOps, in lower case. */
+export type Place = SessionPlace & { forge: Forge | null; repo: string | null; pr: PlacePr | null; checks: PlaceChecks | null; status: ForgeStatus | null }
 
 export type WorkItem = { title: string; repo: string; number: number; url: string; state: 'todo' | 'progress' | 'done' }
 

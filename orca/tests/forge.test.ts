@@ -2,7 +2,9 @@ import { mock } from 'node:test'
 import { assert, test } from 'orca/testing'
 
 import type { SessionPlace } from '../src/api'
-import { BATCH, JOBS_KEPT, REFUSED_MS, RUNNING_MS, SETTLED_MS, checksOf, createForge, readingOf, requestFor } from '../src/sources/forge'
+import { BATCH, REFUSED_MS, RUNNING_MS, SETTLED_MS, checksOf, createForge, readingOf, requestFor } from '../src/sources/forge'
+import { JOBS_KEPT } from '../src/sources/checks'
+import type { Reading } from '../src/sources/checks'
 import type { Answer } from '../src/sources/github'
 
 const START = '2026-01-05T10:00:00Z'
@@ -157,13 +159,14 @@ const settle = async () => {
 }
 
 /** A forge whose GitHub answers `reply` and whose `ssh` resolves `hosts`, on a clock the test moves. */
-const following = async (reply: () => (index: number) => unknown, run: (t: { forge: ReturnType<typeof createForge>; asked: number[]; changes: () => number; pass: (ms: number) => Promise<void>; refuse: (status: Answer['status'] | null) => void; hosts: Record<string, string>; resolved: string[] }) => Promise<void>) => {
+const following = async (reply: () => (index: number) => unknown, run: (t: { forge: ReturnType<typeof createForge>; asked: number[]; changes: () => number; pass: (ms: number) => Promise<void>; refuse: (status: Answer['status'] | null) => void; hosts: Record<string, string>; resolved: string[]; azure: { asked: string[]; answer: () => Promise<Reading> } }) => Promise<void>) => {
   mock.timers.enable({ apis: ['setTimeout', 'Date'], now: at(START) })
   const asked: number[] = []
   let changed = 0
   let refusal: Answer['status'] | null = null
   const hosts: Record<string, string> = {}
   const resolved: string[] = []
+  const azure = { asked: [] as string[], answer: async (): Promise<Reading> => ({ pr: null, checks: null, status: 'ok' }) }
   const forge = createForge(
     () => void changed++,
     async (_query, variables) => {
@@ -172,13 +175,14 @@ const following = async (reply: () => (index: number) => unknown, run: (t: { for
       return refusal === null ? answer(Object.fromEntries(Array.from({ length: count }, (_, i) => [`t${i}`, reply()(i)]))) : refused(refusal)
     },
     async destination => (resolved.push(destination), hosts[destination] ?? null),
+    async t => (azure.asked.push(`${t.org}/${t.project}/${t.name}@${t.branch}`), azure.answer()),
   )
   const pass = async (ms: number) => {
     mock.timers.tick(ms)
     await settle()
   }
   try {
-    await run({ forge, asked, changes: () => changed, pass, refuse: s => void (refusal = s), hosts, resolved })
+    await run({ forge, asked, changes: () => changed, pass, refuse: s => void (refusal = s), hosts, resolved, azure })
   } finally {
     forge.stop()
     mock.timers.reset()
@@ -260,7 +264,7 @@ test('a place off GitHub or on no branch asks for nothing', async () => {
       forge.follow(places, [])
       await pass(SETTLED_MS)
       assert.deepEqual(asked, [])
-      assert.deepEqual(places.map(p => forge.place(p).status), [null, 'not_github', 'ok'])
+      assert.deepEqual(places.map(p => forge.place(p).status), [null, 'elsewhere', 'ok'])
     },
   )
 })
@@ -296,7 +300,7 @@ test('a host that is not GitHub is asked again later', async () => {
       Object.assign(hosts, { 'git@code': 'gitlab.com', 'github-work': 'github-work' })
       const places = [place({ remote: 'git@code:acme/site.git' }), place({ remote: 'github-work:acme/site.git' })]
       const follow = async () => (forge.follow(places, []), await pass(0), places.map(p => forge.place(p).status))
-      assert.deepEqual(await follow(), ['not_github', 'not_github'])
+      assert.deepEqual(await follow(), ['elsewhere', 'elsewhere'])
       assert.deepEqual(asked, [])
       await pass(REFUSED_MS - 1)
       await follow()
@@ -305,9 +309,9 @@ test('a host that is not GitHub is asked again later', async () => {
       hosts['github-work'] = 'github.com'
       const before = changes()
       await pass(1)
-      assert.deepEqual(await follow(), ['not_github', 'reading'])
+      assert.deepEqual(await follow(), ['elsewhere', 'reading'])
       assert.equal(changes(), before + 1)
-      assert.deepEqual(await follow(), ['not_github', 'ok'])
+      assert.deepEqual(await follow(), ['elsewhere', 'ok'])
       assert.equal(resolved.length, 4)
     },
   )
@@ -341,6 +345,43 @@ test('names the GitHub repository of a place, one name whatever its remote', asy
       forge.follow(places, [])
       await pass(0)
       assert.deepEqual(places.map(p => forge.place(p).repo), ['acme/site', 'acme/site', null, null])
+    },
+  )
+})
+
+test('reads a branch of Azure DevOps at the same pace, once whatever its remote', async () => {
+  await following(
+    () => () => onBranch(null),
+    async ({ forge, asked, pass, hosts, resolved, azure }) => {
+      hosts['git@azure-work'] = 'ssh.dev.azure.com'
+      azure.answer = async () => ({ pr: null, checks: checksOf(rollup([check('build', null)])), status: 'ok' })
+      const places = ['https://acme@dev.azure.com/acme/Shop/_git/web', 'git@ssh.dev.azure.com:v3/Acme/shop/web', 'git@azure-work:v3/acme/Shop/web'].map(remote => place({ remote }))
+      forge.follow(places, [])
+      await pass(0)
+      // The alias is known now.
+      forge.follow(places, [])
+      await pass(0)
+      assert.deepEqual(places.map(p => forge.place(p)).map(p => [p.forge, p.repo, p.checks?.state]), Array(3).fill(['azure', 'acme/shop/web', 'running']))
+      assert.deepEqual(azure.asked.map(t => t.toLowerCase()), ['acme/shop/web@feature'])
+      assert.deepEqual(resolved, ['git@azure-work'])
+      await pass(RUNNING_MS)
+      assert.equal(azure.asked.length, 2)
+      assert.deepEqual(asked, [])
+    },
+  )
+})
+
+test('a forge slow to answer does not hold the other back', async () => {
+  await following(
+    () => () => onBranch(rollup([check('build', null)])),
+    async ({ forge, asked, pass, azure }) => {
+      azure.answer = () => new Promise(() => {})
+      const places = [place({ remote: 'https://dev.azure.com/acme/Shop/_git/web' }), place()]
+      forge.follow(places, [])
+      await pass(0)
+      await pass(RUNNING_MS)
+      assert.deepEqual(places.map(p => forge.place(p).status), ['reading', 'ok'])
+      assert.deepEqual([asked.length, azure.asked.length], [2, 1])
     },
   )
 })
