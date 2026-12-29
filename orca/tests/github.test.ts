@@ -1,6 +1,6 @@
 import { assert, test } from 'orca/testing'
 
-import { answerOf, repoOfRemote } from '../src/sources/github'
+import { answerOf, hostFrom, repoOfRemote, sshRemote } from '../src/sources/github'
 
 const ran = (over: Partial<Parameters<typeof answerOf>[0]>) => answerOf({ code: 1, stdout: '', stderr: '', isMissing: false, ...over })
 
@@ -27,6 +27,17 @@ test('tells a scope the token lacks from a network failure', () => {
 
 test('finds the repository of a GitHub remote only', () => {
   const repo = { owner: 'acme', name: 'web.site' }
-  for (const url of ['git@github.com:acme/web.site.git', 'https://github.com/acme/web.site', 'https://github.com/acme/web.site.git/', 'ssh://git@github.com/acme/web.site.git']) assert.deepEqual(repoOfRemote(url), repo, url)
+  for (const url of ['git@github.com:acme/web.site.git', 'https://github.com/acme/web.site', 'https://github.com/acme/web.site.git/', 'ssh://git@github.com/acme/web.site.git', 'git@ssh.github.com:acme/web.site.git']) assert.deepEqual(repoOfRemote(url), repo, url)
   for (const url of ['git@gitlab.com:acme/web.git', 'https://dev.azure.com/acme/web/_git/web', 'work:acme/web.git', '/srv/git/web.git', 'https://example.com/github.com/acme/web']) assert.equal(repoOfRemote(url), null, url)
+})
+
+test('reads the destination of an SSH remote, and the real host ssh gives', () => {
+  const path = 'acme/web.git'
+  assert.deepEqual(sshRemote('git@work:acme/web.git'), { destination: 'git@work', path })
+  assert.deepEqual(sshRemote('work:/acme/web.git'), { destination: 'work', path })
+  assert.deepEqual(sshRemote('ssh://git@work:2222/acme/web.git'), { destination: 'git@work', path })
+  for (const url of ['https://gitlab.com/acme/web.git', '/srv/git/web.git', 'C:/work/web.git', 'C:\\work\\web.git', 'file:///srv/web.git']) assert.equal(sshRemote(url), null, url)
+  const ran = { code: 0, stdout: 'host work\r\nuser git\r\nhostname github.com\r\nport 22\r\n', stderr: '', isMissing: false }
+  assert.equal(hostFrom(ran), 'github.com')
+  assert.equal(hostFrom({ ...ran, code: 255 }), null)
 })

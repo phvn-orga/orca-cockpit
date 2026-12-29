@@ -156,12 +156,14 @@ const settle = async () => {
   for (let i = 0; i < 10; i++) await Promise.resolve()
 }
 
-/** A forge whose GitHub answers `reply`, on a clock the test moves. */
-const following = async (reply: () => (index: number) => unknown, run: (t: { forge: ReturnType<typeof createForge>; asked: number[]; changes: () => number; pass: (ms: number) => Promise<void>; refuse: (status: Answer['status'] | null) => void }) => Promise<void>) => {
+/** A forge whose GitHub answers `reply` and whose `ssh` resolves `hosts`, on a clock the test moves. */
+const following = async (reply: () => (index: number) => unknown, run: (t: { forge: ReturnType<typeof createForge>; asked: number[]; changes: () => number; pass: (ms: number) => Promise<void>; refuse: (status: Answer['status'] | null) => void; hosts: Record<string, string>; resolved: string[] }) => Promise<void>) => {
   mock.timers.enable({ apis: ['setTimeout', 'Date'], now: at(START) })
   const asked: number[] = []
   let changed = 0
   let refusal: Answer['status'] | null = null
+  const hosts: Record<string, string> = {}
+  const resolved: string[] = []
   const forge = createForge(
     () => void changed++,
     async (_query, variables) => {
@@ -169,13 +171,14 @@ const following = async (reply: () => (index: number) => unknown, run: (t: { for
       asked.push(count)
       return refusal === null ? answer(Object.fromEntries(Array.from({ length: count }, (_, i) => [`t${i}`, reply()(i)]))) : refused(refusal)
     },
+    async destination => (resolved.push(destination), hosts[destination] ?? null),
   )
   const pass = async (ms: number) => {
     mock.timers.tick(ms)
     await settle()
   }
   try {
-    await run({ forge, asked, changes: () => changed, pass, refuse: s => void (refusal = s) })
+    await run({ forge, asked, changes: () => changed, pass, refuse: s => void (refusal = s), hosts, resolved })
   } finally {
     forge.stop()
     mock.timers.reset()
@@ -257,6 +260,53 @@ test('a place off GitHub or on no branch asks for nothing', async () => {
       await pass(SETTLED_MS)
       assert.deepEqual(asked, [])
       assert.deepEqual(places.map(p => forge.place(p).status), [null, 'not_github', 'ok'])
+    },
+  )
+})
+
+test('reads a place through an SSH host alias, resolved once', async () => {
+  await following(
+    () => () => onBranch(rollup([check('build', 'SUCCESS')])),
+    async ({ forge, asked, changes, pass, hosts, resolved }) => {
+      hosts['git@github-work'] = 'github.com'
+      const places = [place({ remote: 'git@github-work:acme/site.git' }), place({ path: '/work/other', remote: 'git@github-work:acme/api.git' }), place()]
+      forge.follow(places, [])
+      assert.deepEqual(places.map(p => forge.place(p).status), ['reading', 'reading', 'reading'])
+      await pass(0)
+      // Told of the host as of any other change: what is followed is said again.
+      assert.equal(changes() > 0, true)
+      forge.follow(places, [])
+      await pass(0)
+      assert.deepEqual(places.map(p => forge.place(p).checks?.state), ['passed', 'passed', 'passed'])
+      // The alias and GitHub's own name lead to one branch, read once.
+      assert.equal(Math.max(...asked), 1)
+      await pass(REFUSED_MS)
+      forge.follow(places, [])
+      assert.deepEqual(resolved, ['git@github-work'])
+    },
+  )
+})
+
+test('a host that is not GitHub, or that ssh does not resolve, is asked again later', async () => {
+  await following(
+    () => () => onBranch(null),
+    async ({ forge, asked, changes, pass, hosts, resolved }) => {
+      hosts['git@code'] = 'gitlab.com'
+      const places = [place({ remote: 'git@code:acme/site.git' }), place({ remote: 'github-work:acme/site.git' })]
+      const follow = async () => (forge.follow(places, []), await pass(0), places.map(p => forge.place(p).status))
+      assert.deepEqual(await follow(), ['not_github', 'not_github'])
+      assert.deepEqual(asked, [])
+      await pass(REFUSED_MS - 1)
+      await follow()
+      assert.equal(resolved.length, 2)
+      // The person wrote the alias in their SSH configuration meanwhile.
+      hosts['github-work'] = 'github.com'
+      const before = changes()
+      await pass(1)
+      assert.deepEqual(await follow(), ['not_github', 'reading'])
+      assert.equal(changes(), before + 1)
+      assert.deepEqual(await follow(), ['not_github', 'ok'])
+      assert.equal(resolved.length, 4)
     },
   )
 })
