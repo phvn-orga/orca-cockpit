@@ -164,7 +164,7 @@ test('what shows of a session: its state, its places, its awaited pull requests 
     resourcesOf: id => (id === 'term-a' ? usage : null),
   })!
   assert.deepEqual([view.isManual, view.isEnded, view.receivedAt, view.resources, view.terminalId], [true, false, 7, usage, 'term-a'])
-  assert.deepEqual(view.places, [{ ...place(), repo: 'acme/shop', ...read }])
+  assert.deepEqual(view.places, [{ ...place(), forge: 'github', repo: 'acme/shop', ...read }])
   assert.deepEqual(view.awaited, { 'acme/shop#4': read })
   assert.equal('workspaceId' in view, false)
 })
