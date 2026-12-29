@@ -229,6 +229,12 @@ test('folds each other place into one entry, left from what it unfolds to', () =
   assert.equal(count(true), 2)
 })
 
+test('says of a remote that is not on GitHub that it is not read, and which it is', () => {
+  const remote = 'git@github-work:shop/web.git'
+  const html = draw(withState({}, { places: [place('web', { isCurrent: true, remote, status: 'not_github' })] }))
+  assert.ok(html.includes(`data-tip="${remote}">Not a GitHub remote`))
+})
+
 test('lists a place’s files under what is staged and what is not, the first ten, and presses name them', () => {
   const file = (path: string, isStaged = false) => ({ path, change: 'modified' as const, isStaged })
   const files = [file('src/a.ts', true), ...Array.from({ length: 14 }, (_, i) => file(`src/f${i}.ts`))]

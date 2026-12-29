@@ -1,6 +1,6 @@
 // The pull request and the checks of each branch a session works on, and of
 // each pull request a topic waits on, read from GitHub. A remote elsewhere
-// has no reading.
+// has no reading, which its place says.
 //
 // Everything followed is read in shared requests: a branch counts once,
 // however many sessions work on it, and one request reads all that is due.
@@ -262,7 +262,7 @@ export function createForge(onChange: () => void, ask: Ask = askGithub) {
     /** `p` with its last reading. A checkout on no branch has nothing to read, which is known at once. */
     place(p: SessionPlace): Place {
       const t = targetOf(p)
-      if (t === null) return { ...p, pr: null, checks: null, status: null }
+      if (t === null) return { ...p, pr: null, checks: null, status: p.remote === null ? null : 'not_github' }
       if (t.branch === null) return { ...p, pr: null, checks: null, status: 'ok' }
       return { ...p, ...(entries.get(branchKey(t, t.branch))?.reading ?? UNREAD) }
     },

@@ -316,12 +316,19 @@ const JOB: Record<JobState, [html: string, color: string, label: string]> = {
 /** What a part of the forge says in place of its value, and how to get it back. */
 const UNREAD: Record<ForgeStatus, string> = {
   ok: 'None for this branch',
+  not_github: 'Not a GitHub remote',
   reading: 'Reading',
   missing: 'GitHub CLI missing, install gh',
   signed_out: 'Signed out, run gh auth login',
   not_found: 'Repository not found',
   rate_limited: 'GitHub limits the reading for now',
   unreachable: 'GitHub does not answer',
+}
+
+/** Why a place has no pull request; of a remote elsewhere, the tooltip gives which it is. */
+const unread = (p: Place) => {
+  const text = UNREAD[p.status ?? 'ok']
+  return `<span class="el" ${tip(p.status === 'not_github' && p.remote ? p.remote : text)}>${text}</span>`
 }
 
 const lasted = (startedAt: number | null, finishedAt: number | null, now: number) => (startedAt === null ? '' : spent((finishedAt ?? now) - startedAt))
@@ -331,7 +338,7 @@ const total = (c: PlaceChecks) => c.jobs.length + c.moreJobs
 const telling = (c: PlaceChecks) => c.jobs.find(j => j.state === 'failed') ?? c.jobs.find(j => j.state === 'running')
 
 const pullRequest = (p: Place) => {
-  if (!p.pr) return `<div class="row">${icon('git-pull-request', 14)}<span>Pull request</span><span class="v mu"><span class="el">${UNREAD[p.status ?? 'ok']}</span></span></div>`
+  if (!p.pr) return `<div class="row">${icon('git-pull-request', 14)}<span>Pull request</span><span class="v mu">${unread(p)}</span></div>`
   const [label, color, ic] = prOf(p.pr)
   return (
     `<button class="row" ${opens(p.pr.url)} data-f="pr-${esc(p.path)}" aria-label="Open pull request #${p.pr.number}, ${label}">${icon(ic, 14)}<span>Pull request</span>` +
@@ -449,7 +456,7 @@ function place(p: Place, v: SessionView, isOpen: IsOpen, now: number) {
 function otherPlace(p: Place, v: SessionView, isOpen: IsOpen, now: number) {
   const leave = v.isEnded ? '' : `<button class="row lv" data-a="unfollow" data-v="${esc(p.path)}" data-f="uf-${esc(p.path)}" aria-label="Stop following ${esc(p.name)}">${icon('x', 14)}<span>Stop following</span></button>`
   const rows = (p.files?.length ? filesOf(p, v, isOpen) : '') + forgeRows(p, isOpen, now) + leave
-  const forge = p.pr ? `<span>#${p.pr.number}</span>${tag(...(prOf(p.pr).slice(0, 2) as [string, string]))}` : p.status && p.status !== 'ok' ? `<span class="el" ${tip(UNREAD[p.status])}>${UNREAD[p.status]}</span>` : ''
+  const forge = p.pr ? `<span>#${p.pr.number}</span>${tag(...(prOf(p.pr).slice(0, 2) as [string, string]))}` : p.status && p.status !== 'ok' ? unread(p) : ''
   const lines =
     `<span class="l1">${icon('folder', 14)}<b class="el">${esc(p.name)}</b>${summaryOf(p)}${rows ? chevron : ''}</span>` +
     `<span class="l2">${whereOf(p)}<span class="st2">${forge}${p.checks ? checksTag(p.checks) : ''}</span></span>`

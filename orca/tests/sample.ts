@@ -164,6 +164,7 @@ const places = (now: number): Place[] => {
     }),
     place('price-library', { modified: 1, pr: { number: 47, state: 'open', isDraft: true, base: 'main', url: 'https://github.com/shop/price-library/pull/47' }, checks: { state: 'passed', startedAt: start, finishedAt: start + 40_000, url: 'https://github.com/shop/price-library/actions/runs/2', jobs: [job('Unit tests', 'passed', start, 40_000)], moreJobs: 0 } }),
     place('emails', { status: 'signed_out' }),
+    place('catalogue', { remote: 'git@gitlab.com:shop/catalogue.git', status: 'not_github' }),
     place('notes', { branch: null, remote: null, status: null }),
   ]
 }

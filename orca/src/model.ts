@@ -180,10 +180,10 @@ export type PlaceChecks = {
   moreJobs: number
 }
 
-/** How a reading of the forge went; `reading` until the first one is over, `missing` without its CLI, `signed_out` when that CLI has no account. */
-export type ForgeStatus = 'ok' | 'reading' | 'missing' | 'signed_out' | 'not_found' | 'rate_limited' | 'unreachable'
+/** How a reading of the forge went; `reading` until the first one is over, `missing` without its CLI, `signed_out` when that CLI has no account, `not_github` for a remote elsewhere, which is not read. */
+export type ForgeStatus = 'ok' | 'not_github' | 'reading' | 'missing' | 'signed_out' | 'not_found' | 'rate_limited' | 'unreachable'
 
-/** A place with what the forge says of its branch. `pr` and `checks` are null when it has none, which is only known once `status` is `ok`; `status` is null when no forge we read holds the remote. */
+/** A place with what the forge says of its branch. `pr` and `checks` are null when it has none, which is only known once `status` is `ok`; `status` is null without a remote. */
 export type Place = SessionPlace & { pr: PlacePr | null; checks: PlaceChecks | null; status: ForgeStatus | null }
 
 export type WorkItem = { title: string; repo: string; number: number; url: string; state: 'todo' | 'progress' | 'done' }

@@ -256,7 +256,7 @@ test('a place off GitHub or on no branch asks for nothing', async () => {
       forge.follow(places, [])
       await pass(SETTLED_MS)
       assert.deepEqual(asked, [])
-      assert.deepEqual(places.map(p => forge.place(p).status), [null, null, 'ok'])
+      assert.deepEqual(places.map(p => forge.place(p).status), [null, 'not_github', 'ok'])
     },
   )
 })
