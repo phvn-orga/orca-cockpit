@@ -17,9 +17,9 @@ import type { OrcaWorkerApi } from 'orca/worker'
 import './protocol'
 import { actionFrom, addressPath } from './api'
 import type { SessionState } from './api'
-import { isPage } from './approvals'
+import { isMarkdown, isPage } from './approvals'
 import { attentionOf } from './attention'
-import { fileOf, isReadable, isShown, textCopy, workspaceOf } from './files'
+import { copyInto, fileOf, isIn, isReadable, isShown, textCopy, workspaceOf } from './files'
 import type { Live, Machine, Place, Series, SessionView, Work } from './model'
 import { EMPTY_LIVE, EMPTY_TODO } from './model'
 import { NO_QUOTAS, historyFrom, withQuotas } from './quotas'
@@ -133,6 +133,8 @@ export default function activate(orca: OrcaWorkerApi, sources: typeof SOURCES = 
   // ---- What the sources last said ----
   let entries: Entries = new Map()
   let roster: Roster = new Map()
+  /** The folder of each workspace of this machine. */
+  let folders: ReadonlyMap<string, string> = new Map()
   /** The focused workspace, as `workspace.list` names it; empty when none is. */
   let focused = ''
   /** How many times Orca said the focus moved. */
@@ -253,7 +255,7 @@ export default function activate(orca: OrcaWorkerApi, sources: typeof SOURCES = 
       states.flatMap(({ state }) => awaitedOf(state)),
     )
     workSource.follow(focused || null)
-    attention = attentionOf(sessions, entries, around.place)
+    attention = attentionOf(sessions, entries, around.place, folders)
     count()
     send.resolve(sessions)
     publish()
@@ -268,6 +270,7 @@ export default function activate(orca: OrcaWorkerApi, sources: typeof SOURCES = 
     // The person went to another workspace during the reading: it says where they were.
     if (context !== undefined && moves === before) focused = context?.workspaceId ?? ''
     if (list) {
+      folders = new Map(list.workspaces.filter(w => (w.hostId ?? 'local') === 'local').map(w => [w.id, w.path]))
       const open = list.workspaces.filter(w => w.id === focused || w.status?.terminalCount !== 0)
       roster = new Map(await Promise.all(open.map(async w => [w.id, { name: w.name, project: w.project ?? null, agents: await agentsOf(w.id) }] as const)))
       for (const id of shown.keys()) if (!list.workspaces.some(w => w.id === id)) shown.delete(id)
@@ -423,12 +426,26 @@ export default function activate(orca: OrcaWorkerApi, sources: typeof SOURCES = 
     if (isShown(path)) return { url: pathToFileURL(path, { windows: !path.startsWith('/') }).href }
     return textCopy(path, join(homedir(), '.cache', 'orca-cockpit', 'view'))
   }
+  /**
+   * Opens a Markdown file in Orca's editor, in the session's own workspace, whose
+   * agents get the notes left on it: a copy when it is outside. Null when no copy can be made.
+   */
+  const openMarkdown = async (path: string, workspaceId: string) => {
+    const folder = folders.get(workspaceId)
+    if (!folder) return null
+    const file = isIn(path, folder) ? path : await copyInto(path, folder, join(homedir(), '.cache', 'orca-cockpit', 'copies')).catch(() => null)
+    if (!file) return null
+    const { code, refusal } = await run(cli(), ['file', 'open', file, '--focus', '--worktree', workspaceId])
+    return { ok: code === 0, ...(code !== 0 && refusal ? { reason: refusal } : {}) }
+  }
   // A link of a waiting request, named by its place in it: the panel never sends a path or an address of its own.
   panels.handle('openLink', async ({ sessionId, id, index }) => {
     const link = entries.get(sessionId)?.state.approvals?.find(r => r.id === id)?.links[index]
     const workspaceId = sessions.find(s => s.sessionId === sessionId)?.workspaceId
     if (!link || !workspaceId) return { ok: false }
     if (link.kind === 'url' && !/^https?:\/\//i.test(link.url)) return { ok: false }
+    const edited = link.kind === 'file' && isMarkdown(link.path) ? await openMarkdown(link.path, workspaceId) : null
+    if (edited) return edited
     const at = ['--focus', '--worktree', workspaceId]
     if (link.kind === 'file' && !isPage(link)) {
       const { code, stderr, refusal } = await run(cli(), ['file', 'open', link.path, ...at])
@@ -450,7 +467,7 @@ export default function activate(orca: OrcaWorkerApi, sources: typeof SOURCES = 
     const own = sessions.find(s => s.sessionId === sessionId)?.workspaceId
     const file = state && fileOf(state, ref)
     if (!file || !own) return { ok: false }
-    // A temporary file shows in the browser, wherever it is.
+    // A temporary file shows in the browser, or as a copy for Markdown, wherever it is.
     const list = file.isTemporary ? null : await host.call('workspace.list').catch(() => null)
     const target = list && workspaceOf(file.path, list.workspaces, own)
     let args: string[]
@@ -458,6 +475,8 @@ export default function activate(orca: OrcaWorkerApi, sources: typeof SOURCES = 
       args = file.hasDiff ? ['file', 'diff', file.path, ...(file.isStaged ? ['--staged'] : [])] : ['file', 'open', file.path]
     } else {
       if (file.isDeleted) return { ok: false, reason: 'Deleted: there is nothing to show' }
+      const copied = isMarkdown(file.path) ? await openMarkdown(file.path, own) : null
+      if (copied) return copied
       const page = await pageOf(file.path)
       if ('reason' in page) return { ok: false, reason: page.reason }
       args = ['tab', 'create', '--url', page.url]

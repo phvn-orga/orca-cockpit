@@ -256,7 +256,7 @@ function needOf(a: Attention, now: number): Need {
   const need = { id: a.id, title: a.title, detail: [a.detail, since].filter(Boolean).join(', ') }
   if (a.approval) {
     const { writing, drafts, sent, failed, unopened } = answers
-    const approval = { request: a.approval, isOpen: isOpen(`rq-${a.id}`), isWriting: writing === a.id, draft: drafts[a.id] ?? '', sent: sent[a.id] ?? null, failed: failed[a.id] ?? null, unopened: unopened[a.id] ?? null }
+    const approval = { request: a.approval, copies: a.copies, isOpen: isOpen(`rq-${a.id}`), isWriting: writing === a.id, draft: drafts[a.id] ?? '', sent: sent[a.id] ?? null, failed: failed[a.id] ?? null, unopened: unopened[a.id] ?? null }
     return { ...need, icon: 'user', tone: 'warn', button: '', run: () => {}, approval }
   }
   if (a.kind === 'checks') {

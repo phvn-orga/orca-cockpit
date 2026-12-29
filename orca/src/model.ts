@@ -239,6 +239,8 @@ export type Attention = {
   kind: 'question' | 'approval' | 'topic' | 'checks'
   /** The request, for an `approval`. */
   approval?: SessionApproval
+  /** The places, in the request's links, of the Markdown files outside the session's workspace: they open as a copy. */
+  copies?: number[]
   /** The session's refusal of the last answer to it. */
   refusal?: SessionRefusal
   sessionId: string

@@ -25,7 +25,7 @@ export type Need = {
   button: string
   run(): void
   /** A request for approval: its own answers and links replace the button. */
-  approval?: { request: SessionApproval; isOpen: boolean; isWriting: boolean; draft: string; sent: SentAnswer | null; failed: string | null; unopened: string | null }
+  approval?: { request: SessionApproval; copies?: readonly number[]; isOpen: boolean; isWriting: boolean; draft: string; sent: SentAnswer | null; failed: string | null; unopened: string | null }
 }
 
 export type PanelContext = {

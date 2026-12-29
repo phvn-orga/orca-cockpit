@@ -24,13 +24,14 @@ const SENT = { approve: 'Approval sent', correct: 'Correction sent', refuse: 'Re
 const lastParts = (where: string) => where.replace(/^\w+:\/\//, '').split(/[\\/]/).filter(Boolean).slice(-2).join('/')
 
 /** What a request opens on: what a refusal means, what to read first, the answers. The links open in Orca: what they hold is never shown here. */
-function answers(n: Need, { request: r, isWriting, draft, sent, failed, unopened }: NonNullable<Need['approval']>) {
+function answers(n: Need, { request: r, copies, isWriting, draft, sent, failed, unopened }: NonNullable<Need['approval']>) {
   const id = esc(n.id)
   const press = (answer: string, label: string, look = '') =>
     `<button class="b${look}" data-a="${answer}" data-v="${id}" data-f="${answer}-${id}" aria-label="${esc(`${label}: ${r.action}`)}">${label}</button>`
   const links = r.links.map((l, i) => {
     const where = l.kind === 'file' ? l.path : l.url
-    return `<button class="row" data-a="link" data-v="${id}" data-link="${i}" data-f="link-${i}-${id}" aria-label="${esc(`Open ${where}`)}" ${tip(where)}>${icon(l.kind === 'file' ? 'file-text' : 'link', 14)}<span class="el">${esc(lastParts(where))}</span><span class="v mu">${isPage(l) ? 'Browser' : 'Open'}${icon('external-link', 13)}</span></button>`
+    const opens = isPage(l) ? 'Browser' : copies?.includes(i) ? 'Open a copy' : 'Open'
+    return `<button class="row" data-a="link" data-v="${id}" data-link="${i}" data-f="link-${i}-${id}" aria-label="${esc(`${opens === 'Browser' ? 'Open' : opens} ${opens === 'Open a copy' ? 'of ' : ''}${where}`)}" ${tip(where)}>${icon(l.kind === 'file' ? 'file-text' : 'link', 14)}<span class="el">${esc(lastParts(where))}</span><span class="v mu">${opens}${icon('external-link', 13)}</span></button>`
   })
   const said = (title: string, text: string | null | undefined) => `<div class="sent">${spinner()}<span><b>${title}</b>${esc(text ?? '')}</span></div>`
   const isSent = isOnItsWay(sent ?? undefined, r.updatedAt)

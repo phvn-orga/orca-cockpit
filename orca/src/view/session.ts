@@ -2,6 +2,7 @@
 // says of its agent and what the worker reads of its places. A part with no
 // data is left out. HTML text only.
 
+import { isMarkdown } from '../approvals'
 import type { Asked } from '../asked'
 import type { ContextCategory, FileChange, ModelName, PlaceFile, SessionAgent, SessionCache, SessionCompaction, SessionDecision, SessionHeld, SessionTopic, WorkSize } from '../api'
 import { MODELS } from '../api'
@@ -433,7 +434,10 @@ function changesRow(p: Place, v: SessionView, isOpen: IsOpen) {
 function temporaries(v: SessionView, isOpen: IsOpen) {
   const t = v.state?.temporary
   if (!t || (!t.files.length && !t.folders.length)) return ''
-  const rows = t.files.map(path => fileRow(path, v.isEnded ? '' : `data-a="file" data-v="${esc(path)}" data-f="${esc(`tmp-${path}`)}"`, path, `${path}, temporary. Open as text`))
+  const rows = t.files.map(path => {
+    const opens = isMarkdown(path) ? 'Open a copy' : 'Open as text'
+    return fileRow(path, v.isEnded ? '' : `data-a="file" data-v="${esc(path)}" data-f="${esc(`tmp-${path}`)}"`, v.isEnded || !isMarkdown(path) ? path : `${path}. Opens a copy`, `${path}, temporary. ${opens}`)
+  })
   const unnamed = t.folders.map(dir => `<div class="fl mu" ${tip(dir)}>${icon('folder', 13)}<span class="el">Other files in ${esc(dir)}</span></div>`)
   const body = `<div class="more"><div class="fls">${listed(rows, 'temporary:more', isOpen)}${unnamed.join('')}</div></div>`
   return fold(isOpen('temporary'), 'temporary', `Temporary files${t.files.length ? count(t.files.length) : ''}${chevron}`, body, 'fin')

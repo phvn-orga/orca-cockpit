@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -7,6 +7,7 @@ import type { MockHostOptions } from 'orca/testing'
 
 import { actionsFrom, actionsPath, addressFrom, addressPath, baseUrl, headersFor, sessionPath } from '../src/api'
 import type { PlaceFile, SessionPlace, SessionState } from '../src/api'
+import { copyPath } from '../src/files'
 import type { Live, Machine } from '../src/model'
 import { EMPTY_LIVE } from '../src/model'
 import { FRONT_MS } from '../src/sources/front'
@@ -19,7 +20,7 @@ const HISTORY = { five_hour: [{ at: 1000, percent: 7 }] }
 const COACH = { blocking: [], readAt: null, pausedUntil: null, isFree: false, block: '', except: '' }
 
 /** The worker in a stand-in Orca with two workspaces, over sources that say only what the test has them say. */
-const start = async (options: { agents?: Record<string, ReturnType<typeof agent>[]>; storage?: MockHostOptions['storage']; tasks?: ReturnType<typeof task>[] } = {}) => {
+const start = async (options: { folder?: string; agents?: Record<string, ReturnType<typeof agent>[]>; storage?: MockHostOptions['storage']; tasks?: ReturnType<typeof task>[] } = {}) => {
   // A home folder of its own: `os.homedir()` reads HOME, and USERPROFILE on Windows.
   const home = await mkdtemp(join(tmpdir(), 'orca-worker-'))
   const { HOME, USERPROFILE } = process.env
@@ -31,7 +32,7 @@ const start = async (options: { agents?: Record<string, ReturnType<typeof agent>
     results: {
       'workspace.readContext': context('w1'),
       'workspace.list': () => held.then(() => ({
-        workspaces: ['w1', 'w2', 'asleep'].map(id => ({ id, kind: 'worktree', name: `Name of ${id}`, ...(id === 'w1' ? { project: 'shop' } : {}), path: `/w/${id}`, branch: 'main', hostId: null, status: { state: 'active', unread: false, terminalCount: id === 'asleep' ? 0 : 1, lastActivityAt: null } })),
+        workspaces: ['w1', 'w2', 'asleep'].map(id => ({ id, kind: 'worktree', name: `Name of ${id}`, ...(id === 'w1' ? { project: 'shop' } : {}), path: options.folder ? join(options.folder, id) : `/w/${id}`, branch: 'main', hostId: null, status: { state: 'active', unread: false, terminalCount: id === 'asleep' ? 0 : 1, lastActivityAt: null } })),
         truncated: false,
       })),
       'agents.list': ({ workspaceId = 'w1' }: { workspaceId?: string } = {}) => ({ agents: agents[workspaceId] ?? [] }),
@@ -518,3 +519,28 @@ onWorker('a file the panel names opens its diff or itself in the workspace that 
   assert.deepEqual(opened(), [])
   await rm(outside, { recursive: true, force: true })
 })
+
+const root = join(tmpdir(), `orca-roots-${process.pid}`)
+onWorker('a Markdown file outside the workspace opens as a copy in the one of its session, and the panel says so first', async w => {
+  const outside = await mkdtemp(join(tmpdir(), 'orca-outside-'))
+  await Promise.all(['w1', 'w2'].map(id => mkdir(join(root, id), { recursive: true })))
+  const [draft, own] = [join(outside, 'draft é.md'), join(root, 'w1', 'own.md')]
+  await writeFile(draft, '# Draft')
+  const links = [own, draft, join(outside, 'page.html')].map(path => ({ kind: 'file' as const, path }))
+  const request = { id: 3, action: 'Post it', target: 'acme/shop#4', reason: 'voice' as const, ifRefused: 'Nothing is posted.', links, state: 'pending' as const, updatedAt: 20 }
+  await w.post('a', entry({ approvals: [request], temporary: { files: [draft], folders: [] } }).state)
+  assert.deepEqual((await w.live()).attention.find(a => a.kind === 'approval')?.copies, [1])
+  // The person is elsewhere: the copy still opens where the session gets the notes.
+  await w.worker.emit('workspace.changed', { context: w.context('w2') })
+  const copy = copyPath(draft, join(root, 'w1'))
+  const opened = () => w.ran.filter(r => r[1] === 'file' || r[1] === 'tab').at(-1)
+  assert.deepEqual(await w.worker.request('openFile', { sessionId: 'a', place: null, path: draft, isStaged: false }), { ok: true })
+  assert.deepEqual(opened(), ['orca', 'file', 'open', copy, '--focus', '--worktree', 'w1'])
+  assert.equal(await readFile(copy, 'utf8'), '# Draft')
+  const link = (index: number) => w.worker.request('openLink', { sessionId: 'a', id: 3, index })
+  assert.deepEqual([await link(1), opened()], [{ ok: true }, ['orca', 'file', 'open', copy, '--focus', '--worktree', 'w1']])
+  assert.deepEqual([await link(0), opened()], [{ ok: true }, ['orca', 'file', 'open', own, '--focus', '--worktree', 'w1']])
+  assert.deepEqual([await link(2), opened()?.[1]], [{ ok: true }, 'tab'])
+  await rm(outside, { recursive: true, force: true })
+  await rm(root, { recursive: true, force: true })
+}, { folder: root })

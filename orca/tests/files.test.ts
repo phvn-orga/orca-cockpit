@@ -1,9 +1,9 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { assert, test } from 'orca/testing'
 
-import { TEXT_MAX, textCopy, workspaceOf } from '../src/files'
+import { TEXT_MAX, copyInto, copyPath, textCopy, workspaceOf } from '../src/files'
 
 const workspaces = [
   { id: 'root', kind: 'folder', path: '/w/epic', hostId: null },
@@ -33,5 +33,47 @@ test('shows as text no file that is binary, too large or not there', async () =>
   assert.deepEqual(await textCopy(join(dir, 'bin'), dir), { reason: 'Not a text file' })
   assert.deepEqual(await textCopy(join(dir, 'big'), dir), { reason: 'Too large to show here' })
   assert.deepEqual(await textCopy(join(dir, 'gone'), dir), { reason: 'This file cannot be read' })
+  await rm(dir, { recursive: true, force: true })
+})
+
+test('a copy is named after the whole path of its original', () => {
+  const at = (path: string) => copyPath(path, '/w').replaceAll('\\', '/')
+  assert.equal(at('/tmp/x/../a b.md'), '/w/.drafts/copy-of/tmp/a b.md')
+  assert.equal(at('C:\\Temp\\a.md'), '/w/.drafts/copy-of/C/Temp/a.md')
+  assert.equal(at('c:/Temp/a.md'), '/w/.drafts/copy-of/c/Temp/a.md')
+  assert.equal(at('\\\\server\\share\\a.md'), '/w/.drafts/copy-of/server/share/a.md')
+})
+
+test('a copy follows its original, and what the person changed in it is never lost', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'orca-copy-'))
+  const folder = await mkdtemp(join(tmpdir(), 'orca-workspace-'))
+  const path = join(dir, 'a.md')
+  const text = (file: string) => readFile(file, 'utf8')
+  const open = () => copyInto(path, folder, join(dir, 'records'))
+  await writeFile(path, 'one')
+  const copy = await open()
+  assert.equal(copy, copyPath(path, folder))
+  assert.deepEqual([await text(copy), await text(join(folder, '.drafts', '.gitignore'))], ['one', '*\n'])
+  await writeFile(path, 'two')
+  await open()
+  assert.equal(await text(copy), 'two')
+  // The original is the same: the person finds their copy as they left it.
+  await writeFile(copy, 'mine')
+  await open()
+  assert.equal(await text(copy), 'mine')
+  for (const [original, mine] of [['three', 'mine again'], ['four', '']] as const) {
+    await writeFile(path, original)
+    await open()
+    assert.equal(await text(copy), original)
+    await writeFile(copy, mine)
+  }
+  await writeFile(path, 'five')
+  await open()
+  assert.deepEqual((await readdir(dirname(copy))).sort(), ['a.edited-2.md', 'a.edited-3.md', 'a.edited.md', basename(copy)].sort())
+  assert.deepEqual(await Promise.all(['a.edited.md', 'a.edited-2.md', 'a.edited-3.md', 'a.md'].map(f => text(join(dirname(copy), f)))), ['mine', 'mine again', '', 'five'])
+  // A workspace that is gone is not made again.
+  await rm(folder, { recursive: true })
+  await assert.rejects(open())
+  await assert.rejects(readdir(folder))
   await rm(dir, { recursive: true, force: true })
 })

@@ -279,6 +279,8 @@ test('gathers the temporary files in one line, and presses nothing once the sess
   const drawn = (isEnded: boolean) => draw(withState({ temporary }, { isEnded, places: [] }), ui({}, { temporary: true }))
   assert.ok(drawn(false).includes('Temporary files') && drawn(false).includes('Other files in /tmp/build'))
   assert.ok(drawn(false).includes('data-v="/tmp/a/split.py"') && !drawn(true).includes('data-a="file"'))
+  const markdown = draw(withState({ temporary: { files: ['/tmp/a/notes.md'], folders: [] } }, { places: [] }), ui({}, { temporary: true }))
+  assert.ok(markdown.includes('/tmp/a/notes.md. Opens a copy') && !drawn(false).includes('Opens a copy'))
 })
 
 test('tells a folder outside git by the files the session wrote there', () => {
