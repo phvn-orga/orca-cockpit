@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -524,12 +524,16 @@ const root = join(tmpdir(), `orca-roots-${process.pid}`)
 onWorker('a Markdown file outside the workspace opens as a copy in the one of its session, and the panel says so first', async w => {
   const outside = await mkdtemp(join(tmpdir(), 'orca-outside-'))
   await Promise.all(['w1', 'w2'].map(id => mkdir(join(root, id), { recursive: true })))
-  const [draft, own] = [join(outside, 'draft é.md'), join(root, 'w1', 'own.md')]
+  // The workspace by another name, through a link.
+  await symlink(join(root, 'w1'), join(outside, 'linked'), 'junction')
+  const [draft, own, linked] = [join(outside, 'draft é.md'), join(root, 'w1', 'own.md'), join(outside, 'linked', 'own.md')]
   await writeFile(draft, '# Draft')
-  const links = [own, draft, join(outside, 'page.html')].map(path => ({ kind: 'file' as const, path }))
+  await writeFile(own, '# Own')
+  const links = [own, draft, join(outside, 'page.html'), linked].map(path => ({ kind: 'file' as const, path }))
   const request = { id: 3, action: 'Post it', target: 'acme/shop#4', reason: 'voice' as const, ifRefused: 'Nothing is posted.', links, state: 'pending' as const, updatedAt: 20 }
   await w.post('a', entry({ approvals: [request], temporary: { files: [draft], folders: [] } }).state)
   assert.deepEqual((await w.live()).attention.find(a => a.kind === 'approval')?.copies, [1])
+  assert.deepEqual((await w.live()).session?.copies, [draft])
   // The person is elsewhere: the copy still opens where the session gets the notes.
   await w.worker.emit('workspace.changed', { context: w.context('w2') })
   const copy = copyPath(draft, join(root, 'w1'))
@@ -541,6 +545,7 @@ onWorker('a Markdown file outside the workspace opens as a copy in the one of it
   assert.deepEqual([await link(1), opened()], [{ ok: true }, ['orca', 'file', 'open', copy, '--focus', '--worktree', 'w1']])
   assert.deepEqual([await link(0), opened()], [{ ok: true }, ['orca', 'file', 'open', own, '--focus', '--worktree', 'w1']])
   assert.deepEqual([await link(2), opened()?.[1]], [{ ok: true }, 'tab'])
+  assert.deepEqual([await link(3), opened()], [{ ok: true }, ['orca', 'file', 'open', linked, '--focus', '--worktree', 'w1']])
   await rm(outside, { recursive: true, force: true })
   await rm(root, { recursive: true, force: true })
 }, { folder: root })

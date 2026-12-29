@@ -3,11 +3,13 @@
 // Markdown file's in the session's workspace, for Orca's editor, any other's as text.
 
 import { createHash } from 'node:crypto'
+import { realpathSync } from 'node:fs'
 import { access, constants, mkdir, open, readFile, rename, writeFile } from 'node:fs/promises'
 import { basename, dirname, join, posix, win32 } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 import type { SessionState } from './api'
+import { wholePath } from './paths'
 
 /** A file as the panel names it: by its place in the state, null for one the state has by its whole path (temporary, or written before a compaction). */
 export type FileRef = { place: string | null; path: string; isStaged: boolean }
@@ -32,7 +34,7 @@ export function fileOf(state: SessionState, { place, path, isStaged }: FileRef):
   // A folder git does not look into has nothing to open.
   if (!file || file.path.endsWith('/')) return null
   return {
-    path: `${place.replace(/[/\\]+$/, '')}/${file.path}`,
+    path: wholePath(place, file.path),
     isTemporary: false,
     hasDiff: file.change !== 'written' && file.change !== 'untracked',
     isStaged: file.isStaged,
@@ -67,6 +69,20 @@ export function workspaceOf(path: string, workspaces: readonly Workspace[], own:
   return holding.sort((a, b) => spelled(b.path).length - spelled(a.path).length)[0]?.id ?? null
 }
 
+const reals = new Map<string, string>()
+/** A path without its symbolic links, as it is when there is nothing there: Orca and a session may name one folder each its own way. */
+export function realOf(path: string): string {
+  const known = reals.get(path)
+  if (known) return known
+  try {
+    const real = realpathSync.native(path)
+    reals.set(path, real)
+    return real
+  } catch {
+    return path
+  }
+}
+
 /** Whether a file is there to read: Orca's browser opens a tab on a missing one without failing. */
 export const isReadable = (path: string): Promise<boolean> => access(path, constants.R_OK).then(() => true, () => false)
 
@@ -85,9 +101,9 @@ export const copyPath = (path: string, folder: string): string => {
 
 const hashOf = (data: Buffer | string) => createHash('sha256').update(data).digest('hex')
 const contentOf = (path: string) => readFile(path).catch(() => null)
-/** Writes a file that is not there yet; false when it is. */
+/** Writes a file that is not there yet, for the person alone; false when it is. */
 const writeNew = (path: string, data: string) =>
-  writeFile(path, data, { flag: 'wx' }).then(() => true, e => {
+  writeFile(path, data, { flag: 'wx', mode: 0o600 }).then(() => true, e => {
     if (e.code === 'EEXIST') return false
     throw e
   })
@@ -105,26 +121,40 @@ async function setAside(path: string) {
  * Copies a Markdown file into the workspace at `folder`, whose files alone
  * Orca's editor opens, and gives the copy's path. The copy follows the
  * original; one the person changed stays as it is while the original does,
- * then is set aside. `records` holds what was last copied to each.
+ * then is set aside. `records` holds what was last copied to each. Two calls
+ * for one copy follow each other.
  */
-export async function copyInto(path: string, folder: string, records: string): Promise<string> {
-  const original = await readFile(path)
+export function copyInto(path: string, folder: string, records: string): Promise<string> {
   const copy = copyPath(path, folder)
+  const made = (making.get(copy) ?? Promise.resolve()).catch(() => {}).then(() => makeCopy(path, copy, folder, records))
+  making.set(copy, made)
+  const forget = () => void (making.get(copy) === made && making.delete(copy))
+  made.then(forget, forget)
+  return made
+}
+const making = new Map<string, Promise<unknown>>()
+
+async function makeCopy(path: string, copy: string, folder: string, records: string): Promise<string> {
+  const original = await readFile(path)
   const drafts = join(folder, '.drafts')
   // Not recursive: a workspace that is gone is not made again.
-  await mkdir(drafts).catch(e => {
-    if (e.code !== 'EEXIST') throw e
+  const isNew = await mkdir(drafts).then(() => true, e => {
+    if (e.code === 'EEXIST') return false
+    throw e
   })
-  // Keeps the folder out of git.
-  await writeNew(join(drafts, '.gitignore'), '*\n')
+  const copies = join(drafts, 'copy-of')
+  await mkdir(copies, { recursive: true, mode: 0o700 })
+  // Out of git. A `.drafts` that was there may be the project's own: only the copies are ignored then.
+  await Promise.all([copies, ...(isNew ? [drafts] : [])].map(dir => writeNew(join(dir, '.gitignore'), '*\n')))
   const record = join(records, hashOf(copy).slice(0, 24))
   const [current, last] = await Promise.all([contentOf(copy), contentOf(record)])
   const isChanged = current !== null && !current.equals(original) && hashOf(current) !== last?.toString()
   if (isChanged && hashOf(original) === last?.toString()) return copy
   if (isChanged) await setAside(copy)
   if (!current?.equals(original)) {
-    await mkdir(dirname(copy), { recursive: true })
-    await writeFile(copy, original)
+    // The original may be private: so is its copy.
+    await mkdir(dirname(copy), { recursive: true, mode: 0o700 })
+    await writeFile(copy, original, { mode: 0o600 })
   }
   await mkdir(records, { recursive: true, mode: 0o700 })
   await writeFile(record, hashOf(original), { mode: 0o600 })

@@ -279,7 +279,10 @@ test('gathers the temporary files in one line, and presses nothing once the sess
   const drawn = (isEnded: boolean) => draw(withState({ temporary }, { isEnded, places: [] }), ui({}, { temporary: true }))
   assert.ok(drawn(false).includes('Temporary files') && drawn(false).includes('Other files in /tmp/build'))
   assert.ok(drawn(false).includes('data-v="/tmp/a/split.py"') && !drawn(true).includes('data-a="file"'))
-  const markdown = draw(withState({ temporary: { files: ['/tmp/a/notes.md'], folders: [] } }, { places: [] }), ui({}, { temporary: true }))
+  const markdown = draw(withState({ temporary: { files: ['/tmp/a/notes.md'], folders: [] } }, { places: [], copies: ['/tmp/a/notes.md'] }), ui({}, { temporary: true }))
+  const outside = place('notes', { isCurrent: true, path: '/n', files: [{ path: 'plan.md', change: 'written', isStaged: false }, { path: 'todo.md', change: 'written', isStaged: false }] })
+  const written = draw(withState({}, { places: [outside], copies: ['/n/plan.md'] }), ui({}, { 'changes:/n': true }))
+  assert.ok(written.includes('plan.md, written. Open a copy"') && written.includes('todo.md, written. Open"'))
   assert.ok(markdown.includes('/tmp/a/notes.md. Opens a copy') && !drawn(false).includes('Opens a copy'))
 })
 

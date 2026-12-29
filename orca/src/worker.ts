@@ -17,11 +17,13 @@ import type { OrcaWorkerApi } from 'orca/worker'
 import './protocol'
 import { actionFrom, addressPath } from './api'
 import type { SessionState } from './api'
-import { isMarkdown, isPage } from './approvals'
+import { isPage } from './approvals'
 import { attentionOf } from './attention'
-import { copyInto, fileOf, isIn, isReadable, isShown, textCopy, workspaceOf } from './files'
+import { copyInto, fileOf, isIn, isReadable, isShown, realOf, textCopy, workspaceOf } from './files'
+import type { Workspace } from './files'
 import type { Live, Machine, Place, Series, SessionView, Work } from './model'
 import { EMPTY_LIVE, EMPTY_TODO } from './model'
+import { isMarkdown, wholePath } from './paths'
 import { NO_QUOTAS, historyFrom, withQuotas } from './quotas'
 import { orcaCli, runCli } from './run'
 import { createSend } from './send'
@@ -133,8 +135,7 @@ export default function activate(orca: OrcaWorkerApi, sources: typeof SOURCES = 
   // ---- What the sources last said ----
   let entries: Entries = new Map()
   let roster: Roster = new Map()
-  /** The folder of each workspace of this machine. */
-  let folders: ReadonlyMap<string, string> = new Map()
+  let workspaces: readonly Workspace[] = []
   /** The focused workspace, as `workspace.list` names it; empty when none is. */
   let focused = ''
   /** How many times Orca said the focus moved. */
@@ -234,6 +235,20 @@ export default function activate(orca: OrcaWorkerApi, sources: typeof SOURCES = 
     notice,
   })
 
+  /** The folder of a workspace of this machine. */
+  const folderOf = (workspaceId: string) => workspaces.find(w => w.id === workspaceId && (w.hostId ?? 'local') === 'local')?.path
+  /** `workspaceOf`, whichever way the file and the workspace are named. */
+  const holderOf = (path: string, own: string) => workspaceOf(path, workspaces, own) ?? workspaceOf(realOf(path), workspaces.map(w => ({ ...w, path: realOf(w.path) })), own)
+  /** Whether a file opens as a copy in the workspace of its session: a Markdown one outside it. */
+  const isCopied = (path: string, workspaceId: string) => {
+    const folder = folderOf(workspaceId)
+    return !!folder && isMarkdown(path) && !isIn(path, folder) && !isIn(realOf(path), realOf(folder))
+  }
+  const copiesOf = (state: SessionState, own: string) => {
+    const written = [...state.places.flatMap(p => (p.files ?? []).map(f => wholePath(p.path, f.path))), ...(state.compactions ?? []).flatMap(c => c.files)]
+    return [...new Set([...(state.temporary?.files ?? []), ...written.filter(path => isMarkdown(path) && !holderOf(path, own))])].filter(path => isCopied(path, own))
+  }
+
   /** Works out what shows from what the sources last said. */
   function show() {
     if (stopped) return
@@ -244,6 +259,8 @@ export default function activate(orca: OrcaWorkerApi, sources: typeof SOURCES = 
     front.follow(isWatched && (here.length > 1 || pick) && here.some(isSilent) ? focused : null)
     const around = { place: (p: SessionState['places'][number]): Place => forge.place(p), awaited: () => forge.awaited(), resourcesOf: (terminalId: string) => processes?.byTerminal[terminalId] ?? null }
     session = viewOf(sessions, focused, pick, entries, shown.get(focused) ?? null, around)
+    const own = sessions.find(s => s.sessionId === session?.sessionId)?.workspaceId
+    if (session?.state && own) session = { ...session, copies: copiesOf(session.state, own) }
     if (session && !pick) shown.set(focused, session)
     // Every session's own work is followed, for what needs the person; what a session only read, for the one shown.
     const states = sessions.flatMap(s => {
@@ -255,7 +272,7 @@ export default function activate(orca: OrcaWorkerApi, sources: typeof SOURCES = 
       states.flatMap(({ state }) => awaitedOf(state)),
     )
     workSource.follow(focused || null)
-    attention = attentionOf(sessions, entries, around.place, folders)
+    attention = attentionOf(sessions, entries, around.place, isCopied)
     count()
     send.resolve(sessions)
     publish()
@@ -270,7 +287,7 @@ export default function activate(orca: OrcaWorkerApi, sources: typeof SOURCES = 
     // The person went to another workspace during the reading: it says where they were.
     if (context !== undefined && moves === before) focused = context?.workspaceId ?? ''
     if (list) {
-      folders = new Map(list.workspaces.filter(w => (w.hostId ?? 'local') === 'local').map(w => [w.id, w.path]))
+      workspaces = list.workspaces
       const open = list.workspaces.filter(w => w.id === focused || w.status?.terminalCount !== 0)
       roster = new Map(await Promise.all(open.map(async w => [w.id, { name: w.name, project: w.project ?? null, agents: await agentsOf(w.id) }] as const)))
       for (const id of shown.keys()) if (!list.workspaces.some(w => w.id === id)) shown.delete(id)
@@ -431,9 +448,9 @@ export default function activate(orca: OrcaWorkerApi, sources: typeof SOURCES = 
    * agents get the notes left on it: a copy when it is outside. Null when no copy can be made.
    */
   const openMarkdown = async (path: string, workspaceId: string) => {
-    const folder = folders.get(workspaceId)
+    const folder = folderOf(workspaceId)
     if (!folder) return null
-    const file = isIn(path, folder) ? path : await copyInto(path, folder, join(homedir(), '.cache', 'orca-cockpit', 'copies')).catch(() => null)
+    const file = !isCopied(path, workspaceId) ? path : await copyInto(path, folder, join(homedir(), '.cache', 'orca-cockpit', 'copies')).catch(() => null)
     if (!file) return null
     const { code, refusal } = await run(cli(), ['file', 'open', file, '--focus', '--worktree', workspaceId])
     return { ok: code === 0, ...(code !== 0 && refusal ? { reason: refusal } : {}) }
@@ -468,8 +485,8 @@ export default function activate(orca: OrcaWorkerApi, sources: typeof SOURCES = 
     const file = state && fileOf(state, ref)
     if (!file || !own) return { ok: false }
     // A temporary file shows in the browser, or as a copy for Markdown, wherever it is.
-    const list = file.isTemporary ? null : await host.call('workspace.list').catch(() => null)
-    const target = list && workspaceOf(file.path, list.workspaces, own)
+    if (!file.isTemporary) workspaces = await host.call('workspace.list').then(r => r.workspaces, () => workspaces)
+    const target = file.isTemporary ? null : holderOf(file.path, own)
     let args: string[]
     if (target) {
       args = file.hasDiff ? ['file', 'diff', file.path, ...(file.isStaged ? ['--staged'] : [])] : ['file', 'open', file.path]

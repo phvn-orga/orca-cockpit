@@ -22,9 +22,6 @@ export type Answers = {
   unopened: Record<string, string>
 }
 
-/** Whether a file is read formatted, in Orca's editor. */
-export const isMarkdown = (path: string): boolean => /\.(md|markdown)$/i.test(path)
-
 /** Whether a link always opens in the browser: a page, or an HTML file, which is read as one. */
 export const isPage = (link: ApprovalLink): boolean => link.kind === 'url' || /\.html?$/i.test(link.path)
 
