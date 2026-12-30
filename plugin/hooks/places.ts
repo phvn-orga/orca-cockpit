@@ -5,11 +5,11 @@
 
 import type { EngineInterface, PluginState } from 'claude-code'
 
-import { MAX_FILES, type PlaceFile, type SessionPlace, type SessionTemporary } from './api'
+import { MAX_BRANCHES, MAX_FILES, type PlaceFile, type SessionPlace, type SessionTemporary } from './api'
 
 type $ = EngineInterface
 type Entry = PluginState['session-trail']['trail']['entries'][number]
-type Reading = Pick<SessionPlace, 'name' | 'branch' | 'remote' | 'staged' | 'modified' | 'untracked' | 'files'> & { at: number }
+type Reading = Pick<SessionPlace, 'name' | 'branch' | 'remote' | 'staged' | 'modified' | 'untracked' | 'files' | 'branches'> & { at: number }
 
 /** How many places are sent, those written in before those only read: each costs a git status. */
 const MAX_PLACES = 12
@@ -17,6 +17,10 @@ const GIT_TIMEOUT_MS = 10_000
 /** Past this time or this many untracked files, a new folder counts as one and is not walked. */
 const WALK_TIMEOUT_MS = 2_000
 export const MAX_UNTRACKED = 1_000
+/** How far back git's log of a worktree is read for what the session committed. */
+const MAX_MOVES = 500
+/** The trail dates a place at the end of the tool call that went there, which can have committed: a call lasts ten minutes at most. */
+const CALL_MS = 10 * 60_000
 const MAX_TEMPORARY = 100
 const MAX_TEMPORARY_FOLDERS = 20
 
@@ -39,10 +43,10 @@ export function placesFrom($: $, entries: readonly Entry[], onRead: () => void):
   return chosen.flatMap(e => {
     const r = readings.get(e.path)
     if (r === undefined) return []
-    const { at: _, ...facts } = r
+    const { at: _, branches, ...facts } = r
     // Outside git the files are the trail's, which changes without a git reading.
     const files = e.repo === null ? writtenIn(e) : facts.files
-    return [{ path: e.path, ...facts, ...(files && { files }), isCurrent: e.active, isWritten: e.writers.length > 0 }]
+    return [{ path: e.path, ...facts, ...(files && { files }), ...(branches && { branches: e.writers.length > 0 ? branches : [] }), isCurrent: e.active, isWritten: e.writers.length > 0 }]
   })
 }
 
@@ -83,12 +87,13 @@ async function readPlace($: $, e: Entry): Promise<void> {
       readings.set(e.path, { at, name: nameOf(e, null), branch: null, remote: null, staged: 0, modified: 0, untracked: 0 })
       return
     }
-    const [copy, status] = await Promise.all([$.vcs.detect({ path: e.path }).catch(() => null), changes($, e.path)])
+    const [copy, status, moves] = await Promise.all([$.vcs.detect({ path: e.path }).catch(() => null), changes($, e.path), movesOf($, e.path)])
     // What git did not tell this time stays as it last did.
     const was = readings.get(e.path)
     const { branch, remote } = copy ?? was ?? { branch: null, remote: null }
     const { staged, modified, untracked, files } = status ?? was ?? { staged: null, modified: null, untracked: null, files: undefined }
-    readings.set(e.path, { at, name: nameOf(e, remote), branch, remote, staged, modified, untracked, files })
+    const branches = moves === null ? (was?.branches ?? []) : committedIn(moves, branch, e.firstAt - CALL_MS)
+    readings.set(e.path, { at, name: nameOf(e, remote), branch, remote, staged, modified, untracked, files, branches })
   } finally {
     reading.delete(e.path)
   }
@@ -109,6 +114,41 @@ async function statusOf($: $, path: string, timeoutMs: number, more: string[] = 
   } catch {
     return null
   }
+}
+
+/** Git's log of a worktree's `HEAD`, the last move first; null when git did not answer. */
+async function movesOf($: $, path: string): Promise<string | null> {
+  try {
+    const r = await $.process.run(['git', '--no-optional-locks', 'log', '-g', '--date=unix', '--format=%gd %gs', '-n', String(MAX_MOVES), 'HEAD'], { cwd: path, timeoutMs: GIT_TIMEOUT_MS })
+    return r.exitCode === 0 && !r.isStdoutTruncated ? String(r.stdout) : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * The branches that got commits in a worktree since `since` (ms), the last one
+ * first, from git's log of its `HEAD`: a checkout or a pull is no commit.
+ * `branch` is the one checked out now.
+ */
+export function committedIn(moves: string, branch: string | null, since: number): string[] {
+  const found = new Set<string>()
+  // Read backwards: what a branch was called then, and which one was checked out.
+  const names = new Map<string, string>()
+  const now = (name: string) => names.get(name) ?? name
+  let at = branch
+  for (const line of moves.split(/\r?\n/)) {
+    const [, seconds, move = ''] = /^HEAD@\{(\d+)\} ?(.*)$/.exec(line) ?? []
+    if (seconds === undefined) continue
+    if (Number(seconds) * 1000 < since) break
+    const renamed = /^Branch: renamed refs\/heads\/(\S+) to refs\/heads\/(\S+)$/.exec(move)
+    const left = /^checkout: moving from (\S+) to /.exec(move)?.[1]
+    if (renamed) names.set(renamed[1]!, now(renamed[2]!))
+    // A commit's own name: no branch was checked out.
+    else if (left !== undefined) at = /^[0-9a-f]{40,}$/.test(left) ? null : now(left)
+    else if (at !== null && /^(commit|cherry-pick|revert|am)\b|^rebase \((?!start|finish|abort)/.test(move)) found.add(at)
+  }
+  return [...found].slice(0, MAX_BRANCHES)
 }
 
 const CHANGE: Record<string, PlaceFile['change']> = { A: 'added', C: 'added', D: 'deleted', R: 'renamed', M: 'modified', T: 'modified' }

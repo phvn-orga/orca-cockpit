@@ -11,7 +11,7 @@ const waits = (updatedAt: number, state: 'pending' | 'correcting' = 'pending', r
   detail: '',
   at: updatedAt,
   topic: null,
-  url: null,
+  url: null, pull: null,
   approval: { id: 3, action: 'Merge it', target: 'acme/shop#4', reason: 'loss', ifRefused: 'It stays open.', links: [], state, updatedAt },
   ...(refusedAt === undefined ? {} : { refusal: { at: refusedAt, action: 'approval' as const, reason: 'It changed', request: 3 } }),
 })

@@ -16,7 +16,7 @@ import { $, byName, morph, toggleFold } from './dom'
 import { closeMenu, checkTip, drawMenu, hideTip, isInMenu, isMenuOpen, openMenu, showPoint, startFloat, toast } from './float'
 import { ago } from './format'
 import { EMPTY_LIVE, EMPTY_TODO } from './model'
-import type { Attention, Live, SessionView, Todo } from './model'
+import type { Attention, ForgeStatus, Live, PullDetails, PullLog, SessionPull, SessionView, Todo } from './model'
 import { dropReply, noReplies, refuseReply, replyKey, settleReplies, startReply, takeBack } from './replies'
 import type { Curve } from './spark'
 import { STYLE } from './styles'
@@ -25,6 +25,7 @@ import type { Need, PanelContext, TabId, TabPart } from './ui'
 import { machineTab, metricsOf } from './view/machine'
 import type { Metric, SortBy } from './view/machine'
 import { needsYou } from './view/needs'
+import { CHECKS_SECTION, isJobOpen, jobKey, pullKey, viewKey } from './view/pulls'
 import { quotasFoot, quotasOf } from './view/quotas'
 import { readsBadge, readsTab } from './view/reads'
 import { sessionTab, topicKey } from './view/session'
@@ -50,11 +51,33 @@ const opened = new Set<string>()
 /** What the person folded or unfolded, by key; the groups (`g-`) are kept across restarts. */
 let folds: Record<string, boolean> = {}
 const isOpen = (key: string, byDefault = false) => folds[key] ?? byDefault
-const sessionUi: SessionUi = { ...noReplies(), isOpen, asked: {}, cpu: [] }
+
+/** What was read of the pull requests and of the logs that are open, by session. A reading that failed is taken again later. */
+type Reading<T> = { version: string; value: T; isReading: boolean; failedAt: number | null }
+const pullReads = new Map<string, Reading<{ details: PullDetails | null; status: ForgeStatus }>>()
+const logReads = new Map<string, Reading<PullLog | null>>()
+const readKey = (...parts: string[]) => JSON.stringify([shownId, ...parts])
+
+const sessionUi: SessionUi = {
+  ...noReplies(),
+  isOpen,
+  asked: {},
+  cpu: [],
+  pull: null,
+  readOf: key => pullReads.get(readKey(key))?.value ?? { details: null, status: 'reading' },
+  logOf: (key, job) => {
+    const read = logReads.get(readKey(key, job))
+    return { log: read?.value ?? null, isReading: !read || (read.isReading && read.failedAt === null) }
+  },
+}
+/** Where the list was when a pull request took its place; null when it was entered from elsewhere. */
+let leftAt: number | null = null
 /** The session the CPU readings are about. */
 let shownId: string | null = null
 /** When each session's last refusal heard was: one that came while another was shown is told on the way back. */
 const heard = new Map<string, number>()
+/** A pull request to open once its session is the one shown. */
+let seeing: { sessionId: string; key: string } | null = null
 /** A topic to open once its session is the one shown. */
 let answering: { sessionId: string; topic: string } | null = null
 
@@ -117,6 +140,7 @@ function drawNow(isForced = false) {
   checkTip()
   drawMenu()
   save()
+  readPulls()
 }
 
 let saved = ''
@@ -156,6 +180,12 @@ function show(to: TabId, selector?: string) {
   closeMenu()
   drawNow()
   if (selector) reveal(selector)
+}
+
+/** The session itself, not the pull request opened in its place. */
+function showSession() {
+  sessionUi.pull = null
+  show('session')
 }
 
 // ---- What the worker is asked ----
@@ -198,6 +228,104 @@ async function openPage(url: string) {
 }
 
 const pick = (sessionId: string) => void orca.plugin.request('session.pick', { sessionId, isFocused: true }).catch(() => ({ ok: false })).then(({ ok }) => ok || toast('Orca could not show this session', undefined, 'bad'))
+
+// ---- Pull requests ----
+
+/** How long a reading that failed waits before it is taken again. */
+const AGAIN_MS = 30_000
+/** How long the worker may take over a log: the longest Orca lets it. */
+const LOG_MS = 120_000
+
+/** Reads `key` once for each `version`, keeping what was read before meanwhile. */
+function readOnce<T>(reads: Map<string, Reading<T>>, key: string, version: string, before: T, ask: () => Promise<{ value: T; isRead: boolean }>) {
+  const last = reads.get(key)
+  if (last?.isReading || (last?.version === version && (last.failedAt === null || Date.now() - last.failedAt < AGAIN_MS))) return
+  // One taken again after a failure does not pass for the first.
+  const reading: Reading<T> = { version, value: last?.value ?? before, isReading: true, failedAt: last?.failedAt ?? null }
+  reads.set(key, reading)
+  void ask()
+    .catch(() => ({ value: reading.value, isRead: false }))
+    .then(({ value, isRead }) => {
+      Object.assign(reading, { value, isReading: false, failedAt: isRead ? null : Date.now() })
+      draw()
+    })
+}
+
+/** Reads the pull requests that are open on the page, and the logs of their checks that are: not at each refresh of the state. */
+function readPulls() {
+  const v = live.session
+  if (tab !== 'session' || !v) return
+  const { sessionId } = v
+  const isShown = (p: SessionPull) => (sessionUi.pull === null ? isOpen('g-pulls', true) && isOpen(pullKey(p.key)) : p.key === sessionUi.pull)
+  for (const p of v.pulls.filter(isShown)) {
+    const failed = (p.checks?.jobs ?? []).filter(j => j.state === 'failed' && j.id)
+    // A comment changes `updatedAt`; a new run of the checks, their jobs.
+    const version = JSON.stringify([p.pr.updatedAt, p.pr.head, p.pr.state, failed.map(j => [j.id, j.finishedAt])])
+    const key = readKey(p.key)
+    readOnce(pullReads, key, version, { details: null, status: 'reading' as ForgeStatus }, async () => {
+      const read = await orca.plugin.request('pull.read', { sessionId, key: p.key })
+      // What was read before stays when it cannot be read again.
+      return { value: read.details ? read : { details: pullReads.get(key)?.value.details ?? null, status: read.status }, isRead: read.details !== null }
+    })
+    const read = pullReads.get(key)!
+    const where = sessionUi.pull === null ? pullKey(p.key) : viewKey(p.key)
+    for (const { id, ...j } of failed) {
+      if (!id || !isJobOpen(p.checks!, where, p.checks!.jobs.find(o => o.id === id)!, isOpen)) continue
+      // The preview shows the log of a check that says nothing else only.
+      if (sessionUi.pull === null && (read.value.status === 'reading' || read.value.details?.errors[id]?.length)) continue
+      if (sessionUi.pull !== null && !isOpen(CHECKS_SECTION, true)) continue
+      readOnce(logReads, readKey(p.key, id), `${j.name}:${j.finishedAt}`, null, async () => {
+        const { log } = await orca.plugin.request('pull.log', { sessionId, key: p.key, job: id }, { timeoutMs: LOG_MS })
+        return { value: log, isRead: log !== null }
+      })
+    }
+  }
+}
+
+/** Shows a pull request in the place of the session, from its top; with `job`, that check unfolded. */
+function openPull(key: string, job?: string) {
+  leftAt = sessionUi.pull === null && tab === 'session' ? $('#scroll')!.scrollTop : null
+  sessionUi.pull = key
+  // Azure DevOps does not say when a description was edited: it is read again each time.
+  const known = pullReads.get(readKey(key))
+  if (known && !known.isReading) known.version = ''
+  if (job !== undefined) {
+    folds[CHECKS_SECTION] = true
+    folds[jobKey(viewKey(key), { id: job, name: '' })] = true
+  }
+  tab = 'session'
+  closeMenu()
+  drawNow()
+  $('#scroll')!.scrollTop = $('#need')!.offsetHeight
+  byName('pull-back')?.focus({ preventScroll: true })
+}
+
+/** Back to the list as it was, on the row left. */
+function closePull() {
+  const { pull } = sessionUi
+  if (pull === null) return
+  sessionUi.pull = null
+  drawNow()
+  $('#scroll')!.scrollTop = leftAt ?? $('#need')!.offsetHeight
+  byName(`x-${pullKey(pull)}`)?.focus({ preventScroll: true })
+}
+
+/** Opens the pull request Needs you asked for, once its session is the one shown. */
+function seePull() {
+  if (!seeing || live.session?.sessionId !== seeing.sessionId) return
+  const { key } = seeing
+  seeing = null
+  if (live.session.pulls.some(p => p.key === key)) openPull(key)
+  else showSession()
+}
+
+/** Asks the worker something of a pull request of the session shown, and says why it could not. */
+async function askPull(name: 'pull.review' | 'pull.openLog' | 'pull.openFile', input: Record<string, unknown>) {
+  const sessionId = live.session?.sessionId
+  if (!sessionId) return
+  const { ok, reason = 'Orca could not open it' } = await orca.plugin.request(name, { sessionId, ...input } as never, { timeoutMs: LOG_MS }).catch(() => ({ ok: false, reason: undefined }))
+  if (!ok) toast(reason, undefined, 'bad')
+}
 
 // ---- Requests for approval ----
 
@@ -260,11 +388,19 @@ function needOf(a: Attention, now: number): Need {
     return { ...need, icon: 'user', tone: 'warn', button: '', run: () => {}, approval }
   }
   if (a.kind === 'checks') {
-    const { url } = a
-    return { ...need, icon: 'x', tone: 'bad', button: url ? 'Open run' : 'Show', run: () => (url ? void openPage(url) : (pick(a.sessionId), show('session'))) }
+    const { url, pull } = a
+    if (pull !== null) {
+      const see = () => {
+        seeing = { sessionId: a.sessionId, key: pull }
+        if (live.session?.sessionId !== a.sessionId) pick(a.sessionId)
+        seePull()
+      }
+      return { ...need, icon: 'x', tone: 'bad', button: 'See why', run: see }
+    }
+    return { ...need, icon: 'x', tone: 'bad', button: url ? 'Open run' : 'Show', run: () => (url ? void openPage(url) : (pick(a.sessionId), showSession())) }
   }
   const { topic } = a
-  if (topic === null) return { ...need, icon: 'user', tone: 'warn', button: 'Answer', run: () => (pick(a.sessionId), show('session')) }
+  if (topic === null) return { ...need, icon: 'user', tone: 'warn', button: 'Answer', run: () => (pick(a.sessionId), showSession()) }
   return {
     ...need,
     icon: 'user',
@@ -277,7 +413,7 @@ function needOf(a: Attention, now: number): Need {
         .request('session.pick', { sessionId: a.sessionId, isFocused: true })
         .then(() => byName(`rp-${replyKey(a.sessionId, topic)}`)?.focus({ preventScroll: true }))
         .catch(() => {})
-      show('session')
+      showSession()
       answerTopic()
     },
   }
@@ -288,6 +424,7 @@ function answerTopic() {
   if (!answering || live.session?.sessionId !== answering.sessionId) return
   const { sessionId, topic } = answering
   answering = null
+  sessionUi.pull = null
   const key = topicKey(sessionId, topic)
   folds['g-topics'] = true
   folds[key] = true
@@ -337,7 +474,7 @@ function showRefused(v: SessionView, { topic = '', reason }: SessionRefusal, tex
 
 // ---- Events ----
 
-const ctx: PanelContext = { live: () => live, todo: () => todo, now: () => Date.now(), draw, drawNow: () => drawNow(true), toast, act, choose: (...asked) => void choose(...asked), asked: () => sessionUi.asked[live.session?.sessionId ?? ''] ?? {}, float: openMenu, show }
+const ctx: PanelContext = { live: () => live, todo: () => todo, now: () => Date.now(), draw, drawNow: () => drawNow(true), toast, act, choose: (...asked) => void choose(...asked), asked: () => sessionUi.asked[live.session?.sessionId ?? ''] ?? {}, float: openMenu, show: to => (to === 'session' ? showSession() : show(to)) }
 const tasks: TabPart = createTasksPanel(ctx)
 
 /** Folds or unfolds what a button holds. */
@@ -358,7 +495,8 @@ async function fold(button: HTMLElement) {
 
 /** What a button of the shell or of its own tabs does, by its `data-a`. */
 const ACTIONS: Record<string, (value: string, el: HTMLElement) => void> = {
-  tab: v => isTab(v) && show(v),
+  // The tab of the session leads back to it from a pull request.
+  tab: v => isTab(v) && (v === 'session' && tab === v && sessionUi.pull !== null ? closePull() : show(v)),
   need: v => needs.find(n => n.id === v)?.run(),
   open: (_, el) => {
     if (el.dataset.read) opened.add(el.dataset.read)
@@ -382,6 +520,12 @@ const ACTIONS: Record<string, (value: string, el: HTMLElement) => void> = {
   sendCorrection: v => void answerRequest(v, 'correct'),
   link: (v, el) => void openLink(v, Number(el.dataset.link)),
   file: (v, el) => void openFile(v, el),
+  pull: v => openPull(v),
+  pullLog: (v, el) => openPull(v, el.dataset.job),
+  pullBack: closePull,
+  review: v => void askPull('pull.review', { key: v }),
+  fullLog: (v, el) => void askPull('pull.openLog', { key: v, job: el.dataset.job }),
+  pullFile: (v, el) => void askPull('pull.openFile', { key: v, path: el.dataset.path, line: Number(el.dataset.line) || null }),
   reply: openReply,
   send: v => void sendReply(v),
   by: v => {
@@ -510,7 +654,9 @@ function receive(next: Live) {
   if (v?.sessionId !== shownId) {
     shownId = v?.sessionId ?? null
     sessionUi.cpu = []
+    sessionUi.pull = null
   }
+  if (!v?.pulls.some(p => p.key === sessionUi.pull)) sessionUi.pull = null
   if (v?.resources) sessionUi.cpu = [...sessionUi.cpu, v.resources.cpu].slice(-CPU_READINGS)
   if (v && refusal) {
     const text = refuseReply(sessionUi, v.sessionId, refusal, v.state?.topics ?? [], heard.get(v.sessionId))
@@ -526,6 +672,7 @@ function receive(next: Live) {
   if (v && sessionUi.asked[v.sessionId]) sessionUi.asked[v.sessionId] = stillAsked(sessionUi.asked[v.sessionId]!, v, Date.now())
   draw()
   answerTopic()
+  seePull()
 }
 
 let isTodoRead = false

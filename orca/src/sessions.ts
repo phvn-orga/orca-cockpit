@@ -14,7 +14,7 @@
 // last turn.
 
 import type { SessionState, TerminalFocus } from './api'
-import type { AgentState, AwaitedPrs, Place, SessionChoice, SessionView } from './model'
+import type { AgentState, AwaitedPrs, Place, SessionChoice, SessionPull, SessionView } from './model'
 
 /** An agent of a workspace, as Orca's `agents.list` gives it. */
 export type AgentRow = {
@@ -169,7 +169,7 @@ export const pickNow = (sessions: readonly Session[], focused: string, pick: Pic
 }
 
 /** What the other sources say of a session. */
-export type Around = { place: (p: SessionState['places'][number]) => Place; awaited: () => AwaitedPrs; resourcesOf: (terminalId: string) => SessionView['resources'] }
+export type Around = { place: (p: SessionState['places'][number]) => Place; awaited: () => AwaitedPrs; pullsOf: (sessionId: string) => SessionPull[]; unfoundOf: (sessionId: string) => SessionView['unfound']; resourcesOf: (terminalId: string) => SessionView['resources'] }
 
 /** The pull requests the topics of a session wait on. */
 export const awaitedOf = (state: SessionState): { repo: string; pr: number }[] =>
@@ -194,6 +194,8 @@ export const viewOf = (sessions: readonly Session[], focused: string, pick: Pick
     receivedAt: e?.receivedAt ?? null,
     resources: s.terminalId ? around.resourcesOf(s.terminalId) : null,
     places: e?.state.places.map(around.place) ?? [],
+    pulls: around.pullsOf(s.sessionId),
+    unfound: around.unfoundOf(s.sessionId),
     awaited: Object.fromEntries((e ? awaitedOf(e.state) : []).flatMap(({ repo, pr }) => (all[`${repo}#${pr}`] ? [[`${repo}#${pr}`, all[`${repo}#${pr}`]]] : []))),
     isManual: !!picked,
   }

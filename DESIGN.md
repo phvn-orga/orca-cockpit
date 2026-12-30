@@ -65,7 +65,7 @@ Every colour derives from the variables Orca hands the frame and updates live. A
 
 ## Typography
 
-Orca's font, tabular figures. 13px for what is read first, 12px for everything around it, 11px only in tags and counts, 16px for the title of a view entered from another (Backlog, a report). Figures of a tile are 17px, those of a quota 14px.
+Orca's font, tabular figures. 13px for what is read first, 12px for everything around it, 11px only in tags and counts, 16px for the title of a view entered from another (Backlog, a report, a pull request). Figures of a tile are 17px, those of a quota 14px.
 
 Weight ranks, size does not: 400 for text, 550 for the name of a row, 600 to 620 for headings and figures.
 
@@ -73,7 +73,8 @@ Weight ranks, size does not: 400 for text, 550 for the name of a row, 600 to 620
 
 The panel is 340 to 520px wide and has one column. Everything starts 12px from the edge (`--px`), or 12px from the edge of its card.
 
-- **Session** is made of cards, 12px apart. It is the only view with cards.
+- **Session** is made of cards, 12px apart. It is the only view with cards. What the session produced comes first: its pull requests, then its local changes, then its topics.
+- **A pull request**, entered from Session, takes its place from edge to edge, in bands.
 - **Tasks** and **Reads** run from edge to edge, in bands and rows parted by hairlines.
 - **Machine** has one framed grid of tiles, then a ranking without a frame.
 
@@ -97,6 +98,10 @@ Icons are Lucide, the set Orca draws with, 13 to 15px, stroke 1.75.
 - **Row** (`.row`, `.tp`, `.tsk`, `.wo`): icon, name, state or value at the right, chevron when it unfolds, `external-link` when it leaves the panel. At least 36px (30px in a ranking), a hairline above. Open, it takes `--head`, and its detail follows on `--body` in the same frame. A program of the ranking (`.pr`) opens on its parts, has no chevron, and keeps its place while it is open.
 - **Session row** (`.ag`): what the agent does, the session's title, its project and workspace, the state and since when. A line more for what waits there (`.wl`), in words, amber, a failed check in `--bad`; no line when nothing does. It wraps between two kinds and is never cut. The menu opens from the row of the session shown, over the content.
 - **File** (`.fl`): the one row under 30px, 24px and without a hairline, listed as source control lists it: icon, name, folder, then the letter of its change in the name's color. Staged files stand apart from the others, each group folding under its count (`.fgh`); past ten, the rest is behind "N more".
+- **Pull request** (`.prw`): title on two lines at most, repository, number and state, then its checks in one tag. It unfolds to a preview (`.pvw`): three lines of description, what it holds in figures, its checks, then `Details`, `Review changes` and the forge. The merged and closed ones fold under their count.
+- **View entered from another** (`.bk`, `.vph`): it opens at its top, under a back bar that sticks below the tabs and names the list it returns to. Going back finds the list where it was, the focus on the row left. The header holds what identifies the subject and its actions; the rest is in bands. In a pull request, `Checks` comes first when one failed, last otherwise.
+- **Checks** (`.cks`, `.jb`): one line each, the failed ones first. Only a failed one unfolds, to why (`.jl`): each error the forge reports is a block (`.an`) that opens its file at its line. The view adds the end of the step that failed (`.log`), in the monospace font, never wrapped; the whole log opens as text. The panel draws no diff: Orca's Source Control does.
+- **Local changes** (`.osm`): one row per folder with work in no pull request, its branch or path under its name. It unfolds to the files. The temporary files close the group.
 - **Block** (`.ask`, `.wt`, `.held`): a bordered box on `--bg` inside a detail, for the one thing to read there: a question, what a topic waits on, a model switch held back. A question names what to decide in small text and asks in bold. `Reply` is its last row and becomes the field.
 - **Request** (`.tp.rq`): in `Needs you`, above everything else, whichever session asks. Closed, three short lines: the action, its target, then why it needs the person, its session and its age. Open, what a refusal means, what to read first (`.rql`, one row per link, which says where it opens), then Approve, Correct and Refuse. Every request shows; one other need stays under them, the rest folds. The panel never shows what a link holds.
 - **Card editor** (`.cmp`): one card to add a task and to edit one. Title, description, chips for project, date, labels and priority, then Cancel and one primary button. Editing adds Delete at the left. The sentence is read while it is typed, and the chips show what was understood. A card that holds changes stays where it is when another opens; one where nothing was typed gives way.
@@ -109,7 +114,7 @@ Icons are Lucide, the set Orca draws with, 13 to 15px, stroke 1.75.
 
 The state takes the place of the value, in the same row, in words and in `--mut`. It never adds a banner and never empties the rest of the view.
 
-- Nothing to show: say so (`None for this branch`). A whole view with nothing says what it lacks and how to get it (`.empty`).
+- Nothing to show: say so (`None yet`). A whole view with nothing says what it lacks and how to get it (`.empty`).
 - Not read yet: `Reading`, without a spinner. The spinner means that something runs.
 - Old: keep the figure and add its age.
 - Source missing or signed out: name it and the command that fixes it.

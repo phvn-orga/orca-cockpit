@@ -321,39 +321,115 @@ div.wt { grid-template-columns: 14px minmax(0, 1fr); }
 button.wt { transition: background-color var(--mo); }
 button.wt:hover { background: var(--hov); }
 
-/* Session: the places it works in */
-.pl { padding: 9px 0 0; }
-.plh { display: flex; align-items: center; gap: 8px; padding: 1px var(--px); }
-.plh b { font-weight: 600; }
-.plh .t { flex: none; color: var(--fg); }
-.plh .ib { margin: -4px -6px -4px 0; }
-.plb { display: flex; align-items: center; gap: 8px; padding: 1px var(--px) 7px; font-size: 12px; color: var(--mut); }
-:is(.plh, .plb) > svg { color: var(--mut); }
+/* Session: its pull requests */
+.plus { color: var(--good); }
+.minus { color: var(--bad); }
+.lc { display: inline-flex; gap: 6px; font-weight: 600; white-space: nowrap; }
+.gb .none { padding: 10px var(--px); color: var(--mut); font-size: 12px; }
+.tp.prw { grid-template-columns: 15px minmax(0, 1fr) auto 14px; align-items: start; }
+.tp.prw > svg:first-child { color: var(--c); }
+.tp.prw > .t { --c: inherit; margin-top: 1px; }
+.prw b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.prw small { display: block; font-size: 12px; color: var(--mut); overflow-wrap: anywhere; }
+.pvw p.ds2 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }
+.pvw p.ds2:not(.mu) { color: var(--fg); }
+.pvw .fac { display: flex; flex-wrap: wrap; gap: 2px 12px; margin-bottom: 10px; color: var(--mut); }
+.bts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.bts .ib { border: 1px solid var(--line2); }
+.cks { border: 1px solid var(--line2); border-radius: var(--r); background: var(--bg); overflow: hidden; }
+.jb { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 30px; padding: 4px 10px; font-size: 12px; }
+:is(.jb, .jl) + .jb { border-top: 1px solid var(--line); }
+.jb .tm { margin-left: auto; flex: none; color: var(--mut); }
+.jb.bad .el { font-weight: 600; }
+button.jb { transition: background-color var(--mo); }
+button.jb:hover { background: var(--hov); --mut: var(--mut2); }
+button.jb[aria-expanded=true] { background: var(--head); --mut: var(--mut2); }
+.jl { --mut: var(--mut2); padding: 10px; border-top: 1px solid var(--line); background: var(--body); font-size: 12px; }
+.jl > .bts:first-child { margin-top: 0; }
+.jl > p { margin: 0; }
+.an { display: block; width: 100%; padding: 7px 10px; border: 1px solid var(--line2); border-radius: var(--r); background: var(--bg); margin-bottom: 6px; }
+.an b { display: block; font-weight: 550; overflow-wrap: anywhere; white-space: pre-line; }
+.an small { display: flex; align-items: center; gap: 5px; font-size: 12px; color: var(--mut); }
+button.an { transition: background-color var(--mo); }
+button.an:hover { background: var(--hov); }
+.lgh { display: flex; gap: 8px; margin: 10px 0 4px; color: var(--mut); }
+.lgh:first-child { margin-top: 0; }
+.lgh > :last-child { margin-left: auto; flex: none; }
+.log { margin: 0; padding: 8px 10px; border: 1px solid var(--line2); border-radius: var(--r); background: var(--bg); font: 11px/1.55 var(--orca-font-mono, monospace); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 260px; overflow-y: auto; scrollbar-width: thin; }
+.log .e { color: var(--bad); }
+
+/* Session: the work that is in no pull request */
+.pl .row.lv { border-top: 1px solid var(--line); font-size: 12px; }
+.pl .row.lv > span { color: var(--mut); }
 .gc, .gc span { flex: none; }
 .gc { margin-left: auto; display: flex; gap: 7px; font-size: 12px; font-weight: 600; }
-.pl .row { border-top: 1px solid var(--line); font-size: 12px; }
-.pl .row > span:nth-child(2) { color: var(--mut); width: 78px; flex: none; }
-.pl .row .v { margin-left: 0; flex: 1; color: var(--fg); }
-.pl .row .v > :last-child:not(:first-child) { margin-left: auto; }
-.pl .row :is(b, .t) { flex: none; }
-.pl .row b { font-size: 12px; }
-.pl .row.lv > span:nth-child(2) { width: auto; }
-.pl .det .st span:last-child { margin-left: auto; color: var(--mut); white-space: nowrap; }
-.pl .det .b { margin-top: 8px; }
-.oth .pl + .pl { border-top: 1px solid var(--line2); }
-.pl.oth1 { padding: 0; }
+.pl + .pl { border-top: 1px solid var(--line); }
 .osm { display: block; width: 100%; padding: 8px var(--px); }
 button.osm { transition: background-color var(--mo); }
 button.osm:hover { background: var(--hov); }
 button.osm[aria-expanded=true] { --mut: var(--mut2); background: var(--head); }
 .osm :is(.l1, .l2, .st2) { display: flex; align-items: center; gap: 8px; }
 .osm b { font-weight: 600; }
+.osm .t { flex: none; }
 .osm .l1 > svg { color: var(--mut); }
 .osm .l2 { padding: 2px 0 0 22px; font-size: 12px; color: var(--mut); }
 .osm .st2 { margin-left: auto; flex: none; gap: 6px; max-width: 60%; }
-.pl .row .v .gc { margin-left: auto; }
-.pl .row .v .gc + .cv { margin-left: 0; }
+.unc { padding: 10px var(--px); border-top: 1px solid var(--line); background: var(--body); }
 .fin { white-space: nowrap; }
+
+/* Session: one pull request, in the place of the session */
+/* As tall as what scrolls, for its top to reach the tabs before the rest is read. */
+.in:has(> .vph) { padding: 0; min-height: calc(100vh - var(--foot, 0px) - 41px); }
+/* The way back stays in reach on a long pull request, under the tabs. */
+.in:has(> .vph) > .bk { position: sticky; top: 41px; z-index: 3; background: var(--bg); }
+.in:has(> .vph) > .bk:hover { background: var(--head); }
+.vph { padding: 14px var(--px); }
+.vph h1 { margin: 0; font-size: 16px; line-height: 1.35; font-weight: 600; text-wrap: balance; overflow-wrap: anywhere; }
+.vph .mt { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 8px; font-size: 12px; color: var(--mut); }
+.vph .mt > span:not(.t) { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
+.vsh { display: flex; align-items: center; gap: 8px; width: 100%; height: 34px; padding: 0 var(--px); background: var(--head); --mut: var(--mut2); border-top: 1px solid var(--line2); font-size: 12px; transition: background-color var(--mo); }
+.vsh b { font-weight: 600; }
+.vsh .sum { margin-left: auto; display: flex; align-items: center; }
+.vsh[aria-expanded=true] { border-bottom: 1px solid var(--line2); }
+.vsh:focus-visible { outline-offset: -2px; border-radius: 0; }
+.vsb { padding: 12px var(--px); }
+.vsb > p { margin: 0; }
+.vsb.unr { border-top: 1px solid var(--line2); font-size: 12px; }
+.vsb.fl0 { padding: 4px 0 6px; }
+.vsb:is(.ck0, .cm0) { padding: 0; }
+.ck0 .cks { border: 0; border-radius: 0; }
+.ck0 .jb { min-height: 36px; padding: 4px var(--px); }
+.ck0 .jl { padding: 12px var(--px); }
+.ck0 .log { max-height: none; white-space: pre; overflow-x: auto; }
+.vsb + .end { border-top: 1px solid var(--line2); }
+.vsb .fl { height: 26px; padding: 0 10px 0 var(--px); }
+.fl .lc { flex: none; font-size: 11px; }
+.nws { padding: 6px var(--px); font-size: 12px; color: var(--mut); }
+.cmt { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto 14px; gap: 9px; align-items: center; width: 100%; min-height: 36px; padding: 5px var(--px); transition: background-color var(--mo); }
+.cmt:hover { --mut: var(--mut2); background: var(--hov); }
+.cmt[aria-expanded=true] { --mut: var(--mut2); background: var(--head); }
+.cmt > svg { color: var(--mut); }
+:is(.cmt, .cmd) + .cmt { border-top: 1px solid var(--line); }
+.cmt small { font-size: 12px; color: var(--mut); white-space: nowrap; }
+.cmd { --mut: var(--mut2); padding: 10px var(--px) 12px; background: var(--body); font-size: 12px; }
+.cmd p { margin: 0 0 8px; }
+.cmb { white-space: pre-line; overflow-wrap: anywhere; }
+.dsc { line-height: 1.55; overflow-wrap: anywhere; }
+.dsc h3 { margin: 14px 0 4px; font-size: 13px; font-weight: 600; }
+.dsc :is(p, pre, .tbl) { margin: 0 0 8px; }
+.dsc :is(ul, ol) { margin: 0 0 8px; padding-left: 18px; }
+.dsc li:has(> .cb) { list-style: none; margin-left: -18px; }
+.cb { display: inline-flex; margin-right: 2px; vertical-align: -2px; color: var(--mut); }
+.dsc blockquote { margin: 0 0 8px; padding-left: 10px; border-left: 2px solid var(--line2); color: var(--mut); }
+.dsc > h3:first-child { margin-top: 0; }
+.dsc > :last-child { margin-bottom: 0; }
+.dsc hr { border: 0; border-top: 1px solid var(--line2); margin: 12px 0; }
+:is(.dsc, .cmd) code { font: 12px var(--orca-font-mono, monospace); background: var(--fill); padding: 1px 4px; border-radius: 4px; }
+.tbl { overflow-x: auto; }
+.tbl table { border-collapse: collapse; font-size: 12px; }
+.tbl :is(th, td) { padding: 4px 8px; border: 1px solid var(--line2); text-align: left; }
+.lk { display: inline; color: inherit; text-decoration: underline; text-underline-offset: 2px; text-decoration-color: var(--mut); overflow-wrap: anywhere; }
+.lk:hover { text-decoration-color: currentColor; }
 
 /* Session: the files of a place, as VS Code's source control lists them */
 .fls { --mut: var(--mut2); padding: 4px 0 6px; background: var(--body); border-top: 1px solid var(--line); }

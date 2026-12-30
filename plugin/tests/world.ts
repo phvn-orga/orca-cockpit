@@ -41,8 +41,8 @@ export type World = {
     config: Record<string, string>
     /** The title registered for the running session, and where it comes from. */
     title: { name: string; nameSource: string } | null
-    /** What git answers for each folder; it fails for one left out, and to tell a null status. `short` is the status that does not look into new folders. */
-    git: Record<string, { branch: string; remote: string | null; status: string | null; short?: string }>
+    /** What git answers for each folder; it fails for one left out, and to tell a null status. `short` is the status that does not look into new folders, `moves` the log of `HEAD`. */
+    git: Record<string, { branch: string; remote: string | null; status: string | null; short?: string; moves?: string }>
     /** What the artifacts server answers, by tool, a refusal of its own among them; throws when absent. */
     artifacts: ((tool: string, args: Record<string, unknown>) => string | { refusal: string }) | null
   }
@@ -162,6 +162,7 @@ export function world(on: On, given: Partial<World['now']> = {}): World {
   on('process.run', (_, e) => {
     called(`${e.argv.join(' ')} @ ${plain(e.init?.cwd ?? '')}`)
     const repo = now.git[plain(e.init?.cwd ?? '')]
+    if (e.argv.includes('-g')) return { value: { ...RESULT, exitCode: repo?.moves === undefined ? 128 : 0, stdout: repo?.moves ?? '' } } as never
     const status = (e.argv.includes('--untracked-files=all') ? undefined : repo?.short) ?? repo?.status ?? null
     return { value: { ...RESULT, exitCode: status === null ? 128 : 0, stdout: status ?? '' } } as never
   })

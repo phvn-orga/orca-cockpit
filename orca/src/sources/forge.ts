@@ -34,7 +34,11 @@ export const BATCH = 20
 /** What to read on GitHub: a branch, or a pull request by its number. */
 type Target = GithubRepo & ({ branch: string } | { pr: number })
 type AzureTarget = AzureRepo & { branch: string }
-type Entry<T = Target | AzureTarget> = { target: T; reading: Reading; dueAt: number }
+/** `isOver`: merged or closed, and no longer checked out: little will change there. */
+type Entry<T = Target | AzureTarget> = { target: T; reading: Reading; dueAt: number; isOver: boolean }
+
+/** A place to follow, on any branch the session worked on there. */
+export type Followed = SessionPlace & { isOver?: boolean }
 
 const UNREAD: Reading = { pr: null, checks: null, status: 'reading' }
 
@@ -42,7 +46,7 @@ const UNREAD: Reading = { pr: null, checks: null, status: 'reading' }
 // The request
 
 const FRAGMENTS = `
-fragment Pr on PullRequest { number state isDraft baseRefName headRefOid url isCrossRepository commits(last: 1) { nodes { commit { ...Checks } } } }
+fragment Pr on PullRequest { number title state isDraft baseRefName headRefOid url createdAt updatedAt closedAt isCrossRepository commits(last: 1) { nodes { commit { ...Checks } } } }
 fragment Checks on Commit { statusCheckRollup { state contexts(first: 100) { totalCount nodes {
   __typename
   ... on CheckRun { databaseId name status conclusion startedAt completedAt detailsUrl checkSuite { workflowRun { url event workflow { name } } } }
@@ -88,10 +92,11 @@ const checkOf = (c: any): Check => {
     const state = STATES[String(c.state)] ?? 'failed'
     // A status says when it was posted only: the end of one that is over.
     const at = time(c.createdAt)
-    return { name: String(c.context ?? ''), state, startedAt: state === 'pending' ? at : null, finishedAt: state === 'pending' ? null : at, workflow: null, url: text(c.targetUrl) }
+    return { id: null, name: String(c.context ?? ''), state, startedAt: state === 'pending' ? at : null, finishedAt: state === 'pending' ? null : at, workflow: null, url: text(c.targetUrl) }
   }
   const run = c?.checkSuite?.workflowRun
   return {
+    id: c?.databaseId ? String(c.databaseId) : null,
     name: String(c?.name ?? ''),
     state: checkState(c?.status, c?.conclusion),
     startedAt: time(c?.startedAt),
@@ -127,7 +132,18 @@ export const checksOf = (rollup: any): PlaceChecks | null => {
 const prOf = (pr: any): PlacePr | null =>
   typeof pr?.number !== 'number'
     ? null
-    : { number: pr.number, state: pr.state === 'MERGED' ? 'merged' : pr.state === 'CLOSED' ? 'closed' : 'open', isDraft: pr.isDraft === true, base: String(pr.baseRefName ?? ''), url: String(pr.url ?? '') }
+    : {
+        number: pr.number,
+        title: String(pr.title ?? ''),
+        state: pr.state === 'MERGED' ? 'merged' : pr.state === 'CLOSED' ? 'closed' : 'open',
+        isDraft: pr.isDraft === true,
+        base: String(pr.baseRefName ?? ''),
+        url: String(pr.url ?? ''),
+        head: text(pr.headRefOid),
+        openedAt: time(pr.createdAt),
+        updatedAt: time(pr.updatedAt),
+        closedAt: time(pr.closedAt),
+      }
 
 const headOf = (pr: any): any => pr?.commits?.nodes?.[0]?.commit?.statusCheckRollup
 
@@ -177,7 +193,7 @@ const repoOfName = (name: string): GithubRepo | null => {
  * changed. What to follow is then said again: a remote's real host may be what
  * became known.
  */
-export function createForge(onChange: () => void, ask: Ask = askGithub, hostOf: HostOf = sshHost, azure: Azure = createAzure()) {
+export function createForge(onChange: () => void, ask: Ask = askGithub, hostOf: HostOf = sshHost, azure: Pick<Azure, 'read' | 'pausedUntil'> = createAzure()) {
   const entries = new Map<string, Entry>()
   // The real host by SSH destination: undefined until first known, null when `ssh` did not say it.
   const hosts = new Map<string, { host: string | null | undefined; dueAt: number }>()
@@ -231,7 +247,7 @@ export function createForge(onChange: () => void, ask: Ask = askGithub, hostOf: 
         isChanged ||= JSON.stringify(reading) !== JSON.stringify(e.reading)
         e.reading = reading
         // The forge's own word on its limit, when it gave one.
-        e.dueAt = reading.status === 'rate_limited' && pausedUntil() > Date.now() ? pausedUntil() : Date.now() + periodOf(reading)
+        e.dueAt = reading.status === 'rate_limited' && pausedUntil() > Date.now() ? pausedUntil() : Date.now() + (e.isOver ? REFUSED_MS : periodOf(reading))
       })
       plan()
       if (isChanged) onChange()
@@ -258,21 +274,31 @@ export function createForge(onChange: () => void, ask: Ask = askGithub, hostOf: 
 
   return {
     /** Replaces what is followed. What is new is read at once; the rest keeps its pace. */
-    follow(places: SessionPlace[], awaited: { repo: string; pr: number }[]) {
+    follow(places: Followed[], awaited: { repo: string; pr: number }[]) {
       const targets = new Map<string, Target | AzureTarget>()
+      const live = new Set<string>()
       for (const p of places) {
         if (p.remote === null) continue
         void resolve(p.remote)
         const repo = repoOf(p.remote)
-        if (typeof repo !== 'string' && p.branch !== null) targets.set(branchKey(repo, p.branch), { ...repo, branch: p.branch })
+        if (typeof repo === 'string' || p.branch === null) continue
+        const key = branchKey(repo, p.branch)
+        targets.set(key, { ...repo, branch: p.branch })
+        if (!p.isOver) live.add(key)
       }
       for (const { repo, pr } of awaited) {
         const r = repoOfName(repo)
-        if (r !== null) targets.set(prKey(r, pr), { ...r, pr })
+        if (r === null) continue
+        targets.set(prKey(r, pr), { ...r, pr })
+        live.add(prKey(r, pr))
       }
       waited = awaited
       for (const key of entries.keys()) if (!targets.has(key)) entries.delete(key)
-      for (const [key, target] of targets) if (!entries.has(key)) entries.set(key, { target, reading: UNREAD, dueAt: 0 })
+      for (const [key, target] of targets) {
+        const e = entries.get(key)
+        if (e) e.isOver = !live.has(key)
+        else entries.set(key, { target, reading: UNREAD, dueAt: 0, isOver: !live.has(key) })
+      }
       for (const r of readers) r.plan()
     },
     /** `p` with its last reading. A checkout on no branch has nothing to read, which is known at once. */

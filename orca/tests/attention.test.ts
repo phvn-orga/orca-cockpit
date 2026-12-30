@@ -2,17 +2,18 @@ import { assert, test } from 'orca/testing'
 
 import type { SessionPlace } from '../src/api'
 import { attentionOf } from '../src/attention'
-import type { Place, PlacePr } from '../src/model'
+import type { Place } from '../src/model'
+import { workedOn } from '../src/pulls'
 import { sessionsOf } from '../src/sessions'
 import type { Entries } from '../src/sessions'
-import { agent, checks, entry, place, roster, topic, unread } from './worker-fixtures'
+import { agent, checks, entry, place, pr, roster, topic, unread } from './worker-fixtures'
 
-const PR: PlacePr = { number: 66, state: 'open', isDraft: false, base: 'main', url: 'https://github.com/acme/shop/pull/66' }
+const PR = pr()
 const job = (name: string, state: 'passed' | 'failed') => ({ name, state, startedAt: 1, finishedAt: 2 })
 const FAILED = checks({ state: 'failed', finishedAt: 50, jobs: [job('build', 'passed'), job('lint', 'failed')] })
 
 const of = (entries: Entries, look: (p: SessionPlace) => Place = unread, agents = [...entries.keys()].map(id => agent(id))) =>
-  attentionOf(sessionsOf(roster({ w1: agents }), 'w1', entries), entries, look)
+  attentionOf(sessionsOf(roster({ w1: agents }), 'w1', entries), entries, look, id => workedOn(entries.get(id)?.state.places ?? []))
 
 test('nothing waits for the person while the agents work', () => {
   assert.deepEqual(of(new Map([['a', entry({ topics: [topic(), topic({ state: 'waiting', wait: { kind: 'agents' } })], places: [place()] })]])), [])
@@ -20,7 +21,7 @@ test('nothing waits for the person while the agents work', () => {
 
 test('an open question waits, in its own words when the session gives them', () => {
   assert.deepEqual(of(new Map([['a', entry({ question: { text: 'Which port?', at: 40 } })]])), [
-    { id: 'question:a', kind: 'question', sessionId: 'a', title: 'Which port?', detail: 'Name of w1', at: 40, topic: null, url: null },
+    { id: 'question:a', kind: 'question', sessionId: 'a', title: 'Which port?', detail: 'Name of w1', at: 40, topic: null, url: null, pull: null },
   ])
   // A permission, say: Orca knows the agent waits, and not for what.
   const blocked = of(new Map(), unread, [agent('b', { state: 'blocked', stateStartedAt: 30 }), agent('c', { state: 'waiting', stateStartedAt: 20 })])
@@ -56,6 +57,16 @@ test('failed checks wait on a branch the session works on, not on one it read or
   // Work went on after the merge: what failed is the branch, not the pull request.
   assert.deepEqual(at({}, { pr: { ...PR, state: 'merged', hasMoved: true } }), found('lint failed on feature'))
   assert.deepEqual(at({}, { checks: checks({ state: 'running' }) }), [])
+  // A branch checked out to be read, in a session that tells what it committed.
+  assert.deepEqual(at({ isCurrent: false, branches: [] }), [])
+  assert.deepEqual(at({ isCurrent: false, branch: 'main', branches: ['feature'] }), found('lint failed on feature'))
+})
+
+test('failed checks lead to their pull request, when there is one', () => {
+  const at = (over: Partial<Place>) => of(new Map([['a', entry({ places: [place()] })]]), p => ({ ...unread(p), checks: FAILED, status: 'ok', repo: 'acme/shop', ...over })).map(a => [a.title, a.pull])
+  assert.deepEqual(at({ pr: PR }), [['lint failed on #66', 'acme/shop@feature']])
+  assert.deepEqual(at({ pr: PR, forge: 'azure' }), [['lint failed on !66', 'acme/shop@feature']])
+  assert.deepEqual(at({}), [['lint failed on feature', null]])
 })
 
 test('two sessions on one branch wait for one fix, and questions come first', () => {

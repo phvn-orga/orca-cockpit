@@ -70,3 +70,6 @@ export const partOf = (used: number, total: number) => {
 
 /** A flow, from its KiB/s: `310 KiB/s`, `2.4 MiB/s`. */
 export const rate = (kib: number) => (kib >= 1000 ? `${(kib / 1024).toFixed(1)} MiB/s` : `${Math.round(kib)} KiB/s`)
+
+/** A pull request as its forge writes it: `#12` on GitHub, `!12` on Azure DevOps. */
+export const prName = (forge: 'github' | 'azure' | null, n: number) => `${forge === 'azure' ? '!' : '#'}${n}`

@@ -1,7 +1,7 @@
 // What the worker's tests build on: one plain value of each kind, to change by field.
 
 import type { SessionPlace, SessionState, SessionTopic } from '../src/api'
-import type { Place, PlaceChecks, Task } from '../src/model'
+import type { Place, PlaceChecks, PlacePr, Task } from '../src/model'
 import type { AgentRow, Entry, Roster } from '../src/sessions'
 
 export const task = (over: Partial<Task> = {}): Task => ({
@@ -74,6 +74,8 @@ export const place = (over: Partial<SessionPlace> = {}): SessionPlace => ({
 })
 
 export const checks = (over: Partial<PlaceChecks> = {}): PlaceChecks => ({ state: 'passed', startedAt: 1, finishedAt: 2, url: 'https://github.com/acme/shop/actions/runs/1', jobs: [], moreJobs: 0, ...over })
+
+export const pr = (over: Partial<PlacePr> = {}): PlacePr => ({ number: 66, title: 'Pay in three parts', state: 'open', isDraft: false, base: 'main', url: `https://github.com/acme/shop/pull/${over.number ?? 66}`, head: null, openedAt: null, updatedAt: null, closedAt: null, ...over })
 
 /** A place no forge says anything of. */
 export const unread = (p: SessionPlace): Place => ({ ...p, forge: null, repo: null, pr: null, checks: null, status: null })

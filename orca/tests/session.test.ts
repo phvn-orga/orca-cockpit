@@ -6,11 +6,11 @@ import type { Attention, Live, Place, SessionView } from '../src/model'
 import { noReplies } from '../src/replies'
 import { activityOf, contextRows, modelOf, sessionTab, topicKey } from '../src/view/session'
 import type { SessionUi } from '../src/view/session'
-import { autoModel, choiceOf, compaction, place, posted, scene, topic, view } from './sample'
+import { autoModel, choiceOf, compaction, details, log, place, posted, pr, pull, pulls, scene, topic, view } from './sample'
 
 const now = Date.now()
 const { live, todo } = scene('busy', now)
-const ui = (over: Partial<SessionUi> = {}, folds: Record<string, boolean> = {}): SessionUi => ({ ...noReplies(), isOpen: (key, byDefault = false) => folds[key] ?? byDefault, asked: {}, cpu: [], ...over })
+const ui = (over: Partial<SessionUi> = {}, folds: Record<string, boolean> = {}): SessionUi => ({ ...noReplies(), isOpen: (key, byDefault = false) => folds[key] ?? byDefault, asked: {}, cpu: [], pull: null, readOf: () => ({ details: null, status: 'reading' }), logOf: () => ({ log: null, isReading: true }), ...over })
 const draw = (session: SessionView | null, u = ui(), over: Partial<Live> = {}) => sessionTab({ ...live, session, ...over }, todo, u, now)
 const withState = (over: Partial<SessionState>, more: Partial<SessionView> = {}) => view(now, { state: posted(now, over), ...more })
 /** The tab with one topic, unfolded. */
@@ -55,7 +55,7 @@ test('a session that waits names what still runs in the background, all of it in
   for (const over of [{}, { isEnded: true }]) assert.ok(!draw(withState({}, { agentState: 'done', background, ...over }), ui(), { sessions: [] }).includes('class="bg"'))
 })
 
-const waiting = (sessionId: string, ...kinds: Attention['kind'][]): Attention[] => kinds.map((kind, i) => ({ id: `${kind}:${sessionId}:${i}`, kind, sessionId, title: '', detail: '', at: null, topic: null, url: null }))
+const waiting = (sessionId: string, ...kinds: Attention['kind'][]): Attention[] => kinds.map((kind, i) => ({ id: `${kind}:${sessionId}:${i}`, kind, sessionId, title: '', detail: '', at: null, topic: null, url: null, pull: null }))
 /** Each row of the picker, the session shown first: its title, its state, what waits there. */
 const rows = (over: Partial<Live>, v = view(now)) => {
   const text = (html: string, start: RegExp) => (html.split(start)[1] ?? '').replace(/<[^>]*>/g, '')
@@ -195,8 +195,8 @@ test('always shows the words of a waiting topic, and what its kind allows', () =
 
 test('a topic waits on the GitHub pull request, not on one of Azure DevOps that bears its number', () => {
   const url = 'https://dev.azure.com/acme/shop/_git/web/pullrequest/7'
-  const web = place('web', { remote: 'git@ssh.dev.azure.com:v3/acme/shop/web', forge: 'azure', repo: 'acme/shop/web', pr: { number: 7, state: 'open', isDraft: false, base: 'main', url } })
-  const awaited = { 'shop/web#7': { pr: { number: 7, state: 'merged' as const, isDraft: false, base: 'main', url: 'https://github.com/shop/web/pull/7' }, checks: null, status: 'ok' as const } }
+  const web = place('web', { remote: 'git@ssh.dev.azure.com:v3/acme/shop/web', forge: 'azure', repo: 'acme/shop/web', pr: pr({ number: 7, url }) })
+  const awaited = { 'shop/web#7': { pr: pr({ number: 7, state: 'merged' }), checks: null, status: 'ok' as const } }
   assert.ok(drawTopic({ wait: { kind: 'review', repo: 'shop/web', pr: 7 } }, 'waiting', {}, { places: [web], awaited }).includes('Pull request #7 · Merged'))
 })
 
@@ -229,14 +229,6 @@ test('says a reply was not sent, on a topic closed meanwhile too', () => {
 test('never shows as clean a place git said nothing of', () => {
   const drawn = (n: number | null) => draw(withState({}, { places: [place('web', { isCurrent: true, staged: n, modified: n, untracked: n })] }))
   assert.ok(drawn(null).includes('Changes unknown') && !drawn(0).includes('Changes unknown'))
-})
-
-test('tells a pull request its branch moved on from', () => {
-  const pr = { number: 9, state: 'merged', isDraft: false, base: 'main', url: 'https://example.com/9', hasMoved: true } as const
-  const drawn = (isOpen: boolean) => draw(withState({}, { places: [place('web', { isCurrent: true, pr })] }), ui({}, { 'g-places': isOpen }))
-  assert.ok(drawn(true).includes('moved on<'))
-  // Folded, the band names the work that goes on, not what was merged.
-  assert.ok(drawn(false).includes('pay-in-three-parts') && !drawn(false).includes('#9'))
 })
 
 test('dates the picks of another day', () => {
@@ -278,34 +270,41 @@ test('writes what comes from outside as text', () => {
   assert.ok(!html.includes('<img'))
 })
 
-test('folds each other place into one entry, left from what it unfolds to', () => {
-  const places = [place('web', { isCurrent: true }), place('api', {}), place('docs', { status: null })]
-  const count = (isOpen: boolean) => draw(withState({}, { places }), ui({}, { 'g-places': true, 'places-more': true, [`place:${places[1]!.path}`]: isOpen, [`place:${places[2]!.path}`]: isOpen })).split('data-a="unfollow"').length - 1
-  assert.equal(count(false), 0)
-  assert.equal(count(true), 2)
+test('shows the folders with work in no pull request, not one only read nor one where nothing is left', () => {
+  const branches = ['pay-in-three-parts']
+  const names = (over: Partial<Place>) => /data-f="pl-/.test(draw(withState({}, { places: [place('web', { files: [], branches, ...over })] })))
+  assert.ok(names({ modified: 1, pr: pr() }))
+  assert.ok(!names({ modified: 1, isWritten: false }))
+  assert.ok(!names({ pr: pr() }))
+  assert.ok(!names({ branches: [] }))
+  // Committed, and in no pull request: once the forge said so.
+  assert.ok(names({}) && names({ status: null }) && !names({ status: 'reading' }))
+  assert.ok(!draw(withState({ temporary: undefined }, { places: [place('web', { pr: pr() })] })).includes('Local changes'))
 })
 
-test('says of a remote on neither forge that it is not read, and which it is', () => {
+test('unfolds a folder to its files, its checks when no pull request has them, and to leaving it', () => {
+  const checks = { state: 'failed' as const, startedAt: 1, finishedAt: 2, url: 'https://example.com/run', jobs: [{ name: 'Lint', state: 'failed' as const, startedAt: 1, finishedAt: 2 }], moreJobs: 0 }
+  const drawn = (over: Partial<Place>, isOpen = true) => draw(withState({}, { places: [place('api', { modified: 1, checks, ...over })], pulls: [] }), ui({}, { 'place:/work/api': isOpen }))
+  assert.ok(!drawn({}, false).includes('data-a="unfollow"') && drawn({}, false).includes('1 failed'))
+  assert.ok(drawn({}).includes('data-a="unfollow"') && drawn({}).includes('Lint') && drawn({}).includes('data-url="https://example.com/run"'))
+  assert.ok(!drawn({ pr: pr() }).includes('Lint'))
+  // Where the session is stays followed.
+  assert.ok(!drawn({ isCurrent: true }).includes('data-a="unfollow"'))
+})
+
+test('says why a branch has no pull request, of which forge and which remote', () => {
   const remote = 'git@github-work:shop/web.git'
-  const html = draw(withState({}, { places: [place('web', { isCurrent: true, remote, status: 'elsewhere' })] }))
-  assert.ok(html.includes(`data-tip="${remote}">Not on GitHub or Azure DevOps`))
-})
-
-test('names the forge and its CLI in what keeps a pull request from being read', () => {
-  const said = (over: Partial<Place>) => draw(withState({}, { places: [place('web', { isCurrent: true, ...over })] }))
+  const said = (over: Partial<Place>) => draw(withState({}, { places: [place('web', { branches: ['pay-in-three-parts'], remote, ...over })] }))
   for (const [forge, status, text] of [
+    ['github', 'ok', 'No pull request'],
     ['github', 'signed_out', 'Signed out, run gh auth login'],
     ['azure', 'signed_out', 'Signed out, run az login'],
     ['github', 'missing', 'GitHub CLI missing, install gh'],
     ['azure', 'missing', 'Azure CLI missing, install az'],
     ['azure', 'unreachable', 'Azure DevOps does not answer'],
+    [null, 'elsewhere', `data-tip="${remote}">Not on GitHub or Azure DevOps`],
+    [null, 'unresolved', `data-tip="${remote}">SSH host not resolved`],
   ] as const) assert.ok(said({ forge, status }).includes(text), text)
-})
-
-test('says of a remote whose SSH host was not resolved which it is', () => {
-  const remote = 'git@github-work:shop/web.git'
-  const html = draw(withState({}, { places: [place('web', { isCurrent: true, remote, status: 'unresolved' })] }))
-  assert.ok(html.includes(`data-tip="${remote}">SSH host not resolved`))
 })
 
 test('lists a place’s files under what is staged and what is not, the first ten, and presses name them', () => {
@@ -314,16 +313,16 @@ test('lists a place’s files under what is staged and what is not, the first te
   const web = place('web', { isCurrent: true, staged: 1, modified: 14, files })
   const drawn = (folds: Record<string, boolean>) => draw(withState({}, { places: [web] }), ui({}, folds))
   assert.ok(!drawn({}).includes('data-a="file"'))
-  const open = drawn({ [`changes:${web.path}`]: true })
+  const open = drawn({ [`place:${web.path}`]: true })
   assert.ok(open.includes('Staged Changes') && open.includes('4 more'))
   assert.equal(open.split('data-a="file"').length - 1, 11)
   assert.match(open, /data-v="src\/a\.ts" data-place="\/work\/web" data-staged/)
-  assert.equal(drawn({ [`changes:${web.path}`]: true, [`changes-group:${web.path}:more`]: true }).split('data-a="file"').length - 1, 15)
+  assert.equal(drawn({ [`place:${web.path}`]: true, [`changes-group:${web.path}:more`]: true }).split('data-a="file"').length - 1, 15)
 })
 
 test('names a folder git does not look into, and presses nothing there', () => {
   const web = place('web', { isCurrent: true, untracked: 1, files: [{ path: 'trees/inner/', change: 'untracked', isStaged: false }] })
-  const html = draw(withState({}, { places: [web] }), ui({}, { [`changes:${web.path}`]: true }))
+  const html = draw(withState({}, { places: [web] }), ui({}, { [`place:${web.path}`]: true }))
   assert.ok(html.includes('>inner/</span><span class="el mu">trees</span>') && !html.includes('data-a="file"'))
 })
 
@@ -334,7 +333,7 @@ test('gathers the temporary files in one line, and presses nothing once the sess
   assert.ok(drawn(false).includes('data-v="/tmp/a/split.py"') && !drawn(true).includes('data-a="file"'))
   const markdown = draw(withState({ temporary: { files: ['/tmp/a/notes.md'], folders: [] } }, { places: [], copies: ['/tmp/a/notes.md'] }), ui({}, { temporary: true }))
   const outside = place('notes', { isCurrent: true, path: '/n', files: [{ path: 'plan.md', change: 'written', isStaged: false }, { path: 'todo.md', change: 'written', isStaged: false }] })
-  const written = draw(withState({}, { places: [outside], copies: ['/n/plan.md'] }), ui({}, { 'changes:/n': true }))
+  const written = draw(withState({}, { places: [outside], copies: ['/n/plan.md'] }), ui({}, { 'place:/n': true }))
   assert.ok(written.includes('plan.md, written. Open a copy"') && written.includes('todo.md, written. Open"'))
   assert.ok(markdown.includes('/tmp/a/notes.md. Opens a copy') && !drawn(false).includes('Opens a copy'))
 })
@@ -342,6 +341,69 @@ test('gathers the temporary files in one line, and presses nothing once the sess
 test('tells a folder outside git by the files the session wrote there', () => {
   const files = ['a.md', 'b.md'].map(path => ({ path, change: 'written' as const, isStaged: false }))
   const notes = place('notes', { branch: null, remote: null, status: null, files })
-  const html = draw(withState({}, { places: [place('web', { isCurrent: true }), notes] }), ui({}, { 'places-more': true, [`place:${notes.path}`]: true }))
+  const html = draw(withState({}, { places: [place('web', { isCurrent: true }), notes] }), ui({}, { [`place:${notes.path}`]: true }))
   assert.ok(html.includes('2 written') && html.includes('data-v="b.md"') && !html.includes('Staged Changes'))
+})
+
+// ---- Its pull requests ----
+
+const KEY = 'shop/storefront@pay-in-three-parts'
+const read = (over: Parameters<typeof details>[1] = {}) => ({ readOf: () => ({ details: details(now, over), status: 'ok' as const }), logOf: () => ({ log: log(), isReading: false }) })
+const drawPulls = (list: SessionView['pulls'], u: Partial<SessionUi> = {}, folds: Record<string, boolean> = {}, places: Place[] = []) => draw(withState({ topics: [], temporary: undefined }, { pulls: list, places }), ui(u, folds), { attention: [] })
+
+test('lists the pull requests before the topics, the merged ones folded, one that its branch moved on from not', () => {
+  const html = draw(withState({}))
+  assert.ok(html.indexOf('Pull requests') < html.indexOf('Local changes') && html.indexOf('Local changes') < html.indexOf('>Topics<'))
+  assert.ok(html.includes('storefront #128 · Open') && html.includes('warehouse !58 · Open') && html.includes('2 failed') && html.includes('2 of 4') && !html.includes('#125 · Merged'))
+  assert.ok(draw(withState({}), ui({}, { 'pulls-over': true })).includes('storefront #125 · Merged'))
+  const merged = (over: Parameters<typeof pr>[0]) => drawPulls([pull('web', { pr: pr({ number: 9, state: 'merged', ...over }) })])
+  assert.ok(merged({ hasMoved: true }).includes('#9 · Merged · moved on') && !merged({}).includes('#9'))
+  assert.ok(merged({ state: 'closed' }).includes('Merged or closed'))
+  // Folded, the band still tells what failed.
+  assert.ok(draw(withState({}), ui({}, { 'g-pulls': false })).includes('2 checks failed'))
+})
+
+test('says that there is no pull request, or why none can be read', () => {
+  assert.ok(drawPulls([]).includes('None yet'))
+  const unfound = (status: NonNullable<SessionView['unfound']>['status']) => draw(withState({ topics: [], temporary: undefined }, { pulls: [], places: [], unfound: { forge: 'azure', status } }), ui(), { attention: [] })
+  assert.ok(unfound('not_found').includes('<div class="none">Not found with this az account'))
+  assert.ok(unfound('reading').includes('<div class="none">Reading'))
+  // One read before keeps its values, and says why they are old.
+  assert.ok(drawPulls([pull('web', { status: 'unreachable' })]).includes('#131 · Open · GitHub does not answer'))
+})
+
+test('previews a pull request: its first words, its counts, and the errors of the check that failed first', () => {
+  const [first] = pulls(now)
+  const drawn = (u: Partial<SessionUi> = read(), p = first!, folds = {}) => drawPulls([p], u, { [`pull:${KEY}`]: true, ...folds })
+  const html = drawn()
+  assert.ok(html.includes('The customer can split an order') && html.includes('3 commits') && html.includes('4 files') && html.includes('+161') && html.includes('−80'))
+  assert.match(html, /data-a="pullFile" data-v="[^"]+" data-path="tests\/e2e\/payment\.spec\.ts" data-line="48"/)
+  // The log shows only where the forge says nothing else of why.
+  assert.ok(!html.includes('class="log"') && html.includes('data-a="pullLog"') && html.includes('data-a="review"'))
+  const silent = drawn(read({ errors: {} }))
+  assert.ok(silent.includes('Process completed with exit code 1.') && !silent.includes('Running 48 tests'))
+  assert.ok(drawn({ ...read({ errors: {} }), logOf: () => ({ log: null, isReading: false }) }).includes('GitHub gives no log of this check'))
+  // Without a workspace, a file opens on the forge, and there is nothing to review.
+  const gone = drawn(read(), { ...first!, hasWorkspace: false })
+  assert.ok(!gone.includes('data-a="review"') && !gone.includes('data-a="pullFile"') && gone.includes('payment.spec.ts#L48'))
+  assert.ok(drawn({}).includes('>Reading<') && drawn({ readOf: () => ({ details: null, status: 'signed_out' }) }).includes('run gh auth login'))
+  assert.ok(drawn(read({ description: '' })).includes('No description'))
+})
+
+test('shows a pull request in the place of the session, its checks first when one failed', () => {
+  const drawn = (key: string, u: Partial<SessionUi> = read(), folds = {}) => draw(withState({}), ui({ pull: key, ...u }, folds))
+  const html = drawn(KEY)
+  assert.ok(html.includes('data-f="pull-back"') && !html.includes('>Topics<') && html.includes('Updated 6 min ago') && html.includes('pay-in-three-parts into main'))
+  assert.ok(html.indexOf('<b>Checks</b>') < html.indexOf('<b>Description</b>') && html.includes('last 14 of 1,835 lines') && html.includes('data-a="fullLog"'))
+  const azure = drawn('shop/logistics/warehouse@pay-in-three-parts', read({ added: null, removed: null }))
+  assert.ok(azure.indexOf('<b>Description</b>') < azure.indexOf('<b>Checks</b>') && azure.includes('Open on Azure DevOps') && azure.includes('Opened 1h 00m ago'))
+  const merged = drawn('shop/storefront@cart-rounding')
+  assert.ok(merged.includes('No workspace is on this branch: its files open on GitHub.') && merged.includes('files#1') && !merged.includes('data-a="review"'))
+  // One the session does not have any more leaves its place to the session.
+  assert.ok(drawn('shop/gone@x').includes('>Topics<'))
+})
+
+test('counts what a long pull request leaves out of its lists', () => {
+  const html = draw(withState({}), ui({ pull: KEY, ...read({ fileCount: 140, commitCount: 5 }) }))
+  assert.ok(html.includes('136 more not listed') && html.includes('2 older commits not listed'))
 })

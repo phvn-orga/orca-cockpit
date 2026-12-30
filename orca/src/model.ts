@@ -155,17 +155,33 @@ export type AgentState = 'working' | 'blocked' | 'waiting' | 'done'
 
 export type PlacePr = {
   number: number
+  title: string
   state: 'open' | 'merged' | 'closed'
   isDraft: boolean
   base: string
   url: string
+  /** The last commit pushed to it. */
+  head: string | null
+  openedAt: number | null
+  /** Null where the forge does not say it: Azure DevOps. */
+  updatedAt: number | null
+  /** When it was merged or closed. */
+  closedAt: number | null
   /** Merged or closed, and its branch has other commits since: work goes on there. */
   hasMoved?: true
 }
 
 export type JobState = 'passed' | 'failed' | 'running' | 'pending' | 'skipped'
 
-export type PlaceJob = { name: string; state: JobState; startedAt: number | null; finishedAt: number | null }
+export type PlaceJob = {
+  name: string
+  state: JobState
+  startedAt: number | null
+  finishedAt: number | null
+  /** For one that failed: what the forge reads its errors and its log by, and its page. */
+  id?: string
+  url?: string
+}
 
 /** The pipelines that tested a branch's head, as one rollup with their jobs. */
 export type PlaceChecks = {
@@ -186,8 +202,53 @@ export type Forge = 'github' | 'azure'
 /** How a reading of the forge went; `reading` until the first one is over, `missing` without its CLI, `signed_out` when that CLI has no account, `elsewhere` for a remote on neither forge, which is not read, `unresolved` when `ssh` did not say the remote's real host. */
 export type ForgeStatus = 'ok' | 'elsewhere' | 'unresolved' | 'reading' | 'missing' | 'signed_out' | 'not_found' | 'rate_limited' | 'unreachable'
 
+/** Why the forge of one of its branches gives none. */
+export type Unfound = { forge: Forge; status: Exclude<ForgeStatus, 'ok'> } | null
+
 /** A place with what the forge says of its branch. `pr` and `checks` are null when it has none, which is only known once `status` is `ok`; `status` is null without a remote. `forge` and `repo` are null until known: the repository is `owner/name` on GitHub, `organization/project/name` on Azure DevOps, in lower case. */
 export type Place = SessionPlace & { forge: Forge | null; repo: string | null; pr: PlacePr | null; checks: PlaceChecks | null; status: ForgeStatus | null }
+
+/** A pull request of a session. Its worktree may be gone. */
+export type SessionPull = {
+  /** `<repo>@<branch>`: one for each branch of a session. */
+  key: string
+  /** The repository's own name; `repo` is the whole one, as `Place` has it. */
+  name: string
+  repo: string
+  forge: Forge
+  branch: string
+  pr: PlacePr
+  checks: PlaceChecks | null
+  status: ForgeStatus
+  /** A workspace of Orca holds a worktree on its branch: its changes show there, else on the forge. */
+  hasWorkspace: boolean
+}
+
+export type PullCommit = { sha: string; title: string; body: string; at: number | null; url: string }
+
+/** `added` and `removed` count lines, null where the forge does not count them. */
+export type PullFile = { path: string; change: 'added' | 'modified' | 'deleted' | 'renamed'; added: number | null; removed: number | null; url: string }
+
+/** An error the forge reports of a check, with where it is when it says so. */
+export type PullError = { message: string; path: string | null; line: number | null; url: string | null }
+
+/** What is read of a pull request once it is opened. */
+export type PullDetails = {
+  /** Markdown. */
+  description: string
+  /** The last one first; `commitCount` and `fileCount` count those left out too. */
+  commits: PullCommit[]
+  commitCount: number
+  files: PullFile[]
+  fileCount: number
+  added: number | null
+  removed: number | null
+  /** The errors of each failed check, by its `id`. One that only gave its exit code has none. */
+  errors: Record<string, PullError[]>
+}
+
+/** The end of the step that failed, and how many lines the step printed. */
+export type PullLog = { step: string | null; lines: string[]; total: number }
 
 export type WorkItem = { title: string; repo: string; number: number; url: string; state: 'todo' | 'progress' | 'done' }
 
@@ -226,6 +287,10 @@ export type SessionView = SessionChoice & {
   /** What its process tree uses; null until read. */
   resources: { cpu: number; memoryMib: number; processes: number } | null
   places: Place[]
+  /** Its pull requests: the open ones first, then the last merged or closed. */
+  pulls: SessionPull[]
+  /** Why the forge of one of its branches gives no pull request; null when each was read. */
+  unfound: Unfound
   /** The whole paths of its Markdown files that open as a copy: no workspace holds them, or they are temporary. */
   copies?: string[]
   awaited: AwaitedPrs
@@ -256,6 +321,8 @@ export type Attention = {
   topic: string | null
   /** The failing run's page, for `checks`. */
   url: string | null
+  /** The pull request whose checks failed, by its key in `SessionView.pulls`; null for a branch without one. */
+  pull: string | null
 }
 
 /** What the panel draws apart from Todoist, which goes to it on its own when it changes. A part with no reading yet is null. */

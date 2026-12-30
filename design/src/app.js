@@ -78,9 +78,9 @@ $('orca').addEventListener('click',e=>{const s=e.target.closest('[data-set]');if
  if(S.x.pick&&!e.target.closest('.sel')){if(!b)return toggle(qs('[data-x=pick]'));S.x.pick=0}
  if(!b){if(S.nt&&!S.nt.t.trim()&&!e.target.closest('.cmp')){S.nt=null;draw()}return}const d=b.dataset;if(b.tagName=='A')e.preventDefault();
  if(d.o!=null)S.open=+d.o;else if(d.x||d.tile)return toggle(b);
- else if(d.ag){S.sel=d.ag;S.x.pick=0;toast('Shows its terminal')}
+ else if(d.ag){S.sel=d.ag;S.pr=null;S.x.pick=0;toast('Shows its terminal')}
  else if(d.warm)S.warm=d.warm;else if(d.pin){const[k,m]=d.pin.split('|');S.pin[k]=m}else if(d.done)finish(d.done);else if(d.art){S.reads[d.art]=1;toast('Opens the article in the browser')}else if(d.wk!=null){const was=S.wk;S.wk=d.wk===''?null:+d.wk;draw();$('scroll').scrollTop=0;qs(`#orca [data-f="wk-${S.wk==null?WEEKS[was].w:'back'}"]`)?.focus({preventScroll:true});return}else if(d.tp){S.tp=d.tp;ctl()}else if(d.goto){const x=agents().find(([,g])=>g.title==d.goto);if(x){S.sel=x[0];S.tp='session'}else toast('Shows it in Orca')}else if(d.to){S.tp=d.to}else if(d.lk)toast(d.lk=='file'?"Opens in Orca's editor":"Opens in Orca's browser");else if(d.rq){const[id,v]=d.rq.split('|'),r=S.rq.find(r=>r.id==id);if(v=='fix'){openReply('rq-'+id);return}S.rq=S.rq.filter(x=>x!=r);toast(`${v=='ok'?'Approved':'Refused'}: ${r.a}`)}else if(d.reply){openReply(d.reply);return}else if(d.send){sendReply(d.send);return}else if(d.tab){S.tab=d.tab;draw();$('scroll').scrollTop=0;return}else if(d.by)S.by=d.by;
- else if(d.need){if(d.need=='ask'){S.sel='idx';S.solved.ask=1;toast('Shows the terminal of search-index')}else if(d.need=='word'){S.sel='pay';S.solved.word=1;S.tp='session';S.x['pay:tp-2']=1;S.x['g-topics']=1;openReply('pay:tp-2');show('topics','[data-rp="pay:tp-2"]');return}else if(d.need=='lint')toast('Opens the run in the browser');else if(d.need=='tasks'){S.tab='today';S.tp='tasks';S.x['g-t-late']=S.x['g-t-now']=1;draw();show('tasks');return}else finish(d.need.slice(5))}
+ else if(d.need){if(d.need=='ask'){S.sel='idx';S.solved.ask=1;toast('Shows the terminal of search-index')}else if(d.need=='word'){S.sel='pay';S.solved.word=1;S.tp='session';S.x['pay:tp-2']=1;S.x['g-topics']=1;openReply('pay:tp-2');show('topics','[data-rp="pay:tp-2"]');return}else if(d.need=='lint'||d.need=='e2e'){see(d.need=='lint'?66:128);return}else if(d.need=='tasks'){S.tab='today';S.tp='tasks';S.x['g-t-late']=S.x['g-t-now']=1;draw();show('tasks');return}else finish(d.need.slice(5))}
  else if(d.del){const[k,i]=d.del.split(':');S.set[k].splice(i,1)}else if(d.add){S.set[d.add].push('');draw();$(`r-${d.add}-${S.set[d.add].length-1}`).focus();return}
  else if(d.a)return edits(()=>A[d.a]?.(d));else return;draw()});
 const openReply=k=>{S.replying=k;draw();qs(`#orca [data-rp="${k}"]`)?.focus({preventScroll:true})},closeReply=k=>{S.replying=null;S.draft[k]='';draw();qs(`#orca [data-reply="${k}"]`)?.focus({preventScroll:true})};
@@ -122,17 +122,26 @@ let tt;const tipOn=e=>{const t=e.target.closest?.('[data-tip]');clearTimeout(tt)
 $('orca').addEventListener('pointerover',tipOn);$('orca').addEventListener('focusin',e=>{if(e.target.matches(':focus-visible'))tipOn(e)});
 $('scroll').addEventListener('scroll',()=>{hideTip();if(S.pop){S.pop=null;draw()}},{passive:true});
 
+/* ---------- a pull request: in and back ---------- */
+/* Going in starts at the top, under the tabs; coming back restores the list as it was, with the focus on the row left. */
+let was=0;
+Object.assign(A,{pgo(d){was=$('scroll').scrollTop;S.pr=+d.k;setTimeout(()=>{$('scroll').scrollTop=$('need').offsetHeight;qs('#orca [data-f=pback]')?.focus({preventScroll:true})})},plog(d){S.x['v-ck']=S.x[`P${d.k}-j0`]=1;A.pgo(d)},
+ pback(){const f=`x-${S.sel}:pr${S.pr}`;S.pr=null;setTimeout(()=>{$('scroll').scrollTop=was;qs(`#orca [data-f="${f}"]`)?.focus({preventScroll:true})})}});
+/* See why: the pull request, with its row open in the list behind it. */
+const see=id=>{S.tp='session';S.pr=null;S.sel=id==66?'idx':'pay';S.x['g-prs']=S.x[`${S.sel}:pr${id}`]=1;draw();A.pgo({k:id});draw()};
+$('orca').addEventListener('click',e=>{const t=e.target.closest('[data-tp]')?.dataset.tp;if(t=='session'&&S.tp==t&&S.pr){e.stopImmediatePropagation();A.pback();draw()}},true);
+
 /* ---------- review page ---------- */
 const CT=[['scn','Situation',[['busy','Busy'],['quiet','Quiet'],['first','First launch']]],['w','Width',[[340,'340'],[400,'400'],[520,'520']]]];
 const ctl=()=>{$('ctl').innerHTML=`<fieldset class="wide"><legend>Orca theme</legend><div class="ths">${THEMES.map(([n,m,o],i)=>{const t={...BASE[m],...o};return`<button data-c="theme:${i}" aria-pressed="${S.theme==i}"><i style="background:${t.background};--a:${t.foreground};--b:${t['muted-foreground']};--d:${accentOf(t,m)}"><u></u></i>${n}</button>`}).join('')}</div></fieldset>`+CT.map(([k,n,o])=>`<fieldset><legend>${n}</legend><div class="seg">${o.map(([v,l])=>`<button data-c="${k}:${v}" aria-pressed="${S[k]==v}">${l}</button>`).join('')}</div></fieldset>`).join('')};
-const reset=v=>{S.scn=v;S.solved={};S.rq=RQ0();S.draft={};S.sent={};S.replying=null;S.tasks=T0().filter(t=>v!='quiet'||!due(t)||t.at>NOW);S.set=S.pop=S.nt=S.ed=S.toast=null;S.open=1;S.sel='pay';S.tab='today'};
+const reset=v=>{S.scn=v;S.solved={};S.rq=RQ0();S.draft={};S.sent={};S.replying=null;S.tasks=T0().filter(t=>v!='quiet'||!due(t)||t.at>NOW);S.set=S.pop=S.nt=S.ed=S.pr=S.toast=null;S.open=1;S.sel='pay';S.tab='today'};
 qs('.notes').addEventListener('click',e=>{const b=e.target.closest('[data-c]');if(!b)return;const[k,v]=b.dataset.c.split(':');if(k=='scn')reset(v);else S[k]=isNaN(v)?v:+v;ctl();draw()});
 $('parts').innerHTML=PARTS.map(([t,p,k])=>`<li><div><b>${t}</b><p>${p}</p></div><button data-go="${k}" aria-label="Show: ${t}">Show</button></li>`).join('');
 qs('.notes').addEventListener('click',e=>{const k=e.target.closest('[data-go]')?.dataset.go;if(!k)return;
- S.set=S.pop=S.nt=S.ed=null;if(k=='first')reset('first');else if(S.scn!='busy')reset('busy');if(k=='need')S.solved={};if(k=='rq'){S.rq=RQ0();S.x['rq-r2']=1}S.open=k=='status'?0:1;
+ S.set=S.pop=S.nt=S.ed=S.pr=null;if(k=='first')reset('first');else if(S.scn!='busy')reset('busy');if(k=='need')S.solved={};if(k=='rq'){S.rq=RQ0();S.x['rq-r2']=1}S.open=k=='status'?0:1;
  const op=(...g)=>g.forEach(x=>S.x['g-'+x]=1),ses=(...g)=>{S.sel='pay';S.tp='session';op(...g)};
- const F={ctx(){ses();S.x['pay:ctx']=S.x['pay:cp-0']=1},engine(){ses();S.sel='idx';S.x['idx:mod']=1;S.x['idx:pk-0']=1},places(){ses('places');S.x['pay:0-fs']=S.x['pay:ot']=S.x['pay:3-o']=S.x['pay:tmp']=1},topics(){ses('topics')},subs(){ses('subs');S.x['pay:sb-0']=1},meld(){ses('meld');S.x['pay:cache']=1},tasks(){S.tp='tasks';S.tab='today';op('t-later');S.pop={k:'date',to:'3',a:'date-3'}},compose(){S.tp='tasks';S.nt={t:'Call the garage tomorrow 9:00 #Home p1',p:0,l:[],j:'Inbox',d:null}},machine(){S.tp='machine';S.tile='cpu'},procs(){S.tp='machine';op('procs')},reads(){S.tp='reads'},quotas(){S.x.q=1},coach(){S.tp='tasks';A.set()}};
- F[k]?.();const sk={compose:'tasks',ctx:'engine'}[k]??k,pop=S.pop;S.pop=null;ctl();draw();if(k=='rq'){show('need');return}if(k=='first')$('scroll').scrollTop=0;else if(k!='coach')show(sk,k=='tasks'?'[data-f="date-3"]':'');
+ const F={ctx(){ses();S.x['pay:ctx']=S.x['pay:cp-0']=1},engine(){ses();S.sel='idx';S.x['idx:mod']=1;S.x['idx:pk-0']=1},prs(){ses('prs');S.x['pay:pr128']=S.x['pay:pr128-j0']=S.x['pay:old']=1},pull(){see(128)},left(){ses('left');S.x['pay:lf0']=S.x['pay:tmp']=1},topics(){ses('topics')},subs(){ses('subs');S.x['pay:sb-0']=1},meld(){ses('meld');S.x['pay:cache']=1},tasks(){S.tp='tasks';S.tab='today';op('t-later');S.pop={k:'date',to:'3',a:'date-3'}},compose(){S.tp='tasks';S.nt={t:'Call the garage tomorrow 9:00 #Home p1',p:0,l:[],j:'Inbox',d:null}},machine(){S.tp='machine';S.tile='cpu'},procs(){S.tp='machine';op('procs')},reads(){S.tp='reads'},quotas(){S.x.q=1},coach(){S.tp='tasks';A.set()}};
+ F[k]?.();const sk={compose:'tasks',ctx:'engine'}[k]??k,pop=S.pop;S.pop=null;ctl();draw();if(k=='rq'){show('need');return}if(k=='pull')return;if(k=='first')$('scroll').scrollTop=0;else if(k!='coach')show(sk,k=='tasks'?'[data-f="date-3"]':'');
  if(innerWidth<=860)$('orca').scrollIntoView();if(pop)setTimeout(()=>{S.pop=pop;draw()},120)});
 function show(k,at){const el=qs(`#orca [data-s="${k}"]`);if(!el)return;const s=$('scroll'),a=at&&qs('#orca '+at)||el;if(s.contains(a))s.scrollTop+=a.getBoundingClientRect().top-s.getBoundingClientRect().top-(at?150:48);if(at)return;el.classList.add('hl');setTimeout(()=>el.classList.remove('hl'),1900)}
 

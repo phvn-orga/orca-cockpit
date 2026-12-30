@@ -1,6 +1,6 @@
 // The panel <-> worker contract, declared once: the panel and the worker both read it.
 import type { Action } from './api'
-import type { Change, Live, NewTask, SendTargets, Task, Todo } from './model'
+import type { Change, ForgeStatus, Live, NewTask, PullDetails, PullLog, SendTargets, Task, Todo } from './model'
 
 export {}
 
@@ -8,6 +8,9 @@ type Ok = { ok: boolean }
 
 /** Where to send a task: an open agent, a new one in the focused workspace, or a new workspace of a project with an agent started in it. */
 export type SendTo = { kind: 'agent'; terminalId: string } | { kind: 'newAgent'; type: string } | { kind: 'newWorkspace'; type: string; projectId: string }
+
+/** A check of a session's pull request. */
+export type PullJob = { sessionId: string; key: string; job: string }
 
 declare module 'orca' {
   interface PluginRequests {
@@ -42,6 +45,16 @@ declare module 'orca' {
      * and one no workspace holds, or a temporary one, shows as text, or as a copy in Orca's editor for Markdown.
      */
     openFile: { input: { sessionId: string; place: string | null; path: string; isStaged: boolean }; output: { ok: boolean; reason?: string } }
+    /** What a pull request of a session holds, by its key; null when it could not be read, `status` saying why. */
+    'pull.read': { input: { sessionId: string; key: string }; output: { details: PullDetails | null; status: ForgeStatus } }
+    /** The end of the step that failed in a check, by the job's `id`; null when the forge gives no log. */
+    'pull.log': { input: PullJob; output: { log: PullLog | null } }
+    /** Opens the whole log of a check as text. */
+    'pull.openLog': { input: PullJob; output: { ok: boolean; reason?: string } }
+    /** Shows the workspace of a pull request with Orca's Source Control open: its commits, its files and their diffs. */
+    'pull.review': { input: { sessionId: string; key: string }; output: { ok: boolean; reason?: string } }
+    /** Opens a file of the repository in the pull request's workspace, at a line. */
+    'pull.openFile': { input: { sessionId: string; key: string; path: string; line: number | null }; output: { ok: boolean; reason?: string } }
     /** Reads the focused workspace's agents again: the panel asks when Orca says a workspace or an agent changed. */
     'session.sync': { output: Ok }
     /** Shows this session, and brings its terminal to the front with `isFocused`. */
