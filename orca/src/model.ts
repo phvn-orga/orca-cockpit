@@ -246,6 +246,8 @@ export type Attention = {
   /** The session's refusal of the last answer to it. */
   refusal?: SessionRefusal
   sessionId: string
+  /** The other sessions on the same branch, for `checks`: one fix settles them all. */
+  sharedWith?: string[]
   title: string
   detail: string
   /** When it began to wait (ms), null when unknown. */

@@ -32,7 +32,7 @@ test('says what the session does: a question first, then its own turn, then Orca
 test('each session names its project, then its workspace, and the one shown says what it runs', () => {
   const named = (project: string | null, workspace: string) => {
     const other = choiceOf(now, { sessionId: 's2', project, workspace })
-    const html = sessionTab({ ...live, sessions: [choiceOf(now), other] }, EMPTY_TODO, ui({ isOpen: key => key === 'picker' }), now)
+    const html = sessionTab({ ...live, attention: [], sessions: [choiceOf(now), other] }, EMPTY_TODO, ui({ isOpen: key => key === 'picker' }), now)
     return [...html.matchAll(/<small class="el">(<span class="pj">.*?)<\/small>.*?<em class="el">(.*?)<\/em>/g)].map(m => [m[1]!.replace(/<[^>]*>/g, ''), m[2]])
   }
   const shown = ['storefront · pay-in-three-parts', 'Bash']
@@ -84,6 +84,9 @@ test('an idle session where something waits needs the person, and the idle ones 
     ['works', 'Working'],
     ['idle', 'Idle'],
   ])
+  assert.equal(rows({ sessions, attention: waiting('works', 'question') })[1]![1], 'Needs you', 'Orca has not said yet that the agent stopped')
+  const failed = { ...waiting('idle', 'checks')[0]!, sharedWith: ['works'] }
+  assert.deepEqual(rows({ sessions, attention: [failed] }).filter(r => r[2]).map(r => r[0]), ['idle', 'works'], 'one branch, two sessions')
   const idle = withState({ turn: { isRunning: false, startedAt: null, tool: null } }, { agentState: 'done' })
   assert.equal(rows({ sessions, attention: waiting('s1', 'topic') }, idle)[0]![1], 'Needs you')
   assert.equal(rows({ sessions, attention: [] }, idle)[0]![1], 'Idle')

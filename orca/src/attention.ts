@@ -17,7 +17,11 @@ const failedOf = (p: Place) => {
 /** `sessions` are the live ones; `place` gives what the forge says of a place; `isCopied` whether a file opens as a copy in a workspace. */
 export const attentionOf = (sessions: readonly Session[], entries: Entries, place: (p: SessionPlace) => Place, isCopied: (path: string, workspaceId: string) => boolean = () => false): Attention[] => {
   const found = new Map<string, Attention>()
-  const add = (a: Attention) => void (found.has(a.id) || found.set(a.id, a))
+  const add = (a: Attention) => {
+    const same = found.get(a.id)
+    if (!same) found.set(a.id, a)
+    else if (same.sessionId !== a.sessionId && !same.sharedWith?.includes(a.sessionId)) same.sharedWith = [...(same.sharedWith ?? []), a.sessionId]
+  }
   for (const s of sessions) {
     const state = entries.get(s.sessionId)?.state
     const base = { sessionId: s.sessionId, detail: s.workspace, topic: null, url: null }

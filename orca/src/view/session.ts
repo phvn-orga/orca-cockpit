@@ -75,8 +75,13 @@ const waitsLine = (waits: readonly Attention[]) => {
   return parts.length ? `<span class="wl">${parts.join(' · ')}</span>` : ''
 }
 
-/** Idle comes last: a session whose agent has ended its turn needs the person while something waits there. */
-const shownState = <S extends Activity['state']>(state: S, waits: readonly Attention[]) => (state === 'done' && waits.length ? 'waiting' : state)
+/**
+ * Idle comes last: a session whose agent has ended its turn needs the person
+ * while something waits there. One that asks a question does too, even before
+ * Orca says that its agent stopped.
+ */
+const shownState = <S extends Activity['state']>(state: S, waits: readonly Attention[]) =>
+  (state === 'done' && waits.length) || (state === 'working' && waits.some(w => w.kind === 'question')) ? 'waiting' : state
 
 const agentRow = (c: SessionChoice, a: Activity, waits: readonly Attention[], now: number, end: string) => {
   const state = shownState(a.state, waits)
@@ -93,7 +98,7 @@ const ORDER: Record<AgentState, number> = { blocked: 0, waiting: 0, working: 1, 
 
 /** The session shown, and the menu of the others: those that need the person, those that work, the idle ones. */
 function picker(v: SessionView, { sessions, attention }: Live, isOpen: boolean, now: number) {
-  const waitsIn = (s: SessionChoice) => attention.filter(a => a.sessionId === s.sessionId)
+  const waitsIn = (s: SessionChoice) => attention.filter(a => a.sessionId === s.sessionId || a.sharedWith?.includes(s.sessionId))
   const others = sessions
     .filter(s => s.sessionId !== v.sessionId)
     .map(s => ({ s, waits: waitsIn(s) }))
