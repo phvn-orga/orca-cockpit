@@ -2,7 +2,7 @@
 // kept once found, as a worktree goes before its pull request does. Pure.
 
 import type { SessionPlace } from './api'
-import type { Place, SessionPull } from './model'
+import type { Place, SessionPull, Unfound } from './model'
 import type { Followed } from './sources/forge'
 
 /** A branch the session worked on whose pull request was found. `isOver`: it is merged or closed. */
@@ -23,11 +23,12 @@ export const isDirty = (p: SessionPlace) => p.staged === null || !!(p.staged + (
 /**
  * The branches of a place that are the session's work: those it committed on,
  * and the one checked out when it holds changes of the session. A branch only
- * checked out to be read is not. An older session does not tell its commits:
+ * checked out to be read is not, nor do files git does not track say anything:
+ * they follow from one branch to the next. An older session does not tell its commits:
  * one it wrote on counts then.
  */
 export const ownBranches = (p: SessionPlace): string[] => {
-  const isChanged = p.isWritten && (p.branches === undefined || (isDirty(p) && p.staged !== null))
+  const isChanged = p.isWritten && (p.branches === undefined || !!((p.staged ?? 0) + (p.modified ?? 0)))
   return [...new Set([...(p.branch !== null && isChanged ? [p.branch] : []), ...(p.branches ?? [])])]
 }
 
@@ -37,15 +38,21 @@ export const workedOn = (places: readonly SessionPlace[], kept: readonly KeptPul
   const add = (w: Worked) => {
     const key = `${w.place.remote}\n${w.place.branch}`
     const same = found.get(key)
-    // The place where the branch is checked out tells more than one where it was.
-    if (!same || (!same.place.isCurrent && w.place.isCurrent)) found.set(key, w)
+    if (!same) found.set(key, w)
+    else if (w.isOwn) same.isOwn = true
+  }
+  // The place where a branch is checked out tells more than one where it was, the current one first.
+  const there = (p: SessionPlace, branch: string): SessionPlace | undefined => {
+    const on = places.filter(o => o.branch === branch && o.remote === p.remote)
+    return on.find(o => o.isCurrent) ?? on.find(o => o === p) ?? on[0]
   }
   for (const p of places) {
     const own = ownBranches(p)
     const standing = p.isCurrent && p.branch !== null && !own.includes(p.branch) ? [p.branch] : []
     for (const branch of [...standing, ...own]) {
-      const isOver = branch !== p.branch && kept.some(k => k.isOver && k.branch === branch && k.remote === p.remote)
-      add({ place: { ...p, branch, ...(isOver && { isOver }) }, isOwn: own.includes(branch) })
+      const at = there(p, branch)
+      const isOver = !at && kept.some(k => k.isOver && k.branch === branch && k.remote === p.remote)
+      add({ place: { ...(at ?? p), branch, ...(isOver && { isOver }) }, isOwn: own.includes(branch) })
     }
   }
   for (const { path, name, remote, branch, isOver } of kept)
@@ -69,6 +76,21 @@ export const pullsOf = (worked: readonly Worked[], read: (p: SessionPlace) => Pl
   }
   const all = [...found.values()]
   return [...all.filter(p => !isOver(p)), ...all.filter(isOver).sort((a, b) => (b.pr.closedAt ?? 0) - (a.pr.closedAt ?? 0))]
+}
+
+/** Why no pull request was found on `worked`: what the person can act on first, that one is still read last. */
+export const unfoundOf = (worked: readonly Worked[], read: (p: SessionPlace) => Place): Unfound => {
+  const said = worked.flatMap(({ place }) => {
+    const { forge, status } = read(place)
+    return status === null || status === 'ok' ? [] : [{ forge: forge ?? ('github' as const), status }]
+  })
+  return said.find(s => s.status !== 'reading') ?? said[0] ?? null
+}
+
+/** `kept` without what a session kept of a place the person stopped following. */
+export const withoutPlace = (kept: Kept, sessionId: string, path: string): Kept => {
+  const before = kept[sessionId]
+  return before?.pulls.some(p => p.path === path) ? { ...kept, [sessionId]: { ...before, pulls: before.pulls.filter(p => p.path !== path) } } : kept
 }
 
 /** `kept` with the pull requests now found on the branches of a session; the same value when nothing changed. */

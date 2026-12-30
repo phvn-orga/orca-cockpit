@@ -277,7 +277,8 @@ export function createAzure({ run = runCli, fetcher = fetch }: Deps = {}) {
           // The pull request stands without its builds, which the account may not be allowed to see.
           ...jobs.map(id => get(`${site}/_apis/build/builds/${part(id)}/timeline?${version}`).catch(() => null)),
         ])
-        const files = (Array.isArray(diff?.changes) ? diff.changes : []).filter((c: any) => !c?.item?.isFolder && text(c?.item?.path) !== null)
+        // A renamed file is listed at its old path too.
+        const files = (Array.isArray(diff?.changes) ? diff.changes : []).filter((c: any) => !c?.item?.isFolder && text(c?.item?.path) !== null && !/sourceRename/.test(String(c.changeType)))
         const at = (path: string, more = '') => `${web}?path=${part(`/${path}`)}&version=GC${head}${more}`
         return {
           description: String(pr?.description ?? ''),

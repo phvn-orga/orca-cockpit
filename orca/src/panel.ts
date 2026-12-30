@@ -182,6 +182,12 @@ function show(to: TabId, selector?: string) {
   if (selector) reveal(selector)
 }
 
+/** The session itself, not the pull request opened in its place. */
+function showSession() {
+  sessionUi.pull = null
+  show('session')
+}
+
 // ---- What the worker is asked ----
 
 const request = async (action: Action, sessionId: string) => (await orca.plugin.request('session.action', { sessionId, action }).catch(() => ({ ok: false }))).ok
@@ -227,6 +233,8 @@ const pick = (sessionId: string) => void orca.plugin.request('session.pick', { s
 
 /** How long a reading that failed waits before it is taken again. */
 const AGAIN_MS = 30_000
+/** How long the worker may take over a log: the longest Orca lets it. */
+const LOG_MS = 120_000
 
 /** Reads `key` once for each `version`, keeping what was read before meanwhile. */
 function readOnce<T>(reads: Map<string, Reading<T>>, key: string, version: string, before: T, ask: () => Promise<{ value: T; isRead: boolean }>) {
@@ -252,7 +260,7 @@ function readPulls() {
   for (const p of v.pulls.filter(isShown)) {
     const failed = (p.checks?.jobs ?? []).filter(j => j.state === 'failed' && j.id)
     // A comment changes `updatedAt`; a new run of the checks, their jobs.
-    const version = JSON.stringify([p.pr.updatedAt, p.pr.head, p.pr.state, failed.map(j => j.id)])
+    const version = JSON.stringify([p.pr.updatedAt, p.pr.head, p.pr.state, failed.map(j => [j.id, j.finishedAt])])
     const key = readKey(p.key)
     readOnce(pullReads, key, version, { details: null, status: 'reading' as ForgeStatus }, async () => {
       const read = await orca.plugin.request('pull.read', { sessionId, key: p.key })
@@ -266,8 +274,8 @@ function readPulls() {
       // The preview shows the log of a check that says nothing else only.
       if (sessionUi.pull === null && (read.value.status === 'reading' || read.value.details?.errors[id]?.length)) continue
       if (sessionUi.pull !== null && !isOpen(CHECKS_SECTION, true)) continue
-      readOnce(logReads, readKey(p.key, id), j.name, null, async () => {
-        const { log } = await orca.plugin.request('pull.log', { sessionId, key: p.key, job: id })
+      readOnce(logReads, readKey(p.key, id), `${j.name}:${j.finishedAt}`, null, async () => {
+        const { log } = await orca.plugin.request('pull.log', { sessionId, key: p.key, job: id }, { timeoutMs: LOG_MS })
         return { value: log, isRead: log !== null }
       })
     }
@@ -278,6 +286,9 @@ function readPulls() {
 function openPull(key: string, job?: string) {
   leftAt = sessionUi.pull === null && tab === 'session' ? $('#scroll')!.scrollTop : null
   sessionUi.pull = key
+  // Azure DevOps does not say when a description was edited: it is read again each time.
+  const known = pullReads.get(readKey(key))
+  if (known && !known.isReading) known.version = ''
   if (job !== undefined) {
     folds[CHECKS_SECTION] = true
     folds[jobKey(viewKey(key), { id: job, name: '' })] = true
@@ -305,14 +316,14 @@ function seePull() {
   const { key } = seeing
   seeing = null
   if (live.session.pulls.some(p => p.key === key)) openPull(key)
-  else show('session')
+  else showSession()
 }
 
 /** Asks the worker something of a pull request of the session shown, and says why it could not. */
 async function askPull(name: 'pull.review' | 'pull.openLog' | 'pull.openFile', input: Record<string, unknown>) {
   const sessionId = live.session?.sessionId
   if (!sessionId) return
-  const { ok, reason = 'Orca could not open it' } = await orca.plugin.request(name, { sessionId, ...input } as never).catch(() => ({ ok: false, reason: undefined }))
+  const { ok, reason = 'Orca could not open it' } = await orca.plugin.request(name, { sessionId, ...input } as never, { timeoutMs: LOG_MS }).catch(() => ({ ok: false, reason: undefined }))
   if (!ok) toast(reason, undefined, 'bad')
 }
 
@@ -386,10 +397,10 @@ function needOf(a: Attention, now: number): Need {
       }
       return { ...need, icon: 'x', tone: 'bad', button: 'See why', run: see }
     }
-    return { ...need, icon: 'x', tone: 'bad', button: url ? 'Open run' : 'Show', run: () => (url ? void openPage(url) : (pick(a.sessionId), show('session'))) }
+    return { ...need, icon: 'x', tone: 'bad', button: url ? 'Open run' : 'Show', run: () => (url ? void openPage(url) : (pick(a.sessionId), showSession())) }
   }
   const { topic } = a
-  if (topic === null) return { ...need, icon: 'user', tone: 'warn', button: 'Answer', run: () => (pick(a.sessionId), show('session')) }
+  if (topic === null) return { ...need, icon: 'user', tone: 'warn', button: 'Answer', run: () => (pick(a.sessionId), showSession()) }
   return {
     ...need,
     icon: 'user',
@@ -402,7 +413,7 @@ function needOf(a: Attention, now: number): Need {
         .request('session.pick', { sessionId: a.sessionId, isFocused: true })
         .then(() => byName(`rp-${replyKey(a.sessionId, topic)}`)?.focus({ preventScroll: true }))
         .catch(() => {})
-      show('session')
+      showSession()
       answerTopic()
     },
   }
@@ -413,6 +424,7 @@ function answerTopic() {
   if (!answering || live.session?.sessionId !== answering.sessionId) return
   const { sessionId, topic } = answering
   answering = null
+  sessionUi.pull = null
   const key = topicKey(sessionId, topic)
   folds['g-topics'] = true
   folds[key] = true
@@ -462,7 +474,7 @@ function showRefused(v: SessionView, { topic = '', reason }: SessionRefusal, tex
 
 // ---- Events ----
 
-const ctx: PanelContext = { live: () => live, todo: () => todo, now: () => Date.now(), draw, drawNow: () => drawNow(true), toast, act, choose: (...asked) => void choose(...asked), asked: () => sessionUi.asked[live.session?.sessionId ?? ''] ?? {}, float: openMenu, show }
+const ctx: PanelContext = { live: () => live, todo: () => todo, now: () => Date.now(), draw, drawNow: () => drawNow(true), toast, act, choose: (...asked) => void choose(...asked), asked: () => sessionUi.asked[live.session?.sessionId ?? ''] ?? {}, float: openMenu, show: to => (to === 'session' ? showSession() : show(to)) }
 const tasks: TabPart = createTasksPanel(ctx)
 
 /** Folds or unfolds what a button holds. */
@@ -644,6 +656,7 @@ function receive(next: Live) {
     sessionUi.cpu = []
     sessionUi.pull = null
   }
+  if (!v?.pulls.some(p => p.key === sessionUi.pull)) sessionUi.pull = null
   if (v?.resources) sessionUi.cpu = [...sessionUi.cpu, v.resources.cpu].slice(-CPU_READINGS)
   if (v && refusal) {
     const text = refuseReply(sessionUi, v.sessionId, refusal, v.state?.topics ?? [], heard.get(v.sessionId))

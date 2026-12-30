@@ -262,6 +262,7 @@ export const view = (now: number, over: Partial<SessionView> = {}): SessionView 
   resources: { cpu: 6.2, memoryMib: 1434, processes: 7 },
   places: places(now),
   pulls: pulls(now),
+  unfound: null,
   awaited: { 'shop/emails#125': { pr: pr({ number: 125, url: 'https://github.com/shop/emails/pull/125' }), checks: null, status: 'ok' } },
   isManual: false,
   ...over,

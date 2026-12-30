@@ -86,6 +86,10 @@ test('a log is read once, with the option a recent gh asks for, and an older one
   const recent = createDetails({ run: async (_, args) => (calls.push(args), args.includes('--allow-escape-sequences') ? ran({ stdout: 'the log' }) : ran({ code: 1, stderr: 'pass --allow-escape-sequences to output it anyway' })) })
   assert.deepEqual([await recent.log(PULL, '7'), await recent.log(PULL, '7')], [{ text: 'the log', step: null }, { text: 'the log', step: null }])
   assert.deepEqual(calls.map(c => c.length), [2, 3])
+  // A build run again keeps its id: its log is another.
+  const again = { ...PULL, checks: checks({ jobs: [{ id: '7', name: 'Test', state: 'failed', startedAt: 1, finishedAt: 9 }] }) }
+  await recent.log(again, '7')
+  assert.equal(calls.length, 4)
   const old = createDetails({ run: async (_, args) => (args.length === 2 ? ran({ stdout: 'the log' }) : ran({ code: 1, stderr: 'unknown flag' })) })
   assert.equal((await old.log(PULL, '7'))?.text, 'the log')
   // A check another service runs has none.

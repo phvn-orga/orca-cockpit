@@ -24,7 +24,7 @@ import type { Workspace } from './files'
 import type { ForgeStatus, Live, Machine, Place, PullDetails, Series, SessionPull, SessionView, Work } from './model'
 import { EMPTY_LIVE, EMPTY_TODO } from './model'
 import { isMarkdown, wholePath } from './paths'
-import { keptFrom, pullsOf, withPulls, workedOn } from './pulls'
+import { isOver, keptFrom, pullsOf, unfoundOf, withPulls, withoutPlace, workedOn } from './pulls'
 import type { Kept, Worked } from './pulls'
 import { NO_QUOTAS, historyFrom, withQuotas } from './quotas'
 import { orcaCli, runCli } from './run'
@@ -67,7 +67,7 @@ const FEW = 20
  * reports never goes: they are the account's, and `live` has the newest. Past
  * what Orca posts, the oldest half of the reports goes, again and again, then
  * the oldest subagents and model choices, then all but the first files, then
- * the oldest compactions.
+ * the oldest merged pull requests, then the oldest compactions.
  */
 export const forPanel = (live: Live): Live => {
   const s = live.session
@@ -92,6 +92,13 @@ export const forPanel = (live: Live): Live => {
       ...(temporary && { temporary: { ...temporary, files: temporary.files.slice(0, FEW_FILES) } }),
     }
     sent = { ...sent, session: { ...sent.session, state } }
+  }
+  // One that is merged waits for nobody: its checks go, then the oldest.
+  if (sent.session && isHeavy()) sent = { ...sent, session: { ...sent.session, pulls: sent.session.pulls.map(p => (isOver(p) ? { ...p, checks: null } : p)) } }
+  for (let over = sent.session?.pulls.filter(isOver).length ?? 0; over > 0 && isHeavy(); ) {
+    over = Math.floor(over / 2)
+    const { session } = sent
+    if (session) sent = { ...sent, session: { ...session, pulls: [...session.pulls.filter(p => !isOver(p)), ...session.pulls.filter(isOver).slice(0, over)] } }
   }
   // Their notes are long: the latest ones matter most.
   for (let kept = sent.session?.state?.compactions?.length ?? 0; kept > 1 && isHeavy(); ) {
@@ -264,15 +271,31 @@ export default function activate(orca: OrcaWorkerApi, sources: typeof SOURCES = 
   }
 
   /** The workspace that shows what changed in a place: the worktree's own, else the folder it is in. */
-  const reviewerOf = (path: string) => holderOf(wholePath(path, '.git'), '')
+  const reviewerOf = (path: string) => {
+    const id = holderOf(wholePath(path, '.git'), '')
+    const found = workspaces.find(w => w.id === id)
+    // A worktree inside another is not on its branch: only a folder shows those it holds.
+    return found && (found.kind === 'folder' || realOf(found.path) === realOf(path)) ? id : null
+  }
 
+  /** The places the person stopped following, by session, until its state no longer has them. */
+  const left = new Map<string, Set<string>>()
+  const keep = (next: Kept) => {
+    if (next === kept) return
+    kept = next
+    // Not before what was kept is known: it would be lost.
+    if (isKeptRead) void storage.set('pulls', kept).catch(() => {})
+  }
   /** Finds the pull requests of every session, and keeps those of the shown one's branches and of the others'. */
   const readPulls = () => {
     const read = (p: SessionState['places'][number]) => forge.place(p)
     worked = new Map(
       sessions.flatMap(({ sessionId }) => {
         const state = entries.get(sessionId)?.state
-        return state ? [[sessionId, workedOn(state.places, kept[sessionId]?.pulls)] as const] : []
+        if (!state) return []
+        const gone = left.get(sessionId)
+        for (const path of gone ?? []) if (!state.places.some(p => p.path === path)) gone!.delete(path)
+        return [[sessionId, workedOn(state.places.filter(p => !gone?.has(p.path)), kept[sessionId]?.pulls)] as const]
       }),
     )
     // Only a place that still stands on the branch shows its changes.
@@ -280,10 +303,7 @@ export default function activate(orca: OrcaWorkerApi, sources: typeof SOURCES = 
     pulls = new Map([...worked].map(([id, list]) => [id, pullsOf(list, read, isHeld(id))]))
     let next = kept
     for (const [id, list] of worked) next = withPulls(next, id, list, read, Date.now())
-    if (next === kept) return
-    kept = next
-    // Not before what was kept is known: it would be lost.
-    if (isKeptRead) void storage.set('pulls', kept).catch(() => {})
+    keep(next)
   }
 
   /** Works out what shows from what the sources last said. */
@@ -295,7 +315,7 @@ export default function activate(orca: OrcaWorkerApi, sources: typeof SOURCES = 
     // Nobody looks, one session has no other to give way to, and those that say their focus need no one else.
     front.follow(isWatched && (here.length > 1 || pick) && here.some(isSilent) ? focused : null)
     readPulls()
-    const around = { place: (p: SessionState['places'][number]): Place => forge.place(p), pullsOf: (id: string) => pulls.get(id) ?? [], awaited: () => forge.awaited(), resourcesOf: (terminalId: string) => processes?.byTerminal[terminalId] ?? null }
+    const around = { place: (p: SessionState['places'][number]): Place => forge.place(p), pullsOf: (id: string) => pulls.get(id) ?? [], unfoundOf: (id: string) => unfoundOf(worked.get(id) ?? [], p => forge.place(p)), awaited: () => forge.awaited(), resourcesOf: (terminalId: string) => processes?.byTerminal[terminalId] ?? null }
     session = viewOf(sessions, focused, pick, entries, shown.get(focused) ?? null, around)
     const own = sessions.find(s => s.sessionId === session?.sessionId)?.workspaceId
     if (session?.state && own) session = { ...session, copies: copiesOf(session.state, own) }
@@ -482,6 +502,11 @@ export default function activate(orca: OrcaWorkerApi, sources: typeof SOURCES = 
     const known = actionFrom(action)
     if (!known || !api?.isListening(sessionId)) return { ok: false }
     api.enqueue(sessionId, known)
+    if (known.type === 'closePlace') {
+      left.set(sessionId, (left.get(sessionId) ?? new Set()).add(known.path))
+      keep(withoutPlace(kept, sessionId, known.path))
+      show()
+    }
     return { ok: true }
   })
   // The CLI resolves the workspace from its working directory, which is Orca's own here: it is named instead.

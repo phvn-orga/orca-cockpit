@@ -5,7 +5,7 @@ import { ENTRY_KEEP_MS, awaitedOf, pickNow, sessionsOf, viewOf, withEnd, withFro
 import type { Around, Entries, Fronts } from '../src/sessions'
 import { agent, checks, entry, place, pr, roster, state, topic, unread } from './worker-fixtures'
 
-const AROUND: Around = { place: unread, awaited: () => ({}), pullsOf: () => [], resourcesOf: () => null }
+const AROUND: Around = { place: unread, awaited: () => ({}), pullsOf: () => [], unfoundOf: () => null, resourcesOf: () => null }
 const ids = (list: { sessionId: string }[]) => list.map(s => s.sessionId)
 const focused = (at: number) => entry({ focus: 'focused', focusedAt: at })
 const blurred = (at: number | null) => entry({ focus: 'blurred', focusedAt: at })
@@ -164,6 +164,7 @@ test('what shows of a session: its state, its places, its awaited pull requests 
     place: p => ({ ...p, forge: 'github', repo: 'acme/shop', ...read }),
     awaited: () => ({ 'acme/shop#4': read, 'acme/shop#5': read }),
     pullsOf: id => (id === 'a' ? [found] : []),
+    unfoundOf: () => null,
     resourcesOf: id => (id === 'term-a' ? usage : null),
   })!
   assert.deepEqual([view.isManual, view.isEnded, view.receivedAt, view.resources, view.terminalId], [true, false, 7, usage, 'term-a'])

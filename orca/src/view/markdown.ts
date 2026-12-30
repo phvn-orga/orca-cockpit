@@ -12,6 +12,9 @@ const safe = (s: string) => esc(s).replace(/&#38;(#?\w+;)/g, '&$1')
 let links = 0
 const link = (href: string, inner: string) => (/^https:\/\//i.test(href) ? `<button class="lk" ${opens(href)} data-f="md-${links++}">${inner}</button>` : inner)
 
+/** Inside a link: an image there is its text, as a button holds no other. */
+let isLinked = false
+
 const marked = new Marked({
   gfm: true,
   async: false,
@@ -27,9 +30,14 @@ const marked = new Marked({
     code: ({ text }) => `<pre class="log" tabindex="0">${esc(text)}</pre>`,
     codespan: ({ text }) => `<code>${esc(text)}</code>`,
     link({ href, tokens }) {
-      return link(href, this.parser.parseInline(tokens))
+      isLinked = true
+      try {
+        return link(href, this.parser.parseInline(tokens))
+      } finally {
+        isLinked = false
+      }
     },
-    image: ({ href, text }) => link(href, safe(text || 'Image')),
+    image: ({ href, text }) => (isLinked ? safe(text || 'Image') : link(href, safe(text || 'Image'))),
     checkbox: ({ checked }) => `<span class="cb" role="img" aria-label="${checked ? 'Done' : 'To do'}">${icon(checked ? 'circle-check' : 'circle', 13)}</span> `,
     table(token) {
       const row = (cells: typeof token.header, name: 'th' | 'td') => `<tr>${cells.map(c => `<${name}>${this.parser.parseInline(c.tokens)}</${name}>`).join('')}</tr>`

@@ -24,6 +24,11 @@ test('takes nothing of what a description holds as markup', () => {
   assert.ok(markdown('a&nbsp;b & c').includes('a&nbsp;b &#38; c'))
 })
 
+test('a linked image is a link, as a button holds no other', () => {
+  const html = markdown('[![Deploy](https://e.co/x.png)](https://e.co/deploy) ![Shot](https://e.co/y.png)')
+  assert.deepEqual([...html.matchAll(/data-url="([^"]*)"[^>]*>([^<]*)</g)].map(m => [m[1], m[2]]), [['https://e.co/deploy', 'Deploy'], ['https://e.co/y.png', 'Shot']])
+})
+
 test('starts a description with its first words, without titles, code or marks', () => {
   assert.equal(markdownStart('# Title\n\nSplits the **total** in `three`.\n\n```\ncode\n```\n\n- one\n- two'), 'Splits the total in three . one two')
   assert.equal(markdownStart('\n<!-- template -->\n'), '')

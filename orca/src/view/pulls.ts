@@ -133,11 +133,7 @@ const pullRow = (p: SessionPull, ui: PullsUi, now: number) => {
 }
 
 /** What the block says when it has none: that it is still read, why it cannot be, or that there is none. */
-const none = ({ places }: SessionView) => {
-  const statuses = places.filter(p => p.isCurrent || p.isWritten).map(p => [p.forge ?? 'github', p.status] as const)
-  const [forge, status] = statuses.find(([, s]) => s === 'missing' || s === 'signed_out' || s === 'rate_limited' || s === 'unreachable') ?? statuses.find(([, s]) => s === 'reading') ?? []
-  return `<div class="none">${forge && status ? UNREAD[forge][status] : 'None yet'}</div>`
-}
+const none = ({ unfound }: SessionView) => `<div class="none">${unfound ? UNREAD[unfound.forge][unfound.status] : 'None yet'}</div>`
 
 /** Every pull request of the session, those merged or closed folded at the end. */
 export function pullsBlock(v: SessionView, ui: PullsUi, now: number) {

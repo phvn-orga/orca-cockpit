@@ -242,7 +242,7 @@ test('reads what a pull request holds, without line counts, and the errors of it
   const w = opened({
     '/pullrequests/7': { ...PULL, description: 'Splits the total.', lastMergeTargetCommit: { commitId: BASE } },
     '/pullrequests/7/commits': { value: [{ commitId: HEAD, comment: 'Two\n\nWhy.', committer: { date: '2026-01-05T10:00:00Z' } }] },
-    '/diffs/commits': { changes: [change('/src', 'edit', { isFolder: true, gitObjectType: 'tree' }), change('/src/a.cs', 'add'), change('/b.cs', 'edit, rename'), change('/c.cs', 'delete')] },
+    '/diffs/commits': { changes: [change('/src', 'edit', { isFolder: true, gitObjectType: 'tree' }), change('/src/a.cs', 'add'), change('/b.cs', 'edit, rename'), change('/old.cs', 'delete, sourceRename'), change('/c.cs', 'delete')] },
     '/builds/1890/timeline': TIMELINE,
   })
   const read = await w.pull(repo, 7, ['1890', '404'])

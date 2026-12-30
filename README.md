@@ -88,7 +88,7 @@ claude plugin configure orca-cockpit@orca-cockpit
 
 ## Good to know
 
-- A pull request is the session's when the session committed on its branch or holds changes there. One on the branch it only stands on shows as long as it stays there. They stay after their worktree is removed, and for 30 days after the session was last seen. When a branch served several, the open one shows, else the last.
+- A pull request is the session's when the session committed on its branch or changed files git tracks there. One on the branch it only stands on shows as long as it stays there. They stay after their worktree is removed, and for 30 days after the session was last seen. When a branch served several, the open one shows, else the last.
 - **Review changes** shows the workspace of the branch with Source Control open, where you read the diff and leave notes for the agent. When that workspace is gone, the files open on the forge.
 - The description, commits and files of a pull request are read when you open it, and the log of a failed check when you ask for it. Azure DevOps gives no count of lines.
 - On Azure DevOps, the checks are the last build of each pipeline on the pushed commit: the pull request's builds, or those the push started when it has none. The other branch policies, such as required reviewers, do not show, and a topic that waits on a pull request shows its state on GitHub only.

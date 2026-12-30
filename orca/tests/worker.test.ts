@@ -410,7 +410,7 @@ test('what goes to the panel fits what Orca posts', () => {
   const report = (week: string) => ({ week, url: '', headline: 'x'.repeat(50_000), articles: [] })
   const decision = { at: 1, size: 'small', wanted: 'haiku', kept: 'haiku', heldReason: null, effort: 'low', modelReason: 'y'.repeat(3000), effortReason: '', source: 'auto' } as const
   const autoModel = { pin: null, isPicking: false, pick: null, applied: null, held: null, history: Array(100).fill(decision), agents: [], spent: { calls: 0, failures: 0, usd: 0 } }
-  const session = { ...EMPTY_LIVE.session!, state: entry({ autoModel }).state, places: [], awaited: {} }
+  const session = { ...EMPTY_LIVE.session!, state: entry({ autoModel }).state, places: [], pulls: [], awaited: {} }
   const sent = forPanel({ ...EMPTY_LIVE, reads: { at: 1, reports: ['2026-50', '2026-52', '2026-51'].map(report) }, session })
   assert.ok(Buffer.byteLength(JSON.stringify(sent)) <= POST_MAX)
   assert.deepEqual([sent.reads!.reports.map(r => r.week), sent.session!.state!.autoModel!.history.length], [['2026-52'], 20])
@@ -418,6 +418,12 @@ test('what goes to the panel fits what Orca posts', () => {
   const noted = forPanel({ ...EMPTY_LIVE, session: { ...session, state: entry({ compactions }).state } })
   assert.ok(Buffer.byteLength(JSON.stringify(noted)) <= POST_MAX)
   assert.deepEqual(noted.session!.state!.compactions!.map(c => c.at), Array.from({ length: 20 }, (_, i) => 60 + i))
+  // The oldest merged pull requests go, not one that is open.
+  const jobs = Array.from({ length: 20 }, (_, i) => ({ name: `${'j'.repeat(200)}${i}`, state: 'passed' as const, startedAt: 1, finishedAt: 2 }))
+  const merged = Array.from({ length: 60 }, (_, i) => ({ key: `k${i}`, name: 'shop', repo: 'acme/shop', forge: 'github' as const, branch: 'b', pr: pr({ number: i, title: 't'.repeat(4500), state: i ? 'merged' : 'open' }), checks: checks({ jobs }), status: 'ok' as const, hasWorkspace: false }))
+  const pulled = forPanel({ ...EMPTY_LIVE, session: { ...session, state: entry().state, pulls: merged } })
+  assert.ok(Buffer.byteLength(JSON.stringify(pulled)) <= POST_MAX)
+  assert.deepEqual(pulled.session!.pulls.map(p => [p.key, !!p.checks]).slice(0, 2), [['k0', true], ['k1', false]])
   const light = { ...EMPTY_LIVE, session: { ...session, state: entry().state } }
   assert.deepEqual(forPanel(light), light)
 })
@@ -581,6 +587,32 @@ onWorker('a pull request stays after its worktree is gone, for the next run too'
   assert.deepEqual(w.followed.places.map(p => p.branch), ['feature'])
   const kept = w.host.callsOf('storage.set').filter((c: any) => c.key === 'pulls').at(-1) as any
   assert.deepEqual(kept.value.a.pulls, [{ path: '/w/w1', name: 'shop', remote: place().remote, branch: 'feature', isOver: false }])
+})
+
+onWorker('a place the person stops following takes its pull request with it', async w => {
+  await withPull(w)
+  assert.equal((await w.live()).attention.some(a => a.kind === 'checks'), true)
+  const poll = w.poll('a')
+  let isTaken = false
+  await until(() => (void w.worker.request('session.action', { sessionId: 'a', action: { type: 'closePlace', path: '/w/w1' } }).then(r => (isTaken ||= r.ok)), isTaken), 'the poll')
+  await poll
+  const gone = async () => {
+    const { session, attention } = await w.live()
+    return [session!.pulls.length, attention.length]
+  }
+  // At once, and once the session says it too.
+  assert.deepEqual(await gone(), [0, 0])
+  await w.post('a', { places: [] })
+  assert.deepEqual(await gone(), [0, 0])
+  // Followed again, it is back.
+  await w.post('a', { places: [place({ path: '/w/w1', branches: ['feature'] })] })
+  assert.equal((await gone())[0], 1)
+})
+
+onWorker('a worktree inside another workspace is not reviewed there', async w => {
+  w.prs.feature = pr()
+  await w.post('a', { places: [place({ path: '/w/w1/.claude/worktrees/x', branches: ['feature'] })] })
+  assert.deepEqual((await w.live()).session!.pulls.map(p => p.hasWorkspace), [false])
 })
 
 onWorker(

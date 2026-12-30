@@ -365,9 +365,9 @@ test('lists the pull requests before the topics, the merged ones folded, one tha
 
 test('says that there is no pull request, or why none can be read', () => {
   assert.ok(drawPulls([]).includes('None yet'))
-  const own = { branches: ['pay-in-three-parts'] }
-  assert.ok(drawPulls([], {}, {}, [place('web', { ...own, status: 'signed_out' }), place('api', own)]).includes('<div class="none">Signed out, run gh auth login'))
-  assert.ok(drawPulls([], {}, {}, [place('web', { ...own, status: 'reading' })]).includes('<div class="none">Reading'))
+  const unfound = (status: NonNullable<SessionView['unfound']>['status']) => draw(withState({ topics: [], temporary: undefined }, { pulls: [], places: [], unfound: { forge: 'azure', status } }), ui(), { attention: [] })
+  assert.ok(unfound('not_found').includes('<div class="none">Not found with this az account'))
+  assert.ok(unfound('reading').includes('<div class="none">Reading'))
   // One read before keeps its values, and says why they are old.
   assert.ok(drawPulls([pull('web', { status: 'unreachable' })]).includes('#131 · Open · GitHub does not answer'))
 })

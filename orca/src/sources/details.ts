@@ -70,8 +70,8 @@ export const detailsOf = (data: any, repo: string): PullDetails | null => {
 // ---------------------------------------------------------------------------
 // Either forge
 
-/** A log is several MB at most; a slow network takes its time over it. */
-const LOG_TIMEOUT_MS = 60_000
+/** A log is several MB at most; a slow network takes its time over it. Twice this stays under what the panel waits. */
+const LOG_TIMEOUT_MS = 55_000
 /** The logs kept: the panel shows the end of one, then the person opens the whole of it. */
 const LOGS_KEPT = 4
 
@@ -101,8 +101,9 @@ export function createDetails({ ask = askGithub, run = runCli, azure = createAzu
       return answer.status === 'ok' ? (detailsOf(answer.data, repo) ?? 'not_found') : answer.status
     },
     /** The log of a failed check, by its `id`: the whole job's on GitHub, the failed step's, which it names, on Azure DevOps. Null when the forge has none, as for a check another service runs. */
-    async log({ forge, repo }: PullRef, job: string): Promise<{ text: string; step: string | null } | null> {
-      const key = `${forge}:${repo}:${job}`
+    async log({ forge, repo, checks }: PullRef, job: string): Promise<{ text: string; step: string | null } | null> {
+      // A build run again on Azure DevOps keeps its id.
+      const key = `${forge}:${repo}:${job}:${checks?.jobs.find(j => j.id === job)?.finishedAt}`
       const known = logs.get(key)
       if (known) return known
       const log = await (forge === 'azure' ? azure.log(azureRepo(repo), job) : githubLog(repo, job))
