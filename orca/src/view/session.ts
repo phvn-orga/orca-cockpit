@@ -602,6 +602,6 @@ export const sessionTab = (live: Live, todo: Todo, ui: SessionUi, now: number) =
   return (
     `${picker(v, live, ui.isOpen('picker'), now)}<div${v.isEnded ? ' class="ended"' : ''} data-f="detail">${card && `<div class="eng">${card}</div>`}` +
     (v.state ? '' : empty('Nothing from this session yet', 'It sends its data through the orca-cockpit plugin of Claude Code. If this stays, install the plugin there and start the session again.')) +
-    `${v.state ? pullsBlock(v, ui, now) + localChanges(v, ui, now) : ''}${topics(v, ui, now)}${subagents(v, ui, now)}${costs(v, ui, now)}</div>`
+    `${topics(v, ui, now)}${v.state ? pullsBlock(v, ui, now) + localChanges(v, ui, now) : ''}${subagents(v, ui, now)}${costs(v, ui, now)}</div>`
   )
 }
