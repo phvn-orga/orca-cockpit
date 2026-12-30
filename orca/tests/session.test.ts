@@ -351,9 +351,9 @@ const KEY = 'shop/storefront@pay-in-three-parts'
 const read = (over: Parameters<typeof details>[1] = {}) => ({ readOf: () => ({ details: details(now, over), status: 'ok' as const }), logOf: () => ({ log: log(), isReading: false }) })
 const drawPulls = (list: SessionView['pulls'], u: Partial<SessionUi> = {}, folds: Record<string, boolean> = {}, places: Place[] = []) => draw(withState({ topics: [], temporary: undefined }, { pulls: list, places }), ui(u, folds), { attention: [] })
 
-test('lists the pull requests before the topics, the merged ones folded, one that its branch moved on from not', () => {
+test('lists the topics before the pull requests, the merged ones folded, one that its branch moved on from not', () => {
   const html = draw(withState({}))
-  assert.ok(html.indexOf('Pull requests') < html.indexOf('Local changes') && html.indexOf('Local changes') < html.indexOf('>Topics<'))
+  assert.ok(html.indexOf('>Topics<') < html.indexOf('Pull requests') && html.indexOf('Pull requests') < html.indexOf('Local changes'))
   assert.ok(html.includes('storefront #128 · Open') && html.includes('warehouse !58 · Open') && html.includes('2 failed') && html.includes('2 of 4') && !html.includes('#125 · Merged'))
   assert.ok(draw(withState({}), ui({}, { 'pulls-over': true })).includes('storefront #125 · Merged'))
   const merged = (over: Parameters<typeof pr>[0]) => drawPulls([pull('web', { pr: pr({ number: 9, state: 'merged', ...over }) })])
