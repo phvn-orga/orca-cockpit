@@ -5,6 +5,11 @@ const S={draft:{},sent:{},replying:null,tp:'session',scn:'busy',theme:0,w:400,op
 const ST={work:['var(--good)','Working'],wait:['var(--warn)','Needs you'],idle:['var(--mut)','Idle']};
 const agents=()=>S.scn=='first'?[]:Object.entries(AG).map(([k,a])=>{if(S.scn=='quiet')return[k,{...a,state:'idle',now:'Idle',subs:[],topics:a.topics.filter(t=>t[1]!='awaiting'),places:a.places.map(p=>p.ck?{...p,ck:'ok',t:'4m 12s',jobs:p.jobs.map(j=>[j[0],'ok',j[2]||'2m 05s'])}:p)}];if(k=='idx'&&S.solved.ask)return[k,{...a,state:'work',now:'Edit',since:'2s'}];return[k,a]});
 const ord={wait:0,work:1,idle:2};
+/* What waits in a session, by kind, as Needs you lists it: words and count. */
+const waits=k=>{if(S.scn!='busy')return[];const ws=AG[k].pj,n=(v,one,many=one+'s',bad)=>+v?[[`${+v} ${v==1?one:many}`,bad]]:[];
+ return[...n(k=='idx'&&!S.solved.ask,'question'),...n(S.rq.filter(r=>r.ws==ws).length,'approval'),...n(k=='idx'&&!S.solved.lint,'failed check','failed checks',1),...n(k=='pay'&&!S.solved.word,'topic awaiting you','topics awaiting you')]};
+/* Idle comes last: while something waits in a session that ended its turn, it needs the person. */
+const stOf=([k,a])=>a.state=='idle'&&waits(k).length?'wait':a.state;
 const cur=()=>{const l=agents();return l.find(a=>a[0]==S.sel)||l[0]};
 
 /* ---------- pieces ---------- */
@@ -123,9 +128,9 @@ const report=w=>`<button class="rp" data-a="ext" data-f="rep-${w.w}">Open the fu
 const report1=w=>{const A=arts(w),key=A.filter(a=>a.k),rest=A.filter(a=>!a.k),n=unread(w);
  return`<button class="bk" data-wk="" data-f="wk-back">${ic('chevron-right',14)}All reports</button><div class="wh"><div><span>Week ${w.w}</span><span class="v mu">${n?`${n} of ${A.length} unread`:'All read'}</span></div><p>${w.h}</p></div><h4>Start with</h4>${key.map(a=>art(a,1)).join('')}${[...new Set(rest.map(a=>a.s))].map(s=>`<h4>${s}</h4>${rest.filter(a=>a.s==s).map(a=>art(a)).join('')}`).join('')}${report(w)}`};
 const V={
-session(){const l=agents().sort((a,b)=>ord[a[1].state]-ord[b[1].state]),c=cur();if(!c)return`<div class="empty"><b>No session yet</b>Start <code>claude</code> in a terminal of Orca and it shows here.</div>`;
+session(){const l=agents().sort((a,b)=>ord[stOf(a)]-ord[stOf(b)]||!!waits(b[0]).length-!!waits(a[0]).length),c=cur();if(!c)return`<div class="empty"><b>No session yet</b>Start <code>claude</code> in a terminal of Orca and it shows here.</div>`;
  const[k,a]=c,me=k;
- const item=([k,a],attr,end)=>{const[c,n]=ST[a.state];return`<button class="ag" style="--c:${c}" ${attr}>${a.state=='work'?'<i class="sp"></i>':'<i class="dot"></i>'}<span><b class="el">${a.title}</b><small class="el"><span class="pj">${a.pj}</span> · ${a.ws}</small></span><span class="r"><em class="el">${k==me&&a.state!='idle'?a.now:n}</em>${a.since}</span>${end}</button>`};
+ const item=([k,a],attr,end)=>{const[c,n]=ST[stOf([k,a])],w=waits(k);return`<button class="ag" style="--c:${c}" ${attr}>${a.state=='work'?'<i class="sp"></i>':'<i class="dot"></i>'}<span><b class="el">${a.title}</b><small class="el"><span class="pj">${a.pj}</span> · ${a.ws}</small></span><span class="r"><em class="el">${k==me&&a.state!='idle'?a.now:n}</em>${a.since}</span>${end}${w.length?`<span class="wl">${w.map(([t,b])=>`<span${b?' class="bad"':''}>${t}</span>`).join(' · ')}</span>`:''}</button>`};
  const others=l.filter(x=>x[0]!=k),o=!!S.x.pick;
  return`<div class="sel"><div class="selc${o?' o':''}">${item(c,`data-x="pick" data-f="pick" aria-haspopup="listbox" aria-expanded="${o}"`,chev)}${o?`<div role="listbox" aria-label="Sessions">${others.map(x=>item(x,`data-ag="${x[0]}" data-f="ag-${x[0]}" role="option"`,'<span></span>')).join('')}</div>`:''}</div></div>${detail(k,a)}`},
 tasks(){if(S.scn=='first')return`<div class="empty"><b>Connect Todoist</b>Put your API token in <code>~/.config/todoist/api-token</code>, readable by you alone. Tasks show within a minute.</div>`;

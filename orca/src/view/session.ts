@@ -8,7 +8,7 @@ import { MODELS } from '../api'
 import { capital, clock, compact, countdown, dayClock, esc, modelName, pastClock, plural, size, spent } from '../format'
 import { icon } from '../icons'
 import type { IconName } from '../icons'
-import type { AgentState, Forge, ForgeStatus, JobState, Live, Place, PlaceChecks, PlacePr, SessionChoice, SessionView, Todo, Work, WorkItem } from '../model'
+import type { AgentState, Attention, Forge, ForgeStatus, JobState, Live, Place, PlaceChecks, PlacePr, SessionChoice, SessionView, Todo, Work, WorkItem } from '../model'
 import { wholePath } from '../paths'
 import { isAnswered, replyKey, untold } from '../replies'
 import type { Replies, SentReply } from '../replies'
@@ -59,32 +59,54 @@ const namesOf = ({ project, workspace }: SessionChoice) => (project === null || 
 /** The background tasks on one line, cut when they are too many for it; the tooltip has them all. */
 const tasksLine = (names: readonly string[]) => `<small class="bg" ${tip(`Still ${names.length === 1 ? 'runs' : 'run'} in the background: ${names.join(', ')}`)}>${icon('terminal', 12)}<span class="el">${esc(names.join(', '))}</span></small>`
 
-const hasTasksLine = (c: SessionChoice, a: Activity) => a.state === 'done' && c.background.length > 0
+/** What waits for the person in words, by kind and in the order of Needs you. */
+const WAITS: [kind: Attention['kind'], one: string, many: string][] = [
+  ['question', 'question', 'questions'],
+  ['approval', 'approval', 'approvals'],
+  ['checks', 'failed check', 'failed checks'],
+  ['topic', 'topic awaiting you', 'topics awaiting you'],
+]
 
-const agentRow = (c: SessionChoice, a: Activity, now: number, end: string) => {
-  const [label, color] = a.state === 'ended' ? ['Ended', 'var(--mut)'] : STATE[a.state]
-  return (
-    `${a.state === 'working' ? spinner() : dot(color)}<span><b class="el">${esc(c.title)}</b><small class="el">${namesOf(c)}</small>${hasTasksLine(c, a) ? tasksLine(c.background) : ''}</span>` +
-    `<span class="r"><em class="el">${esc(a.doing || label)}</em>${a.since === null ? '' : spent(now - a.since)}</span>${end}`
-  )
+const waitsLine = (waits: readonly Attention[]) => {
+  const parts = WAITS.flatMap(([kind, one, many]) => {
+    const n = waits.filter(w => w.kind === kind).length
+    return n ? [`<span${kind === 'checks' ? ' class="bad"' : ''}>${n} ${n === 1 ? one : many}</span>`] : []
+  })
+  return parts.length ? `<span class="wl">${parts.join(' · ')}</span>` : ''
 }
 
-const colorOf = (a: Activity) => (a.state === 'ended' ? 'var(--mut)' : STATE[a.state][1])
+/** Idle comes last: a session whose agent has ended its turn needs the person while something waits there. */
+const shownState = <S extends Activity['state']>(state: S, waits: readonly Attention[]) => (state === 'done' && waits.length ? 'waiting' : state)
+
+const agentRow = (c: SessionChoice, a: Activity, waits: readonly Attention[], now: number, end: string) => {
+  const state = shownState(a.state, waits)
+  const [label, color] = state === 'ended' ? ['Ended', 'var(--mut)'] : STATE[state]
+  return {
+    style: `style="--c:${color}"`,
+    html:
+      `${state === 'working' ? spinner() : dot(color)}<span><b class="el">${esc(c.title)}</b><small class="el">${namesOf(c)}</small>${a.state === 'done' && c.background.length ? tasksLine(c.background) : ''}</span>` +
+      `<span class="r"><em class="el">${esc(a.doing || label)}</em>${a.since === null ? '' : spent(now - a.since)}</span>${end}${waitsLine(waits)}`,
+  }
+}
 
 const ORDER: Record<AgentState, number> = { blocked: 0, waiting: 0, working: 1, done: 2 }
 
-/** The session shown, and the menu of the others, what waits for the person first. */
-function picker(v: SessionView, sessions: readonly SessionChoice[], isOpen: boolean, now: number) {
-  const mine = activityOf(v)
-  const others = sessions.filter(s => s.sessionId !== v.sessionId).sort((a, b) => ORDER[a.agentState] - ORDER[b.agentState])
-  const style = `style="--c:${colorOf(mine)}"`
-  const sel = `sel${hasTasksLine(v, mine) ? ' tall' : ''}`
-  if (!others.length) return `<div class="${sel}"><div class="selc"><div class="ag" ${style}>${agentRow(v, mine, now, '')}</div></div></div>`
-  const option = (s: SessionChoice) =>
-    `<button class="ag" role="option" aria-selected="false" style="--c:${STATE[s.agentState][1]}" data-a="session" data-v="${esc(s.sessionId)}" data-f="ag-${esc(s.sessionId)}">${agentRow(s, { state: s.agentState, doing: '', since: s.stateStartedAt }, now, '<span></span>')}</button>`
+/** The session shown, and the menu of the others: those that need the person, those that work, the idle ones. */
+function picker(v: SessionView, { sessions, attention }: Live, isOpen: boolean, now: number) {
+  const waitsIn = (s: SessionChoice) => attention.filter(a => a.sessionId === s.sessionId)
+  const others = sessions
+    .filter(s => s.sessionId !== v.sessionId)
+    .map(s => ({ s, waits: waitsIn(s) }))
+    .sort((a, b) => ORDER[shownState(a.s.agentState, a.waits)] - ORDER[shownState(b.s.agentState, b.waits)] || Number(b.waits.length > 0) - Number(a.waits.length > 0))
+  const mine = agentRow(v, activityOf(v), waitsIn(v), now, others.length ? chevron : '')
+  if (!others.length) return `<div class="sel"><div class="selc"><div class="ag" ${mine.style}>${mine.html}</div></div></div>`
+  const option = ({ s, waits }: (typeof others)[number]) => {
+    const row = agentRow(s, { state: s.agentState, doing: '', since: s.stateStartedAt }, waits, now, '<span></span>')
+    return `<button class="ag" role="option" aria-selected="false" ${row.style} data-a="session" data-v="${esc(s.sessionId)}" data-f="ag-${esc(s.sessionId)}">${row.html}</button>`
+  }
   return (
-    `<div class="${sel}"><div class="selc${isOpen ? ' o' : ''}">` +
-    fold(isOpen, 'picker', agentRow(v, mine, now, chevron), `<div role="listbox" aria-label="Other sessions">${others.map(option).join('')}</div>`, 'ag', `aria-haspopup="listbox" ${style}`) +
+    `<div class="sel"><div class="selc${isOpen ? ' o' : ''}">` +
+    fold(isOpen, 'picker', mine.html, `<div role="listbox" aria-label="Other sessions">${others.map(option).join('')}</div>`, 'ag', `aria-haspopup="listbox" ${mine.style}`) +
     '</div></div>'
   )
 }
@@ -675,7 +697,7 @@ export const sessionTab = (live: Live, todo: Todo, ui: SessionUi, now: number) =
   if (!v) return empty('No session yet', 'Start <code>claude</code> in a terminal of Orca and it shows here.')
   const card = (live.work ? work(live.work, ui.isOpen('epic')) : '') + sentTasks(v, live, todo) + model(v, ui, now) + context(v, ui, now)
   return (
-    `${picker(v, live.sessions, ui.isOpen('picker'), now)}<div${v.isEnded ? ' class="ended"' : ''} data-f="detail">${card && `<div class="eng">${card}</div>`}` +
+    `${picker(v, live, ui.isOpen('picker'), now)}<div${v.isEnded ? ' class="ended"' : ''} data-f="detail">${card && `<div class="eng">${card}</div>`}` +
     (v.state ? '' : empty('Nothing from this session yet', 'It sends its data through the orca-cockpit plugin of Claude Code. If this stays, install the plugin there and start the session again.')) +
     `${topics(v, ui, now)}${subagents(v, ui, now)}${workspace(v, ui, now)}${costs(v, ui, now)}</div>`
   )

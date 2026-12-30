@@ -2,7 +2,7 @@ import { assert, test } from 'orca/testing'
 
 import type { SessionState, SessionTopic } from '../src/api'
 import { EMPTY_TODO } from '../src/model'
-import type { Live, Place, SessionView } from '../src/model'
+import type { Attention, Live, Place, SessionView } from '../src/model'
 import { noReplies } from '../src/replies'
 import { activityOf, contextRows, modelOf, sessionTab, topicKey } from '../src/view/session'
 import type { SessionUi } from '../src/view/session'
@@ -15,7 +15,7 @@ const draw = (session: SessionView | null, u = ui(), over: Partial<Live> = {}) =
 const withState = (over: Partial<SessionState>, more: Partial<SessionView> = {}) => view(now, { state: posted(now, over), ...more })
 /** The tab with one topic, unfolded. */
 const drawTopic = (over: Parameters<typeof topic>[2], state: Parameters<typeof topic>[1] = 'waiting', u: Partial<SessionUi> = {}, more: Partial<SessionView> = {}) =>
-  draw(withState({ topics: [topic('One', state, over)] }, more), ui(u, { [topicKey('s1', 'One')]: true, 'topics-done': true }))
+  draw(withState({ topics: [topic('One', state, over)] }, more), ui(u, { [topicKey('s1', 'One')]: true, 'topics-done': true }), { attention: [] })
 
 test('says what the session does: a question first, then its own turn, then Orca’s word', () => {
   const question = { at: 5, header: '', text: '' }
@@ -45,14 +45,48 @@ test('a session that waits names what still runs in the background, all of it in
   const idle = { turn: { isRunning: false, startedAt: null, tool: null } }
   const background = ['Local web server', 'Watch <logs>']
   const other = choiceOf(now, { sessionId: 's2', agentState: 'done', background: ['Preview'] })
-  const html = sessionTab({ ...live, session: withState(idle, { agentState: 'done', background }), sessions: [choiceOf(now), other] }, EMPTY_TODO, ui({ isOpen: key => key === 'picker' }), now)
+  const html = sessionTab({ ...live, attention: [], session: withState(idle, { agentState: 'done', background }), sessions: [choiceOf(now), other] }, EMPTY_TODO, ui({ isOpen: key => key === 'picker' }), now)
   assert.deepEqual([...html.matchAll(/<small class="bg" data-tip="(.*?)">.*?<span class="el">(.*?)<\/span>/g)].map(m => [m[1], m[2]]), [
     ['Still run in the background: Local web server, Watch &#60;logs&#62;', 'Local web server, Watch &#60;logs&#62;'],
     ['Still runs in the background: Preview', 'Preview'],
   ])
-  assert.ok(html.includes('<div class="sel tall">') && html.includes('>Idle</em>'))
+  assert.ok(html.includes('>Idle</em>'))
   // Its next turn runs, or it is over: the tasks are not what it does.
   for (const over of [{}, { isEnded: true }]) assert.ok(!draw(withState({}, { agentState: 'done', background, ...over }), ui(), { sessions: [] }).includes('class="bg"'))
+})
+
+const waiting = (sessionId: string, ...kinds: Attention['kind'][]): Attention[] => kinds.map((kind, i) => ({ id: `${kind}:${sessionId}:${i}`, kind, sessionId, title: '', detail: '', at: null, topic: null, url: null }))
+/** Each row of the picker, the session shown first: its title, its state, what waits there. */
+const rows = (over: Partial<Live>, v = view(now)) => {
+  const text = (html: string, start: RegExp) => (html.split(start)[1] ?? '').replace(/<[^>]*>/g, '')
+  const picker = draw(v, ui({ isOpen: key => key === 'picker' }), over).split('data-f="detail"')[0]!
+  return picker.split('class="ag"').slice(1).map(row => row.split('</button>')[0]!).map(row => [text(row, /<b class="el">/).split(/storefront/)[0], text(row.split('</em>')[0]!, /<em class="el">/), text(row, /<span class="wl">/)])
+}
+
+test('each session of the picker says what waits there, by kind, as many as Needs you has', () => {
+  const sessions = [choiceOf(now), choiceOf(now, { sessionId: 's2', title: 'Two', agentState: 'blocked' })]
+  const attention = [...waiting('s2', 'question', 'approval', 'approval', 'checks', 'topic'), ...waiting('s1', 'topic', 'topic')]
+  assert.deepEqual(rows({ sessions, attention }), [
+    ['Pay in three parts', 'Bash', '2 topics awaiting you'],
+    ['Two', 'Needs you', '1 question · 2 approvals · 1 failed check · 1 topic awaiting you'],
+  ])
+  assert.deepEqual(rows({ sessions, attention: [] }).map(r => r[2]), ['', ''])
+})
+
+test('an idle session where something waits needs the person, and the idle ones come last', () => {
+  const session = (sessionId: string, agentState: 'working' | 'blocked' | 'done') => choiceOf(now, { sessionId, title: sessionId, agentState })
+  const sessions = [session('idle', 'done'), session('works', 'working'), session('works, waits', 'working'), session('idle, waits', 'done'), session('blocked', 'blocked')]
+  const attention = [...waiting('works, waits', 'approval'), ...waiting('idle, waits', 'topic'), ...waiting('blocked', 'question')]
+  assert.deepEqual(rows({ sessions, attention }).slice(1).map(r => [r[0], r[1]]), [
+    ['idle, waits', 'Needs you'],
+    ['blocked', 'Needs you'],
+    ['works, waits', 'Working'],
+    ['works', 'Working'],
+    ['idle', 'Idle'],
+  ])
+  const idle = withState({ turn: { isRunning: false, startedAt: null, tool: null } }, { agentState: 'done' })
+  assert.equal(rows({ sessions, attention: waiting('s1', 'topic') }, idle)[0]![1], 'Needs you')
+  assert.equal(rows({ sessions, attention: [] }, idle)[0]![1], 'Idle')
 })
 
 test('names the full model when auto-model applied its family, and the family it applied else', () => {
