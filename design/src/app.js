@@ -12,7 +12,7 @@ function morph(o,n){const by=new Map([...o.children].filter(key).map(c=>[key(c),
  while(a){const x=a.nextSibling;a.remove();a=x}}
 const paint=(id,h)=>{const t=document.createElement('template');t.innerHTML=h;morph($(id),t.content)};
 function vTabs(){const open=S.tasks.filter(t=>t.d!=null&&!t.done).length,l=agents(),hot=METS().find(m=>m.lv),un=unread(WEEKS[0]),first=S.scn=='first';
- const w=l.some(x=>x[1].state=='wait'),dot=c=>`<i class="dot" style="--c:var(${c})"></i>`,n=v=>`<span class="n">${v}</span>`;
+ const w=l.some(x=>x[1].state=='wait'||waits(x[0]).length),dot=c=>`<i class="dot" style="--c:var(${c})"></i>`,n=v=>`<span class="n">${v}</span>`;
  // Name, mark, and what the mark says.
  const t={session:['Session',...l.length?[dot(w?'--warni':'--good'),w?'an agent needs you':'no agent needs you']:['','']],tasks:['Tasks',...first?['','']:[n(open),open+' open']],machine:['Machine',...hot?[dot('--warni'),`${hot.n} at ${hot.v}%`]:['','']],reads:['Reads',...first?['','']:[n(un),un+' unread']]};
  return`<div class="ptabs" role="tablist" aria-label="Views">${Object.keys(t).map(k=>`<button role="tab" data-tp="${k}" data-f="tp-${k}" aria-selected="${S.tp==k}" tabindex="${S.tp==k?0:-1}"${t[k][2]?` aria-label="${t[k][0]}, ${t[k][2]}"`:''}${/dot/.test(t[k][1])?' '+tip(t[k][2][0].toUpperCase()+t[k][2].slice(1)):''}>${t[k][0]}${t[k][1]}</button>`).join('')}</div>`}

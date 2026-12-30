@@ -19,9 +19,9 @@ export const nextTab = (tab: TabId, by: 1 | -1): TabId => TABS[(TABS.findIndex((
 /** What a tab carries beside its name, and what it means in words; null for nothing. */
 export type Mark = { html: string; says: string } | null
 
-/** Whether a session needs the person, in any workspace. */
+/** Whether something waits for the person in a session, in any workspace. */
 export const sessionMark = (live: Live): Mark =>
-  !live.sessions.length ? null : live.sessions.some(s => needsPerson(s.agentState)) ? { html: dot('var(--warni)'), says: 'an agent needs you' } : { html: dot('var(--good)'), says: 'no agent needs you' }
+  !live.sessions.length ? null : live.attention.length || live.sessions.some(s => needsPerson(s.agentState)) ? { html: dot('var(--warni)'), says: 'an agent needs you' } : { html: dot('var(--good)'), says: 'no agent needs you' }
 
 /** A number on a tab; nothing for null. */
 export const badge = (n: number | null, what: string): Mark => (n === null ? null : { html: count(n), says: `${n} ${what}` })

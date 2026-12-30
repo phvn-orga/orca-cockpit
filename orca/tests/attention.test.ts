@@ -71,6 +71,7 @@ test('two clones of one repository wait for one fix, whatever their remotes', ()
   const look = (p: SessionPlace): Place => ({ ...unread(p), repo: 'acme/shop', checks: FAILED, status: 'ok' })
   const found = of(new Map([['a', clone('/w/a', 'git@github-work:acme/shop.git')], ['b', clone('/w/b', 'https://github.com/acme/shop')]]), look)
   assert.deepEqual(found.map(a => a.kind), ['checks'])
+  assert.deepEqual(found.map(a => [a.sessionId, a.sharedWith]), [['a', ['b']]])
 })
 
 test('each request for approval waits on its own, after the questions', () => {

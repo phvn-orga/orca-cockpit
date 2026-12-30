@@ -18,8 +18,9 @@ test('shows the first two things that need the person, the rest behind a fold', 
 
 test('marks the Session tab when any session needs the person', () => {
   const { live } = scene('busy')
-  const mark = (...states: ('working' | 'blocked' | 'done')[]) => sessionMark({ ...live, sessions: states.map(agentState => choiceOf(0, { agentState })) })?.says
+  const mark = (...states: ('working' | 'blocked' | 'done')[]) => sessionMark({ ...live, attention: [], sessions: states.map(agentState => choiceOf(0, { agentState })) })?.says
   assert.deepEqual([mark('working', 'blocked'), mark('working', 'done'), mark()], ['an agent needs you', 'no agent needs you', undefined])
+  assert.equal(sessionMark({ ...live, sessions: [choiceOf(0, { agentState: 'done' })] })?.says, 'an agent needs you', 'a request waits in an idle session')
 })
 
 test('says in words what a tab carries', () => {
