@@ -1,7 +1,7 @@
 import { mock } from 'node:test'
 import { assert, test } from 'orca/testing'
 
-import { azureRepoOf, createAzure, tokenOf } from '../src/sources/azure'
+import { azureRepoOf, createAzure, errorOf, tokenOf } from '../src/sources/azure'
 import type { Reading } from '../src/sources/checks'
 import { HEAD, PULL, PULL_BUILD, PUSH_BUILD, REF, REPOSITORY } from './azure-answers'
 
@@ -69,7 +69,7 @@ test('shows the open pull request of a branch and the builds that test it', asyn
   const later = Array.from({ length: 5 }, (_, i) => ({ ...PULL, pullRequestId: 20 - i, status: 'abandoned' }))
   const w = world({ pulls: [...later, { ...PULL, status: 'active', isDraft: true }], refs: [REF], pullBuilds: [PULL_BUILD], branchBuilds: [PUSH_BUILD] })
   assert.deepEqual(await w.read(target, UNREAD), {
-    pr: { number: 7, state: 'open', isDraft: true, base: 'release/next', url: 'https://dev.azure.com/acme/Online%20Shop/_git/web%20site/pullrequest/7' },
+    pr: { number: 7, title: 'Pay in three parts', state: 'open', isDraft: true, base: 'release/next', url: 'https://dev.azure.com/acme/Online%20Shop/_git/web%20site/pullrequest/7', head: HEAD, openedAt: Date.parse(PULL.creationDate), updatedAt: null, closedAt: Date.parse(PULL.closedDate) },
     checks: {
       state: 'passed',
       startedAt: Date.parse('2026-01-05T10:26:40.046Z'),
@@ -206,4 +206,68 @@ test('says until when Azure DevOps asks to wait, whether it answered or refused'
   } finally {
     mock.timers.reset()
   }
+})
+
+// ---- A pull request, opened ----
+
+/** Azure DevOps answering each address by the end of its path. */
+const opened = (answers: Record<string, unknown>) => {
+  const w = world()
+  w.refuse = url => {
+    const found = Object.entries(answers).find(([end]) => url.pathname.endsWith(end))
+    if (!found) return json({ message: 'none' }, 404)
+    return typeof found[1] === 'string' ? new Response(found[1], { headers: { 'content-type': 'text/plain; charset=utf-8; api-version=7.1' } }) : json(found[1])
+  }
+  return w
+}
+const repo = { org: 'acme', project: 'Online Shop', name: 'web site' }
+const issue = (message: string, data: Record<string, string> = {}, type = 'error') => ({ type, category: 'General', message, data: { type, ...data } })
+const TIMELINE = {
+  records: [
+    { type: 'Stage', name: 'Build', result: 'failed', log: null },
+    { type: 'Job', name: 'Linux', result: 'failed', log: { id: 9 } },
+    { type: 'Task', name: 'Publish', result: 'failed', startTime: '2026-01-05T10:05:00Z', log: { id: 5 }, issues: [issue("Bash exited with code '1'.")] },
+    { type: 'Task', name: 'Compile', result: 'failed', startTime: '2026-01-05T10:06:00Z', log: { id: 6 }, issues: [
+      issue('src\\Cart\\Price.cs(12,3): error CS1002: ; expected', { sourcepath: 'src\\Cart\\Price.cs', linenumber: '12', columnnumber: '3' }),
+      issue('src\\Cart\\Price.cs(12,3): error CS1002: ; expected', { sourcepath: 'src\\Cart\\Price.cs', linenumber: '12', columnnumber: '3' }),
+      issue('Old API', {}, 'warning'),
+    ] },
+    { type: 'Task', name: 'Restore', result: 'succeeded', log: { id: 4 } },
+  ],
+}
+
+test('reads what a pull request holds, without line counts, and the errors of its failed builds', async () => {
+  const BASE = 'ba5e'
+  const change = (path: string, changeType: string, more = {}) => ({ item: { path, gitObjectType: 'blob', ...more }, changeType })
+  const w = opened({
+    '/pullrequests/7': { ...PULL, description: 'Splits the total.', lastMergeTargetCommit: { commitId: BASE } },
+    '/pullrequests/7/commits': { value: [{ commitId: HEAD, comment: 'Two\n\nWhy.', committer: { date: '2026-01-05T10:00:00Z' } }] },
+    '/diffs/commits': { changes: [change('/src', 'edit', { isFolder: true, gitObjectType: 'tree' }), change('/src/a.cs', 'add'), change('/b.cs', 'edit, rename'), change('/c.cs', 'delete')] },
+    '/builds/1890/timeline': TIMELINE,
+  })
+  const read = await w.pull(repo, 7, ['1890', '404'])
+  assert.ok(typeof read !== 'string')
+  assert.deepEqual([read.description, read.added, read.removed, read.fileCount], ['Splits the total.', null, null, 3])
+  assert.deepEqual(read.files.map(f => [f.path, f.change, f.added]), [['src/a.cs', 'added', null], ['b.cs', 'renamed', null], ['c.cs', 'deleted', null]])
+  assert.deepEqual(read.commits.map(c => [c.title, c.body, c.at]), [['Two', 'Why.', START]])
+  // A build the account may not see leaves its errors out, not the rest.
+  assert.deepEqual(read.errors, { 1890: [{ message: 'CS1002: ; expected', path: 'src/Cart/Price.cs', line: 12, url: `https://dev.azure.com/acme/Online%20Shop/_git/web%20site?path=%2Fsrc%2FCart%2FPrice.cs&version=GC${HEAD}&line=12` }], 404: [] })
+  const diff = w.asked.find(a => a.url.pathname.endsWith('/diffs/commits'))!.url.searchParams
+  assert.deepEqual([diff.get('baseVersion'), diff.get('targetVersion'), diff.get('diffCommonCommit')], [BASE, HEAD, 'true'])
+  assert.equal(await opened({}).pull(repo, 7, []), 'not_found')
+})
+
+test('names a file as the repository has it, wherever the agent put it', () => {
+  const path = (sourcepath: string) => errorOf(issue('Bad', { sourcepath })).path
+  assert.deepEqual(['D:\\a\\1\\s\\src\\a.cs', '/home/vsts/work/1/s/src/a.cs', 'src/a.cs'].map(path), ['src/a.cs', 'src/a.cs', 'src/a.cs'])
+  assert.deepEqual(errorOf(issue('Bad')), { message: 'Bad', path: null, line: null })
+})
+
+test('gives the log of the task that reports an error, else of the first that failed', async () => {
+  const logs = { '/logs/5': 'publish', '/logs/6': 'compile', '/logs/9': 'job' }
+  assert.deepEqual(await opened({ ...logs, '/timeline': TIMELINE }).log(repo, '1890'), { text: 'compile', step: 'Compile' })
+  const without = (types: string[]) => ({ records: TIMELINE.records.filter(r => !types.includes(r.type)).map(({ issues, ...r }) => r) })
+  assert.deepEqual(await opened({ ...logs, '/timeline': without([]) }).log(repo, '1890'), { text: 'publish', step: 'Publish' })
+  assert.deepEqual(await opened({ ...logs, '/timeline': without(['Task']) }).log(repo, '1890'), { text: 'job', step: 'Linux' })
+  assert.equal(await opened({}).log(repo, '1890'), null)
 })

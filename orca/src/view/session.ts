@@ -3,21 +3,27 @@
 // data is left out. HTML text only.
 
 import type { Asked } from '../asked'
-import type { ContextCategory, FileChange, ModelName, PlaceFile, SessionAgent, SessionCache, SessionCompaction, SessionDecision, SessionHeld, SessionTopic, WorkSize } from '../api'
+import type { ContextCategory, ModelName, PlaceFile, SessionAgent, SessionCache, SessionCompaction, SessionDecision, SessionHeld, SessionTopic, WorkSize } from '../api'
 import { MODELS } from '../api'
 import { capital, clock, compact, countdown, dayClock, esc, modelName, pastClock, plural, size, spent } from '../format'
 import { icon } from '../icons'
 import type { IconName } from '../icons'
-import type { AgentState, Attention, Forge, ForgeStatus, JobState, Live, Place, PlaceChecks, PlacePr, SessionChoice, SessionView, Todo, Work, WorkItem } from '../model'
+import type { AgentState, Attention, Live, Place, SessionChoice, SessionView, Todo, Work, WorkItem } from '../model'
 import { wholePath } from '../paths'
+import { isDirty } from '../pulls'
 import { isAnswered, replyKey, untold } from '../replies'
 import type { Replies, SentReply } from '../replies'
 import { spark } from '../spark'
 import { chevron, choice, count, dot, empty, fold, group, meter, opens, spinner, tag, tip, whenAsked } from '../ui'
 import type { IsOpen } from '../ui'
+import { CHECKS, JOB, UNREAD, checksTag, lasted, passed, prOf, telling, total } from './checks'
+import { LETTER, fileRow, listed } from './files'
+import { jobList, pullView, pullsBlock } from './pulls'
+import type { PullsUi } from './pulls'
 
-export type SessionUi = Replies & {
-  isOpen: IsOpen
+export type SessionUi = Replies & PullsUi & {
+  /** The pull request that takes the place of the session, by its key; null for none. */
+  pull: string | null
   /** What the person asked of each session, by its id, and its state does not show yet. */
   asked: Record<string, Asked>
   /** The session's recent CPU readings, oldest first. */
@@ -336,34 +342,7 @@ function context(v: SessionView, ui: SessionUi, now: number) {
   return fold(ui.isOpen(key), key, inner, `<div class="box">${history}${rows.length ? `<div class="lg">${legend}</div>` : ''}</div>`, 'cx', `aria-label="${esc(label)}"`)
 }
 
-// ---- Its places ----
-
-const PR: Record<PlacePr['state'] | 'draft', [label: string, color: string, ic: IconName]> = {
-  draft: ['Draft', 'var(--mut)', 'git-pull-request-draft'],
-  open: ['Open', 'var(--good)', 'git-pull-request'],
-  merged: ['Merged', 'var(--s3)', 'git-merge'],
-  closed: ['Closed', 'var(--bad)', 'git-pull-request'],
-}
-const prOf = (pr: PlacePr) => PR[pr.isDraft && pr.state === 'open' ? 'draft' : pr.state]
-
-const CHECKS: Record<PlaceChecks['state'], [label: string, color: string]> = { running: ['Running', 'var(--s1)'], passed: ['Passed', 'var(--good)'], failed: ['Failed', 'var(--bad)'], pending: ['Waiting', 'var(--mut)'] }
-
-const JOB: Record<JobState, [html: string, color: string, label: string]> = {
-  passed: [`<span style="color:var(--good)">${icon('check', 13, 2.2)}</span>`, 'var(--good)', 'Passed'],
-  running: [spinner('var(--s1)'), 'var(--s1)', 'Running'],
-  failed: [`<span style="color:var(--bad)">${icon('x', 13, 2.2)}</span>`, 'var(--bad)', 'Failed'],
-  pending: [`<span class="mu">${icon('circle', 13)}</span>`, 'var(--fill)', 'Waiting'],
-  skipped: [`<span class="mu">${icon('ban', 13)}</span>`, 'var(--fill)', 'Skipped'],
-}
-
-/** What a part of the forge says in place of its value, and how to get it back. */
-const UNREAD: Record<Forge, Record<ForgeStatus, string>> = (() => {
-  const any = { ok: 'None for this branch', elsewhere: 'Not on GitHub or Azure DevOps', unresolved: 'SSH host not resolved', reading: 'Reading' }
-  return {
-    github: { ...any, missing: 'GitHub CLI missing, install gh', signed_out: 'Signed out, run gh auth login', not_found: 'Repository not found', rate_limited: 'GitHub limits the reading for now', unreachable: 'GitHub does not answer' },
-    azure: { ...any, missing: 'Azure CLI missing, install az', signed_out: 'Signed out, run az login', not_found: 'Not found with this az account', rate_limited: 'Azure DevOps limits the reading for now', unreachable: 'Azure DevOps does not answer' },
-  }
-})()
+// ---- Its local changes ----
 
 /** Why a place has no pull request; of a remote elsewhere or not resolved, the tooltip gives which it is. */
 const unread = (p: Place) => {
@@ -371,72 +350,13 @@ const unread = (p: Place) => {
   return `<span class="el" ${tip((p.status === 'elsewhere' || p.status === 'unresolved') && p.remote ? p.remote : text)}>${text}</span>`
 }
 
-const lasted = (startedAt: number | null, finishedAt: number | null, now: number) => (startedAt === null ? '' : spent((finishedAt ?? now) - startedAt))
-const passed = (c: PlaceChecks) => c.jobs.filter(j => j.state === 'passed').length
-const total = (c: PlaceChecks) => c.jobs.length + c.moreJobs
-/** The job worth naming: the first that failed, else the first that runs. */
-const telling = (c: PlaceChecks) => c.jobs.find(j => j.state === 'failed') ?? c.jobs.find(j => j.state === 'running')
-
-const pullRequest = (p: Place) => {
-  if (!p.pr) return `<div class="row">${icon('git-pull-request', 14)}<span>Pull request</span><span class="v mu">${unread(p)}</span></div>`
-  const [label, color, ic] = prOf(p.pr)
-  return (
-    `<button class="row" ${opens(p.pr.url)} data-f="pr-${esc(p.path)}" aria-label="Open pull request #${p.pr.number}, ${label}">${icon(ic, 14)}<span>Pull request</span>` +
-    `<span class="v"><b>#${p.pr.number}</b>${tag(label, color)}${p.pr.hasMoved ? `<span class="mu el" ${tip(`The branch has other commits since pull request #${p.pr.number}`)}>moved on</span>` : `<span class="mu el">into ${esc(p.pr.base)}</span>`}<span class="mu">${icon('external-link', 13)}</span></span></button>`
-  )
-}
-
-const checksTag = (c: PlaceChecks) => {
-  const [label, color] = CHECKS[c.state]
-  return tag(c.state === 'running' ? `${spinner()}${passed(c)} of ${total(c)}` : label, color)
-}
-
-const checks = (p: Place, c: PlaceChecks, isOpen: IsOpen, key: string, now: number) => {
-  const failed = c.state === 'failed' ? telling(c)?.name : undefined
-  const job = (j: PlaceChecks['jobs'][number]) => {
-    const time = lasted(j.startedAt, j.finishedAt, now)
-    return `<li>${JOB[j.state][0]}${esc(j.name)}<span>${j.state === 'pending' || j.state === 'skipped' ? JOB[j.state][2] : time || JOB[j.state][2]}</span></li>`
-  }
-  return fold(
-    isOpen(`${key}:checks`),
-    `${key}:checks`,
-    `${icon('list-checks', 14)}<span>Checks</span><span class="v">${checksTag(c)}<span class="mu el">${esc(failed ?? lasted(c.startedAt, c.finishedAt, now))}</span>${chevron}</span>`,
-    `<div class="det"><ul class="st">${c.jobs.map(job).join('')}</ul>${c.moreJobs ? `<p class="mu">${plural(c.moreJobs, 'more job')}</p>` : ''}${c.url ? `<button class="b" ${opens(c.url)} data-f="run-${esc(p.path)}">${icon('external-link', 13)}Open the run</button>` : ''}</div>`,
-  )
-}
-
 const CHANGES = [['+', 'var(--good)', 'staged'], ['~', 'var(--warn)', 'modified'], ['?', 'var(--mut)', 'untracked']] as const
 
 const changesOf = (p: Place) =>
   p.staged === null ? `<span class="mu" ${tip('Git did not say what changed here')}>Changes unknown</span>` : CHANGES.map(([sign, color, kind]) => (p[kind] ? `<span style="color:${color}" ${tip(`${plural(p[kind], 'file')} ${kind}`)}>${sign}${p[kind]}</span>` : '')).join('')
 const whereOf = (p: Place) => (p.branch ? `${icon('git-branch', 13)}<span class="el" ${tip(p.branch)}>${esc(p.branch)}</span>` : `<span class="el" ${tip(p.path)}>${esc(p.path)}</span>`)
-const forgeRows = (p: Place, isOpen: IsOpen, now: number) => `${p.status === null ? '' : pullRequest(p)}${p.checks ? checks(p, p.checks, isOpen, `place:${p.path}`, now) : ''}`
 
 // ---- The files of a place ----
-
-/** The letter and color of each change, as VS Code marks them. */
-const LETTER: Record<FileChange, [letter: string, color: string]> = {
-  added: ['A', 'var(--good)'], modified: ['M', 'var(--warn)'], deleted: ['D', 'var(--bad)'], renamed: ['R', ''], untracked: ['U', 'var(--good)'], written: ['', ''],
-}
-/** The files a list shows before "N more". */
-const MANY = 10
-
-/** A file's line: its name, then its folder. `press` is the attributes of its button, empty when it opens nothing. */
-function fileRow(path: string, press: string, hint: string, label: string, color = '', end = '', cls = '') {
-  // A path ending with `/` is a folder.
-  const isFolder = path.endsWith('/')
-  const cut = isFolder ? path.slice(0, -1) : path
-  const slash = Math.max(cut.lastIndexOf('/'), cut.lastIndexOf('\\'))
-  const inner = `${icon(isFolder ? 'folder' : 'file-text', 13)}<span class="fn"${color ? ` style="color:${color}"` : ''}>${esc(path.slice(slash + 1))}</span><span class="el mu">${esc(path.slice(0, Math.max(slash, 0)))}</span>${end}`
-  return press ? `<button class="fl${cls}" ${press} aria-label="${esc(label)}" ${tip(hint)}>${inner}</button>` : `<div class="fl${cls}" ${tip(hint)}>${inner}</div>`
-}
-
-/** The first rows, the others behind "N more", and how many the session did not name. */
-function listed(rows: string[], key: string, isOpen: IsOpen, unnamed = 0) {
-  const rest = rows.length > MANY + 2 ? rows.slice(MANY) : []
-  const more = rest.length ? fold(isOpen(key), key, isOpen(key) ? 'Show fewer' : `${rest.length} more`, `<div>${rest.join('')}</div>`, 'fl mu') : ''
-  return (rest.length ? rows.slice(0, MANY) : rows).join('') + more + (unnamed > 0 ? `<div class="fl mu">${unnamed} more not listed</div>` : '')
-}
 
 /** As VS Code's source control draws them: what is staged apart from the other changes. */
 function filesOf(p: Place, v: SessionView, isOpen: IsOpen) {
@@ -465,14 +385,6 @@ function filesOf(p: Place, v: SessionView, isOpen: IsOpen) {
 /** What a place's changes sum up to: counts in git, the files written outside it. */
 const summaryOf = (p: Place) => (p.files?.[0]?.change === 'written' ? `<span class="gc mu">${p.files.length} written</span>` : `<span class="gc">${changesOf(p)}</span>`)
 
-/** The main place's changes, on a row that unfolds to the files. */
-function changesRow(p: Place, v: SessionView, isOpen: IsOpen) {
-  const name = `${icon('file-text', 14)}<span>Changes</span>`
-  if (!p.files?.length) return `<div class="row">${name}<span class="v mu">${p.staged === null ? 'Git did not say' : 'None'}</span></div>`
-  const key = `changes:${p.path}`
-  return fold(isOpen(key), key, `${name}<span class="v">${summaryOf(p)}${chevron}</span>`, filesOf(p, v, isOpen))
-}
-
 /** Every temporary folder in one line: the files written there. */
 function temporaries(v: SessionView, isOpen: IsOpen) {
   const t = v.state?.temporary
@@ -486,45 +398,29 @@ function temporaries(v: SessionView, isOpen: IsOpen) {
   return fold(isOpen('temporary'), 'temporary', `Temporary files${t.files.length ? count(t.files.length) : ''}${chevron}`, body, 'fin')
 }
 
-/** The session's main place, whole. */
-function place(p: Place, v: SessionView, isOpen: IsOpen, now: number) {
-  // A session too old to name the files leaves the counts beside the name.
-  const counts = p.files ? '' : `<span class="gc">${changesOf(p)}</span>`
-  return (
-    `<div class="pl" data-f="pl-${esc(p.path)}"><div class="plh">${icon('folder', 14)}<b class="el">${esc(p.name)}</b>${p.isCurrent ? tag('current', 'var(--ac)') : ''}${counts}</div><div class="plb">${whereOf(p)}</div>` +
-    `${p.files ? changesRow(p, v, isOpen) : ''}${forgeRows(p, isOpen, now)}</div>`
-  )
-}
+/** Whether a place holds work of the session that is in no pull request: files changed, or commits on a branch without one. */
+const isLocal = (p: Place) => p.isWritten && (isDirty(p) || !!p.files?.length || (p.pr === null && p.status !== 'reading' && p.branch !== null && !!p.branches?.includes(p.branch)))
 
-/** Another place: two lines that unfold to its files, its rows, and to leaving it. */
-function otherPlace(p: Place, v: SessionView, isOpen: IsOpen, now: number) {
-  const leave = v.isEnded ? '' : `<button class="row lv" data-a="unfollow" data-v="${esc(p.path)}" data-f="uf-${esc(p.path)}" aria-label="Stop following ${esc(p.name)}">${icon('x', 14)}<span>Stop following</span></button>`
-  const rows = (p.files?.length ? filesOf(p, v, isOpen) : '') + forgeRows(p, isOpen, now) + leave
-  const forge = p.pr ? `<span>#${p.pr.number}</span>${tag(...(prOf(p.pr).slice(0, 2) as [string, string]))}` : p.status && p.status !== 'ok' ? unread(p) : ''
-  const lines =
-    `<span class="l1">${icon('folder', 14)}<b class="el">${esc(p.name)}</b>${summaryOf(p)}${rows ? chevron : ''}</span>` +
-    `<span class="l2">${whereOf(p)}<span class="st2">${forge}${p.checks ? checksTag(p.checks) : ''}</span></span>`
+/** A place with such work: two lines that unfold to its files, its checks when no pull request has them, and to leaving it. */
+function localPlace(p: Place, v: SessionView, isOpen: IsOpen, now: number) {
+  const leave = v.isEnded || p.isCurrent ? '' : `<button class="row lv" data-a="unfollow" data-v="${esc(p.path)}" data-f="uf-${esc(p.path)}" aria-label="Stop following ${esc(p.name)}">${icon('x', 14)}<span>Stop following</span></button>`
   const key = `place:${p.path}`
+  const c = p.pr === null ? p.checks : null
+  const alone = c ? `<div class="unc">${jobList(c, key, isOpen, now)}${c.url ? `<div class="bts"><button class="b" ${opens(c.url)} data-f="run-${esc(p.path)}" aria-label="Open the run of ${esc(p.name)}">${icon('external-link', 13)}Open the run</button></div>` : ''}</div>` : ''
+  const rows = (p.files?.length ? filesOf(p, v, isOpen) : '') + alone + leave
+  const forge = p.pr || p.status === null ? '' : p.status === 'ok' ? 'No pull request' : unread(p)
+  const lines =
+    `<span class="l1">${icon('folder', 14)}<b class="el">${esc(p.name)}</b>${p.isCurrent ? tag('current', 'var(--ac)') : ''}${summaryOf(p)}${rows ? chevron : ''}</span>` +
+    `<span class="l2">${whereOf(p)}<span class="st2">${forge}${c ? checksTag(c) : ''}</span></span>`
   return `<div class="pl oth1" data-f="pl-${esc(p.path)}">${rows ? fold(isOpen(key), key, lines, `<div>${rows}</div>`, 'osm') : `<div class="osm">${lines}</div>`}</div>`
 }
 
-function workspace(v: SessionView, ui: SessionUi, now: number) {
+/** What the session holds that is in no pull request, and the files it wrote in temporary folders. */
+function localChanges(v: SessionView, ui: SessionUi, now: number) {
+  const places = v.places.filter(isLocal)
   const temporary = temporaries(v, ui.isOpen)
-  const main = v.places.find(p => p.isCurrent) ?? v.places[0]
-  if (!main) return temporary && group(ui.isOpen('g-places', true), 'places', 'Workspace', null, '', temporary)
-  const others = v.places.filter(p => p !== main)
-  const isOpen = ui.isOpen('g-places', true)
-  const summary = isOpen ? '' : main.pr && !main.pr.hasMoved ? `#${main.pr.number}${main.checks ? checksTag(main.checks) : ''}` : esc(main.branch ?? main.name)
-  const rest = others.length
-    ? fold(
-        ui.isOpen('places-more'),
-        'places-more',
-        `Also worked in${count(others.length)}<span class="el" style="font-weight:450">${esc(others.map(p => p.name).join(', '))}</span>${chevron}`,
-        `<div class="more oth">${others.map(p => otherPlace(p, v, ui.isOpen, now)).join('')}</div>`,
-        'fin',
-      )
-    : ''
-  return group(isOpen, 'places', 'Workspace', null, summary, place(main, v, ui.isOpen, now) + rest + temporary)
+  if (!places.length && !temporary) return ''
+  return group(ui.isOpen('g-local', true), 'local', 'Local changes', places.length, '', places.map(p => localPlace(p, v, ui.isOpen, now)).join('') + temporary)
 }
 
 // ---- Its topics ----
@@ -700,10 +596,12 @@ function costs(v: SessionView, ui: SessionUi, now: number) {
 export const sessionTab = (live: Live, todo: Todo, ui: SessionUi, now: number) => {
   const v = live.session
   if (!v) return empty('No session yet', 'Start <code>claude</code> in a terminal of Orca and it shows here.')
+  const pull = ui.pull === null ? undefined : v.pulls.find(p => p.key === ui.pull)
+  if (pull) return pullView(pull, ui, now)
   const card = (live.work ? work(live.work, ui.isOpen('epic')) : '') + sentTasks(v, live, todo) + model(v, ui, now) + context(v, ui, now)
   return (
     `${picker(v, live, ui.isOpen('picker'), now)}<div${v.isEnded ? ' class="ended"' : ''} data-f="detail">${card && `<div class="eng">${card}</div>`}` +
     (v.state ? '' : empty('Nothing from this session yet', 'It sends its data through the orca-cockpit plugin of Claude Code. If this stays, install the plugin there and start the session again.')) +
-    `${topics(v, ui, now)}${subagents(v, ui, now)}${workspace(v, ui, now)}${costs(v, ui, now)}</div>`
+    `${v.state ? pullsBlock(v, ui, now) + localChanges(v, ui, now) : ''}${topics(v, ui, now)}${subagents(v, ui, now)}${costs(v, ui, now)}</div>`
   )
 }

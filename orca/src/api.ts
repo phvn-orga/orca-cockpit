@@ -327,6 +327,9 @@ export type PlaceFile = { path: string; change: FileChange; isStaged: boolean }
 /** How many files of a place are listed of each kind: staged, modified, untracked, written. */
 export const MAX_FILES = 50
 
+/** The branches kept of a place. */
+export const MAX_BRANCHES = 10
+
 /** A git worktree, or a folder outside git, the session works in. */
 export type SessionPlace = {
   path: string
@@ -345,6 +348,8 @@ export type SessionPlace = {
   untracked: number | null
   /** The files counted above, staged first, at most `MAX_FILES` of each kind; outside git, those the session wrote. Absent from an older session. */
   files?: PlaceFile[]
+  /** The branches the session committed on there, the last one first, at most `MAX_BRANCHES`, whether they are still checked out or not. Absent outside git, and from an older session. */
+  branches?: string[]
 }
 
 /** What the session wrote in temporary folders outside git, which are no place to show. */

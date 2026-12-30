@@ -2,10 +2,10 @@
 // signed in with. Reads only. The token stays in memory: it is never logged,
 // written nor sent to the panel.
 
-import type { ForgeStatus, JobState, PlacePr } from '../model'
+import type { ForgeStatus, JobState, PlacePr, PullDetails, PullError, PullFile } from '../model'
 import { runCli } from '../run'
 import type { Ran } from '../run'
-import { rollupOf, text, time } from './checks'
+import { rollupOf, text, time, toldErrors } from './checks'
 import type { Check, Reading } from './checks'
 
 export type AzureRepo = { org: string; project: string; name: string }
@@ -78,6 +78,7 @@ const buildState = (b: any): JobState => {
 }
 
 const checkOf = (b: any): Check => ({
+  id: b?.id ? String(b.id) : null,
   name: String(b?.definition?.name ?? ''),
   state: buildState(b),
   startedAt: time(b?.startTime),
@@ -105,14 +106,46 @@ const ownPr = (prs: any): any => listOf(prs).find(p => !p?.forkSource)
 
 const listOf = (answer: any): any[] => (Array.isArray(answer?.value) ? answer.value : [])
 
+/** The records of a build's timeline that failed, the first to start first: its tasks, else the jobs or phases that hold them. */
+const failedRecords = (timeline: any): any[] => {
+  const failed = (Array.isArray(timeline?.records) ? timeline.records : []).filter((r: any) => r?.result === 'failed')
+  const of = (type: string) => failed.filter((r: any) => r.type === type).sort((a: any, b: any) => (time(a.startTime) ?? 0) - (time(b.startTime) ?? 0))
+  return [of('Task'), of('Job'), of('Phase')].find(list => list.length > 0) ?? []
+}
+
+/** An error of a task. Compilers give its place both apart and at the head of the message; the place is one on the agent's disk or in the repository. */
+export const errorOf = (issue: any): Omit<PullError, 'url'> => {
+  const source = text(issue?.data?.sourcepath)
+  const line = Number(issue?.data?.linenumber)
+  const message = String(issue?.message ?? '').trim()
+  return {
+    message: source !== null && message.startsWith(source) ? message.slice(source.length).replace(/^\(\d+(?:,\d+)*\)\s*:\s*(?:error\s+)?/i, '') : message,
+    // The agent checks the repository out in a folder named `s`, under the job's number.
+    path: source && source.replaceAll('\\', '/').replace(/^.*?\/\d+\/s\//, '').replace(/^\/+/, ''),
+    line: line > 0 ? line : null,
+  }
+}
+
+const errorsOf = (record: any) => (Array.isArray(record?.issues) ? record.issues : []).filter((i: any) => i?.type === 'error').map(errorOf) as Omit<PullError, 'url'>[]
+
+/** Azure DevOps names several changes at once: `edit, rename`. */
+const changeOf = (type: unknown): PullFile['change'] => {
+  const said = String(type)
+  return /add/.test(said) ? 'added' : /delete/.test(said) ? 'deleted' : /rename/.test(said) ? 'renamed' : 'modified'
+}
+
 // ---------------------------------------------------------------------------
 // The reading
 
 const VERSION = '7.1'
+const part = encodeURIComponent
+const siteOf = ({ org, project }: Pick<AzureRepo, 'org' | 'project'>) => `https://dev.azure.com/${part(org)}/${part(project)}`
 const TIMEOUT_MS = 15_000
+/** The files listed of a pull request: as many as GitHub gives at once. */
+const FILES_KEPT = 100
 
 /** A refused sign-in answers 401, or leads to the sign-in page: a redirect, a 203, or a page in place of JSON. */
-const isSignInRefused = (r: Response) => r.status === 401 || r.status === 203 || (r.status >= 300 && r.status < 400) || (r.ok && !/json/i.test(r.headers.get('content-type') ?? ''))
+const isSignInRefused = (r: Response) => r.status === 401 || r.status === 203 || (r.status >= 300 && r.status < 400) || (r.ok && /html/i.test(r.headers.get('content-type') ?? 'html'))
 
 type Deps = { run?: typeof runCli; fetcher?: typeof fetch }
 
@@ -134,11 +167,11 @@ export function createAzure({ run = runCli, fetcher = fetch }: Deps = {}) {
     return (asking ??= ask().finally(() => (asking = null)))
   }
 
-  const get = async (url: string, isRetry = false): Promise<any> => {
+  const get = async (url: string, as: 'json' | 'text' = 'json', isRetry = false): Promise<any> => {
     const signedWith = await token()
     let r: Response
     try {
-      r = await fetcher(url, { headers: { Authorization: `Bearer ${signedWith}`, Accept: 'application/json' }, redirect: 'manual', signal: AbortSignal.timeout(TIMEOUT_MS) })
+      r = await fetcher(url, { headers: { Authorization: `Bearer ${signedWith}`, Accept: as === 'json' ? 'application/json' : 'text/plain' }, redirect: 'manual', signal: AbortSignal.timeout(TIMEOUT_MS) })
     } catch {
       throw new Refused('unreachable')
     }
@@ -150,11 +183,11 @@ export function createAzure({ run = runCli, fetcher = fetch }: Deps = {}) {
       // The token may have been revoked before its end. A new one refused too: this account does not see the repository.
       if (isRetry) throw new Refused('not_found')
       if (known?.token === signedWith) known = null
-      return get(url, true)
+      return get(url, as, true)
     }
     if (r.status === 403 || r.status === 404) throw new Refused('not_found')
     try {
-      if (r.ok) return await r.json()
+      if (r.ok) return await r[as]()
     } catch {
       // Cut midway: as no answer.
     }
@@ -162,8 +195,7 @@ export function createAzure({ run = runCli, fetcher = fetch }: Deps = {}) {
   }
 
   const readBranch = async ({ org, project, name, branch }: AzureRepo & { branch: string }, before: Reading): Promise<Reading> => {
-    const part = encodeURIComponent
-    const site = `https://dev.azure.com/${part(org)}/${part(project)}`
+    const site = siteOf({ org, project })
     const git = `${site}/_apis/git/repositories/${part(name)}`
     const prs = (status: string, top: number) => get(`${git}/pullrequests?searchCriteria.status=${status}&searchCriteria.sourceRefName=${part(HEADS + branch)}&$top=${top}&api-version=${VERSION}`)
     const [active, refs] = await Promise.all([prs('active', 20), get(`${git}/refs?filter=${part(`heads/${branch}`)}&api-version=${VERSION}`)])
@@ -202,10 +234,15 @@ export function createAzure({ run = runCli, fetcher = fetch }: Deps = {}) {
         ? null
         : {
             number: pr.pullRequestId,
+            title: String(pr.title ?? ''),
             state,
             isDraft: pr.isDraft === true,
             base: String(pr.targetRefName ?? '').replace(HEADS, ''),
             url: `${site}/_git/${part(name)}/pullrequest/${pr.pullRequestId}`,
+            head: prHead,
+            openedAt: time(pr.creationDate),
+            updatedAt: null,
+            closedAt: time(pr.closedDate),
             ...(state !== 'open' && ref && head !== prHead ? { hasMoved: true as const } : {}),
           },
       checks,
@@ -221,6 +258,62 @@ export function createAzure({ run = runCli, fetcher = fetch }: Deps = {}) {
       } catch (e) {
         const status = statusOf(e)
         return status === 'not_found' ? { pr: null, checks: null, status } : { ...before, status }
+      }
+    },
+    /** What a pull request holds, and the errors of the builds of `jobs`. */
+    async pull(repo: AzureRepo, number: number, jobs: readonly string[]): Promise<PullDetails | Refusal> {
+      const site = siteOf(repo)
+      const git = `${site}/_apis/git/repositories/${part(repo.name)}`
+      const web = `${site}/_git/${part(repo.name)}`
+      const version = `api-version=${VERSION}`
+      try {
+        // Its own address gives the whole description: a list cuts it at 400 characters.
+        const pr = await get(`${git}/pullrequests/${number}?${version}`)
+        const [head, base] = [text(pr?.lastMergeSourceCommit?.commitId), text(pr?.lastMergeTargetCommit?.commitId)]
+        const [commits, diff, ...timelines] = await Promise.all([
+          get(`${git}/pullrequests/${number}/commits?$top=100&${version}`),
+          // Against the commit the two branches share, as the pull request's own page.
+          head && base ? get(`${git}/diffs/commits?baseVersion=${base}&baseVersionType=commit&targetVersion=${head}&targetVersionType=commit&diffCommonCommit=true&$top=1000&${version}`) : null,
+          // The pull request stands without its builds, which the account may not be allowed to see.
+          ...jobs.map(id => get(`${site}/_apis/build/builds/${part(id)}/timeline?${version}`).catch(() => null)),
+        ])
+        const files = (Array.isArray(diff?.changes) ? diff.changes : []).filter((c: any) => !c?.item?.isFolder && text(c?.item?.path) !== null)
+        const at = (path: string, more = '') => `${web}?path=${part(`/${path}`)}&version=GC${head}${more}`
+        return {
+          description: String(pr?.description ?? ''),
+          commits: listOf(commits).map(c => {
+            const [title = '', ...body] = String(c?.comment ?? '').split('\n')
+            return { sha: String(c?.commitId ?? ''), title, body: body.join('\n').trim(), at: time(c?.committer?.date ?? c?.author?.date), url: `${web}/commit/${c?.commitId}` }
+          }),
+          commitCount: listOf(commits).length,
+          files: files.slice(0, FILES_KEPT).map((c: any) => {
+            const path = String(c.item.path).replace(/^\/+/, '')
+            return { path, change: changeOf(c.changeType), added: null, removed: null, url: `${web}/pullrequest/${number}?_a=files&path=${part(`/${path}`)}` }
+          }),
+          fileCount: files.length,
+          added: null,
+          removed: null,
+          errors: Object.fromEntries(
+            jobs.map((id, i) => {
+              const errors = failedRecords(timelines[i]).flatMap(errorsOf)
+              return [id, toldErrors(errors.map(e => ({ ...e, url: e.path && head ? at(e.path, e.line ? `&line=${e.line}` : '') : null })))]
+            }),
+          ),
+        }
+      } catch (e) {
+        return statusOf(e)
+      }
+    },
+    /** The log of the step that failed in a build, with its name: the first one that says why, else the first one. Null when none has a log. */
+    async log(repo: AzureRepo, build: string): Promise<{ text: string; step: string } | null> {
+      const builds = `${siteOf(repo)}/_apis/build/builds/${part(build)}`
+      try {
+        const records = failedRecords(await get(`${builds}/timeline?api-version=${VERSION}`)).filter(r => r?.log?.id)
+        const record = records.find(r => toldErrors(errorsOf(r).map(e => ({ ...e, url: null }))).length > 0) ?? records[0]
+        // As text: the same address refuses to give it as JSON for a public project.
+        return record ? { text: await get(`${builds}/logs/${record.log.id}?api-version=${VERSION}`, 'text'), step: String(record.name ?? '') } : null
+      } catch {
+        return null
       }
     },
     /** When Azure DevOps takes requests again (ms), as it said last. */

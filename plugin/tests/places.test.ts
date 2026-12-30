@@ -2,7 +2,7 @@
 
 import { expect, test } from 'claude-code/testing'
 
-import { MAX_UNTRACKED, chosenFrom, nameOf, statusFrom, temporaryFrom } from '../hooks/places'
+import { MAX_UNTRACKED, chosenFrom, committedIn, nameOf, statusFrom, temporaryFrom } from '../hooks/places'
 import { MODS, NOW, START, says, world } from './world'
 
 const entry = (path: string, lastAt: number, given: object = {}) => ({
@@ -16,16 +16,18 @@ const entry = (path: string, lastAt: number, given: object = {}) => ({
   ...given,
 })
 const repo = (branch: string, status = '') => ({ branch, remote: 'https://example.com/acme/widget.git', status })
-const statusRuns = (calls: string[]) => calls.filter(c => c.startsWith('git ')).map(c => c.split(' @ ')[1])
+const statusRuns = (calls: string[]) => calls.filter(c => c.startsWith('git ') && c.includes(' status ')).map(c => c.split(' @ ')[1])
 
 test('the current place comes first, each with its branch and its changes, one outside git with its name alone', { plugins: MODS }, async ($, on) => {
-  const w = world(on, { git: { '/work/app': repo('main', ' M a.ts\0'), '/work/widget-2': repo('fix', 'A  b.ts\0?? c.ts\0') } })
+  const moves = `HEAD@{${NOW / 1000}} commit: One\n`
+  const w = world(on, { git: { '/work/app': { ...repo('main', ' M a.ts\0'), moves }, '/work/widget-2': { ...repo('fix', 'A  b.ts\0?? c.ts\0'), moves } } })
   await $.session.start(START)
+  // Another session committed in the first one: this one only read there.
   await says($, 'trail', [entry('/work/widget-2', NOW, { writers: ['main'] }), entry('/work/app', NOW - 1, { active: true }), entry('/home/notes', NOW - 2, { repo: null, files: ['/home/notes/sub/todo.md'] })])
   const git = { name: 'widget', remote: 'https://example.com/acme/widget.git' }
   expect((await w.state()).places).toEqual([
-    { path: '/work/app', ...git, branch: 'main', staged: 0, modified: 1, untracked: 0, files: [{ path: 'a.ts', change: 'modified', isStaged: false }], isCurrent: true, isWritten: false },
-    { path: '/work/widget-2', ...git, branch: 'fix', staged: 1, modified: 0, untracked: 1, files: [{ path: 'b.ts', change: 'added', isStaged: true }, { path: 'c.ts', change: 'untracked', isStaged: false }], isCurrent: false, isWritten: true },
+    { path: '/work/app', ...git, branch: 'main', staged: 0, modified: 1, untracked: 0, files: [{ path: 'a.ts', change: 'modified', isStaged: false }], branches: [], isCurrent: true, isWritten: false },
+    { path: '/work/widget-2', ...git, branch: 'fix', staged: 1, modified: 0, untracked: 1, files: [{ path: 'b.ts', change: 'added', isStaged: true }, { path: 'c.ts', change: 'untracked', isStaged: false }], branches: ['fix'], isCurrent: false, isWritten: true },
     { path: '/home/notes', name: 'notes', remote: null, branch: null, staged: 0, modified: 0, untracked: 0, files: [{ path: 'sub/todo.md', change: 'written', isStaged: false }], isCurrent: false, isWritten: false },
   ])
 })
@@ -91,6 +93,21 @@ test('the files git lists are counted and named, one in conflict as modified', (
   expect(counts).toEqual({ staged: 3, modified: 5, untracked: 1 })
   expect(files.map(f => `${f.isStaged ? '+' : ''}${f.change[0]} ${f.path}`)).toEqual(['+m a', '+m c', '+r f', 'm b', 'm c', 'd d', 'm g', 'm h', 'u i j'])
   expect(statusFrom('')).toEqual({ staged: 0, modified: 0, untracked: 0, files: [] })
+})
+
+test('the branches committed on are told from those only checked out or pulled', () => {
+  const log = (...moves: string[]) => moves.map((m, i) => `HEAD@{${1000 - i}} ${m}`).join('\n')
+  const sha = 'a'.repeat(40)
+  expect(committedIn(log('commit: Two', 'checkout: moving from fix to pay', 'commit (amend): One', 'checkout: moving from main to fix'), 'pay', 0)).toEqual(['pay', 'fix'])
+  expect(committedIn(log('pull: Fast-forward', 'reset: moving to HEAD', 'checkout: moving from main to theirs'), 'theirs', 0)).toEqual([])
+  // Commits on no branch, and those of another time.
+  expect(committedIn(log(`checkout: moving from ${sha} to main`, 'commit: Loose', `checkout: moving from fix to ${sha}`, 'commit: One'), 'main', 0)).toEqual(['fix'])
+  expect(committedIn(log('checkout: moving from fix to main', 'commit: Old'), 'main', 1_000_000)).toEqual([])
+  // A rebase moves commits only when it has some to move.
+  expect(committedIn(log('rebase (finish): returning to refs/heads/fix', 'rebase (start): checkout main'), 'fix', 0)).toEqual([])
+  expect(committedIn(log('rebase (finish): returning to refs/heads/fix', 'rebase (pick): One', 'rebase (start): checkout main'), 'fix', 0)).toEqual(['fix'])
+  // A branch renamed since goes by the name it has now.
+  expect(committedIn(log('checkout: moving from pay to main', 'Branch: renamed refs/heads/draft to refs/heads/pay', 'checkout: moving from main to draft', 'checkout: moving from draft to main', 'commit: One'), 'main', 0)).toEqual(['pay'])
 })
 
 test('past too many untracked files, a new folder counts as one', { plugins: MODS }, async ($, on) => {

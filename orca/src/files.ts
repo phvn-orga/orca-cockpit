@@ -184,10 +184,15 @@ export async function textCopy(path: string, dir: string): Promise<{ url: string
     return { reason: 'This file cannot be read' }
   }
   if (text.includes(0)) return { reason: 'Not a text file' }
-  const folder = join(dir, createHash('sha256').update(path).digest('hex').slice(0, 12))
+  return { url: await textPage(path, basename(path), text, dir) }
+}
+
+/** Writes a text for Orca's browser, in `dir`, and gives its address. `key` tells it from others of the same name. */
+export async function textPage(key: string, name: string, text: Buffer | string, dir: string): Promise<string> {
+  const folder = join(dir, hashOf(key).slice(0, 12))
   await mkdir(folder, { recursive: true, mode: 0o700 })
-  const copy = join(folder, `${basename(path)}.txt`)
-  // The mark at the start has the browser read the copy as UTF-8.
-  await writeFile(copy, Buffer.concat([Buffer.from('\ufeff'), text]), { mode: 0o600 })
-  return { url: pathToFileURL(copy).href }
+  const page = join(folder, `${name}.txt`)
+  // The mark at the start has the browser read it as UTF-8.
+  await writeFile(page, Buffer.concat([Buffer.from('\ufeff'), Buffer.from(text)]), { mode: 0o600 })
+  return pathToFileURL(page).href
 }

@@ -27,9 +27,13 @@ const check = (name: string, conclusion: string | null, over: Record<string, unk
 const rollup = (nodes: unknown[], state = 'SUCCESS', totalCount = nodes.length) => ({ state, contexts: { totalCount, nodes } })
 const pull = (number: number, state: string, over: Record<string, unknown> = {}, checks: unknown = null) => ({
   number,
+  title: `Pull ${number}`,
   state,
   isDraft: false,
   baseRefName: 'main',
+  headRefOid: 'c0',
+  createdAt: START,
+  updatedAt: END,
   url: `https://github.com/acme/site/pull/${number}`,
   isCrossRepository: false,
   commits: { nodes: [{ commit: { statusCheckRollup: checks } }] },
@@ -93,7 +97,7 @@ test('a commit status counts as a job', () => {
     startedAt: null,
     finishedAt: at(END),
     url: 'https://example.com/1',
-    jobs: [{ name: 'preview', state: 'failed', startedAt: null, finishedAt: at(END) }],
+    jobs: [{ name: 'preview', state: 'failed', startedAt: null, finishedAt: at(END), url: 'https://example.com/1' }],
     moreJobs: 0,
   })
   assert.equal(checksOf(rollup([status('PENDING')]))?.state, 'pending')
@@ -121,7 +125,7 @@ test('keeps the jobs that matter of a long list, and counts the others', () => {
 test("a branch shows its open pull request, else its last one, never a fork's", () => {
   const read = (nodes: unknown[], ref: unknown = null) => readingOf(answer({ t0: { pullRequests: { nodes }, ref } }), branch, 0, UNREAD)
   assert.equal(read([pull(9, 'CLOSED'), pull(7, 'OPEN')]).pr?.number, 7)
-  assert.deepEqual(read([pull(9, 'MERGED', { isDraft: true }), pull(7, 'CLOSED')]).pr, { number: 9, state: 'merged', isDraft: true, base: 'main', url: 'https://github.com/acme/site/pull/9' })
+  assert.deepEqual(read([pull(9, 'MERGED', { isDraft: true }), pull(7, 'CLOSED')]).pr, { number: 9, title: 'Pull 9', state: 'merged', isDraft: true, base: 'main', url: 'https://github.com/acme/site/pull/9', head: 'c0', openedAt: at(START), updatedAt: at(END), closedAt: null })
   assert.deepEqual(read([pull(9, 'OPEN', { isCrossRepository: true })]), { pr: null, checks: null, status: 'ok' })
 })
 
@@ -189,6 +193,30 @@ const following = async (reply: () => (index: number) => unknown, run: (t: { for
   }
 }
 const onBranch = (checks: unknown) => ({ pullRequests: { nodes: [] }, ref: { target: { statusCheckRollup: checks } } })
+
+test('reads a branch merged and left only now and then, and at its pace once it is checked out again', async () => {
+  await following(
+    () => () => onBranch(rollup([check('build', 'SUCCESS')])),
+    async ({ forge, asked, pass }) => {
+      const left = { ...place(), isOver: true }
+      forge.follow([left], [])
+      await pass(0)
+      await pass(REFUSED_MS - 1)
+      assert.equal(asked.length, 1)
+      await pass(1)
+      assert.equal(asked.length, 2)
+      forge.follow([left, place()], [])
+      await pass(REFUSED_MS)
+      await pass(SETTLED_MS)
+      assert.equal(asked.length, 4)
+    },
+  )
+})
+
+test('a check that failed carries what its errors and its log are read by', () => {
+  const [job, passed] = checksOf(rollup([check('build', 'FAILURE', { databaseId: 41 }), check('lint', 'SUCCESS', { databaseId: 42 })], 'FAILURE'))!.jobs
+  assert.deepEqual([job?.id, typeof job?.url, passed?.id], ['41', 'string', undefined])
+})
 
 test('reads at once, often while a check runs, then slowly, and tells of changes only', async () => {
   let checks = rollup([check('build', null)])

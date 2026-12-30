@@ -19,11 +19,13 @@ import { actionFrom, addressPath } from './api'
 import type { SessionState } from './api'
 import { isPage } from './approvals'
 import { attentionOf } from './attention'
-import { copyInto, fileOf, isIn, isReadable, isShown, realOf, textCopy, workspaceOf } from './files'
+import { copyInto, fileOf, isIn, isReadable, isShown, realOf, textCopy, textPage, workspaceOf } from './files'
 import type { Workspace } from './files'
-import type { Live, Machine, Place, Series, SessionView, Work } from './model'
+import type { ForgeStatus, Live, Machine, Place, PullDetails, Series, SessionPull, SessionView, Work } from './model'
 import { EMPTY_LIVE, EMPTY_TODO } from './model'
 import { isMarkdown, wholePath } from './paths'
+import { keptFrom, pullsOf, withPulls, workedOn } from './pulls'
+import type { Kept, Worked } from './pulls'
 import { NO_QUOTAS, historyFrom, withQuotas } from './quotas'
 import { orcaCli, runCli } from './run'
 import { createSend } from './send'
@@ -31,6 +33,9 @@ import { startApi } from './server'
 import type { ApiServer } from './server'
 import { awaitedOf, isSilent, pickNow, sessionsOf, viewOf, withEnd, withFront, withState } from './sessions'
 import type { Entries, Fronts, Pick, Roster, Session } from './sessions'
+import { createAzure } from './sources/azure'
+import { logEnd, readable } from './sources/checks'
+import { createDetails } from './sources/details'
 import { createForge } from './sources/forge'
 import { createFront } from './sources/front'
 import { startMachine } from './sources/machine'
@@ -44,7 +49,7 @@ import { pressingOf } from './today'
 import { createTodoist } from './todoist'
 
 /** What the worker reads the world through; the tests give their own. */
-export const SOURCES = { startMachine, startProcesses, createForge, createWork, createTodoist, runCli, orcaCli, isReadable }
+export const SOURCES = { startMachine, startProcesses, createForge, createDetails, createWork, createTodoist, runCli, orcaCli, isReadable }
 
 /** Chart samples kept: five minutes of machine readings. */
 export const SERIES_KEEP = 150
@@ -153,6 +158,12 @@ export default function activate(orca: OrcaWorkerApi, sources: typeof SOURCES = 
   let reads: SessionState['reads'] = null
   let work: Work | null = null
   let attention: Live['attention'] = []
+  /** The branches each live session works on, and their pull requests. */
+  let worked = new Map<string, Worked[]>()
+  let pulls = new Map<string, SessionPull[]>()
+  /** The pull requests found so far, by session: they outlive their worktrees and a restart of Orca. */
+  let kept: Kept = {}
+  let isKeptRead = false
   let todo = EMPTY_TODO
   let stopped = false
 
@@ -194,7 +205,10 @@ export default function activate(orca: OrcaWorkerApi, sources: typeof SOURCES = 
   }
 
   // ---- The sources ----
-  const forge = sources.createForge(() => show())
+  // One account for both.
+  const azure = createAzure()
+  const forge = sources.createForge(() => show(), undefined, undefined, azure)
+  const details = sources.createDetails({ azure })
   const workSource = sources.createWork(value => {
     work = value
     publish()
@@ -249,6 +263,29 @@ export default function activate(orca: OrcaWorkerApi, sources: typeof SOURCES = 
     return [...new Set([...(state.temporary?.files ?? []), ...written.filter(path => isMarkdown(path) && !holderOf(path, own))])].filter(path => isCopied(path, own))
   }
 
+  /** The workspace that shows what changed in a place: the worktree's own, else the folder it is in. */
+  const reviewerOf = (path: string) => holderOf(wholePath(path, '.git'), '')
+
+  /** Finds the pull requests of every session, and keeps those of the shown one's branches and of the others'. */
+  const readPulls = () => {
+    const read = (p: SessionState['places'][number]) => forge.place(p)
+    worked = new Map(
+      sessions.flatMap(({ sessionId }) => {
+        const state = entries.get(sessionId)?.state
+        return state ? [[sessionId, workedOn(state.places, kept[sessionId]?.pulls)] as const] : []
+      }),
+    )
+    // Only a place that still stands on the branch shows its changes.
+    const isHeld = (sessionId: string) => (p: SessionState['places'][number]) => !!entries.get(sessionId)?.state.places.some(o => o.path === p.path && o.branch === p.branch) && reviewerOf(p.path) !== null
+    pulls = new Map([...worked].map(([id, list]) => [id, pullsOf(list, read, isHeld(id))]))
+    let next = kept
+    for (const [id, list] of worked) next = withPulls(next, id, list, read, Date.now())
+    if (next === kept) return
+    kept = next
+    // Not before what was kept is known: it would be lost.
+    if (isKeptRead) void storage.set('pulls', kept).catch(() => {})
+  }
+
   /** Works out what shows from what the sources last said. */
   function show() {
     if (stopped) return
@@ -257,22 +294,27 @@ export default function activate(orca: OrcaWorkerApi, sources: typeof SOURCES = 
     const here = sessions.filter(s => s.workspaceId === focused)
     // Nobody looks, one session has no other to give way to, and those that say their focus need no one else.
     front.follow(isWatched && (here.length > 1 || pick) && here.some(isSilent) ? focused : null)
-    const around = { place: (p: SessionState['places'][number]): Place => forge.place(p), awaited: () => forge.awaited(), resourcesOf: (terminalId: string) => processes?.byTerminal[terminalId] ?? null }
+    readPulls()
+    const around = { place: (p: SessionState['places'][number]): Place => forge.place(p), pullsOf: (id: string) => pulls.get(id) ?? [], awaited: () => forge.awaited(), resourcesOf: (terminalId: string) => processes?.byTerminal[terminalId] ?? null }
     session = viewOf(sessions, focused, pick, entries, shown.get(focused) ?? null, around)
     const own = sessions.find(s => s.sessionId === session?.sessionId)?.workspaceId
     if (session?.state && own) session = { ...session, copies: copiesOf(session.state, own) }
     if (session && !pick) shown.set(focused, session)
     // Every session's own work is followed, for what needs the person; what a session only read, for the one shown.
-    const states = sessions.flatMap(s => {
-      const state = entries.get(s.sessionId)?.state
-      return state ? [{ state, isShown: s.sessionId === session?.sessionId }] : []
-    })
+    const states = sessions.flatMap(s => entries.get(s.sessionId)?.state ?? [])
     forge.follow(
-      states.flatMap(({ state, isShown }) => state.places.filter(p => isShown || p.isWritten || p.isCurrent)),
-      states.flatMap(({ state }) => awaitedOf(state)),
+      sessions.flatMap(({ sessionId }) => {
+        const isShown = sessionId === session?.sessionId
+        // What is merged waits for nobody: it is read for the session on screen only.
+        const own = (worked.get(sessionId) ?? []).map(w => w.place).filter(p => isShown || !p.isOver)
+        if (!isShown) return own
+        const read = (entries.get(sessionId)?.state.places ?? []).filter(p => !own.some(o => o.path === p.path && o.branch === p.branch))
+        return [...own, ...read]
+      }),
+      states.flatMap(awaitedOf),
     )
     workSource.follow(focused || null)
-    attention = attentionOf(sessions, entries, around.place, isCopied)
+    attention = attentionOf(sessions, entries, around.place, id => worked.get(id) ?? [], isCopied)
     count()
     send.resolve(sessions)
     publish()
@@ -377,6 +419,18 @@ export default function activate(orca: OrcaWorkerApi, sources: typeof SOURCES = 
       if (!Array.isArray(read?.reports) || typeof read.at !== 'number' || read.at <= (reads?.at ?? 0)) return
       reads = read
       publish()
+    })
+    .catch(() => {})
+
+  void storage
+    .get('pulls')
+    .then(value => {
+      const read = keptFrom(value, Date.now())
+      // What was found meanwhile is newer.
+      for (const [id, { at, pulls }] of Object.entries(kept)) read[id] = { at, pulls: [...(read[id]?.pulls ?? []).filter(o => !pulls.some(p => p.remote === o.remote && p.branch === o.branch)), ...pulls] }
+      kept = read
+      isKeptRead = true
+      show()
     })
     .catch(() => {})
 
@@ -500,6 +554,58 @@ export default function activate(orca: OrcaWorkerApi, sources: typeof SOURCES = 
     }
     // It shows where the person is: a tab does not bring its workspace on screen.
     const { code, refusal } = await run(cli(), [...args, '--focus', '--worktree', target || focused || own])
+    return { ok: code === 0, ...(code !== 0 && refusal ? { reason: refusal } : {}) }
+  })
+  // ---- A pull request, opened ----
+  // Named by its key, and a check by its job: the panel never sends a repository or a path of its own.
+  const pullOf = (sessionId: string, key: string) => (pulls.get(sessionId) ?? shown.get(focused)?.pulls)?.find(p => p.key === key)
+  /** The place of a session where a pull request's branch is checked out, and the workspace that shows it. */
+  const reviewed = (sessionId: string, key: string) => {
+    const place = (entries.get(sessionId)?.state.places ?? []).find(p => {
+      const { repo, branch } = forge.place(p)
+      return `${repo}@${branch}` === key && reviewerOf(p.path) !== null
+    })
+    return place && { path: place.path, workspaceId: reviewerOf(place.path)! }
+  }
+  panels.handle('pull.read', async ({ sessionId, key }): Promise<{ details: PullDetails | null; status: ForgeStatus }> => {
+    const pull = pullOf(sessionId, key)
+    if (!pull) return { details: null, status: 'not_found' }
+    const read = await details.read(pull)
+    return typeof read === 'string' ? { details: null, status: read } : { details: read, status: 'ok' }
+  })
+  /** The log of a failed check of a pull request, by its job. */
+  const logOf = async ({ sessionId, key, job }: { sessionId: string; key: string; job: string }) => {
+    const pull = pullOf(sessionId, key)
+    return pull?.checks?.jobs.some(j => j.id === job) ? details.log(pull, job) : null
+  }
+  panels.handle('pull.log', async input => {
+    const log = await logOf(input)
+    return { log: log && logEnd(log.text, log.step) }
+  })
+  panels.handle('pull.openLog', async input => {
+    const log = await logOf(input)
+    if (!log) return { ok: false, reason: 'The forge gives no log of this check' }
+    const url = await textPage(`${input.key}:${input.job}`, `log-${input.job}`, readable(log.text), join(homedir(), '.cache', 'orca-cockpit', 'view'))
+    const { code, refusal } = await run(cli(), ['tab', 'create', '--url', url, '--focus', ...(focused ? ['--worktree', focused] : [])])
+    return { ok: code === 0, ...(code !== 0 && refusal ? { reason: refusal } : {}) }
+  })
+  panels.handle('pull.review', async ({ sessionId, key }) => {
+    const place = reviewed(sessionId, key)
+    if (!place) return { ok: false, reason: 'The workspace of this branch is gone' }
+    const opened = await host.call('workspace.open', { workspaceId: place.workspaceId }).then(() => true, () => false)
+    if (!opened) return { ok: false, reason: 'Orca could not open the workspace' }
+    // After the workspace: a folder remembers the pane it had open.
+    return host.call('commands.run', { action: 'sidebar.sourceControl.toggle' }).then(() => ({ ok: true }), () => ({ ok: false, reason: 'The workspace is open, but Orca did not show Source Control' }))
+  })
+  panels.handle('pull.openFile', async ({ sessionId, key, path, line }) => {
+    const place = reviewed(sessionId, key)
+    if (!place) return { ok: false, reason: 'The workspace of this branch is gone' }
+    const file = wholePath(place.path, path)
+    // The path comes from what a check printed: it stays in the worktree.
+    const isInside = !/(?:^|[\\/])\.\.(?:[\\/]|$)/.test(path) && isIn(realOf(file), realOf(place.path))
+    if (!isInside || !(await sources.isReadable(file))) return { ok: false, reason: `${path} is not in the workspace` }
+    const at = line && Number.isInteger(line) && line > 0 ? ['--line', String(line)] : []
+    const { code, refusal } = await run(cli(), ['file', 'open', file, ...at, '--focus', '--worktree', place.workspaceId])
     return { ok: code === 0, ...(code !== 0 && refusal ? { reason: refusal } : {}) }
   })
   // What a press on the status bar's item runs.

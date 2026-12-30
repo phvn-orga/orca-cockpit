@@ -1,10 +1,11 @@
 import { assert, test } from 'orca/testing'
 
+import type { SessionPull } from '../src/model'
 import { ENTRY_KEEP_MS, awaitedOf, pickNow, sessionsOf, viewOf, withEnd, withFront, withState } from '../src/sessions'
 import type { Around, Entries, Fronts } from '../src/sessions'
-import { agent, checks, entry, place, roster, state, topic, unread } from './worker-fixtures'
+import { agent, checks, entry, place, pr, roster, state, topic, unread } from './worker-fixtures'
 
-const AROUND: Around = { place: unread, awaited: () => ({}), resourcesOf: () => null }
+const AROUND: Around = { place: unread, awaited: () => ({}), pullsOf: () => [], resourcesOf: () => null }
 const ids = (list: { sessionId: string }[]) => list.map(s => s.sessionId)
 const focused = (at: number) => entry({ focus: 'focused', focusedAt: at })
 const blurred = (at: number | null) => entry({ focus: 'blurred', focusedAt: at })
@@ -157,15 +158,18 @@ test('what shows of a session: its state, its places, its awaited pull requests 
   assert.deepEqual(awaitedOf(e.state), [{ repo: 'acme/shop', pr: 4 }])
   const read = { pr: null, checks: checks(), status: 'ok' as const }
   const usage = { cpu: 1, memoryMib: 2, processes: 3 }
+  const found: SessionPull = { key: 'acme/shop@feature', name: 'shop', repo: 'acme/shop', forge: 'github', branch: 'feature', pr: pr(), checks: null, status: 'ok', hasWorkspace: true }
   const sessions = sessionsOf(roster({ w1: [agent('a')] }), 'w1', new Map([['a', e]]))
   const view = viewOf(sessions, 'w1', { sessionId: 'a', at: 1, workspaceId: 'w1' }, new Map([['a', e]]), null, {
     place: p => ({ ...p, forge: 'github', repo: 'acme/shop', ...read }),
     awaited: () => ({ 'acme/shop#4': read, 'acme/shop#5': read }),
+    pullsOf: id => (id === 'a' ? [found] : []),
     resourcesOf: id => (id === 'term-a' ? usage : null),
   })!
   assert.deepEqual([view.isManual, view.isEnded, view.receivedAt, view.resources, view.terminalId], [true, false, 7, usage, 'term-a'])
   assert.deepEqual(view.places, [{ ...place(), forge: 'github', repo: 'acme/shop', ...read }])
   assert.deepEqual(view.awaited, { 'acme/shop#4': read })
+  assert.deepEqual(view.pulls, [found])
   assert.equal('workspaceId' in view, false)
 })
 

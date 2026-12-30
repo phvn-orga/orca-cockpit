@@ -8,15 +8,16 @@ import type { MockHostOptions } from 'orca/testing'
 import { actionsFrom, actionsPath, addressFrom, addressPath, baseUrl, headersFor, sessionPath } from '../src/api'
 import type { PlaceFile, SessionPlace, SessionState } from '../src/api'
 import { copyPath } from '../src/files'
-import type { Live, Machine } from '../src/model'
+import type { Live, Machine, PlacePr, PullDetails } from '../src/model'
 import { EMPTY_LIVE } from '../src/model'
 import { FRONT_MS } from '../src/sources/front'
 import type { Todoist } from '../src/todoist'
 import activate, { POST_MAX, SERIES_KEEP, SOURCES, deactivate, forPanel, withReading } from '../src/worker'
-import { agent, checks, entry, place, state, task, topic, unread, until, wait } from './worker-fixtures'
+import { agent, checks, entry, place, pr, state, task, topic, unread, until, wait } from './worker-fixtures'
 
 const MACHINE: Machine = { cpu: { usage: 12 }, memory: { total_mib: 100, available_mib: 40 }, gpus: [], disks: [], filesystems: [], network: { interfaces: [] } }
 const HISTORY = { five_hour: [{ at: 1000, percent: 7 }] }
+const DETAILS: PullDetails = { description: 'Splits the total.', commits: [], commitCount: 0, files: [], fileCount: 0, added: 1, removed: 0, errors: {} }
 const COACH = { blocking: [], readAt: null, pausedUntil: null, isFree: false, block: '', except: '' }
 
 /** The worker in a stand-in Orca with two workspaces, over sources that say only what the test has them say. */
@@ -40,6 +41,7 @@ const start = async (options: { folder?: string; agents?: Record<string, ReturnT
       'terminal.sendText': { accepted: true },
       'terminal.focus': { focused: true },
       'workspace.open': { opened: true },
+      'commands.run': { ran: true },
       'statusBar.update': { ok: true },
     },
   })
@@ -51,6 +53,7 @@ const start = async (options: { folder?: string; agents?: Record<string, ReturnT
   const followed: { places: SessionPlace[]; awaited: unknown[]; work: string | null } = { places: [], awaited: [], work: null }
   const emits = {} as { machine: (m: Machine) => void; processes: (p: any) => void; forge: () => void }
   let failed: string | null = null
+  const prs: Record<string, PlacePr> = {}
   let held = Promise.resolve()
   let inFront: string | null = null
   let onWrite = () => {}
@@ -62,11 +65,18 @@ const start = async (options: { folder?: string; agents?: Record<string, ReturnT
       emits.forge = onChange
       return {
         follow: (places, awaited) => void Object.assign(followed, { places, awaited }),
-        place: p => ({ ...unread(p), checks: p.branch === failed ? checks({ state: 'failed' }) : null }),
+        place: p => {
+          const found = prs[p.branch ?? '']
+          return { ...unread(p), ...(found && { forge: 'github', repo: 'acme/shop', pr: found, status: 'ok' }), checks: p.branch === failed ? checks({ state: 'failed', jobs: [{ name: 'test', state: 'failed', startedAt: 1, finishedAt: 2, id: '7' }] }) : null }
+        },
         awaited: () => ({}),
         stop: begin('forge'),
       }
     },
+    createDetails: () => ({
+      read: async p => (p.pr.number === 13 ? 'unreachable' : DETAILS),
+      log: async (_, job) => (job === '7' ? { text: 'The log', step: 'Test' } : null),
+    }),
     createWork: () => ({ follow: id => void (followed.work = id), stop: begin('work') }),
     createTodoist: deps => {
       onWrite = deps!.onWrite!
@@ -123,6 +133,8 @@ const start = async (options: { folder?: string; agents?: Record<string, ReturnT
     /** Orca lists its workspaces only once `until` is over. */
     hold: (until: Promise<void>) => void (held = until),
     fail: (branch: string) => void (failed = branch),
+    /** The pull requests the forge knows, by branch. */
+    prs,
     live: () => worker.request('state'),
     states: () => worker.posts.filter(p => p.event === 'state').map(p => p.payload as Live),
     /** What the status bar shows: its text, or null while hidden. */
@@ -549,3 +561,78 @@ onWorker('a Markdown file outside the workspace opens as a copy in the one of it
   await rm(outside, { recursive: true, force: true })
   await rm(root, { recursive: true, force: true })
 }, { folder: root })
+
+// ---- Pull requests ----
+
+const KEY = 'acme/shop@feature'
+/** The worker with the pull request of the branch `feature` found, its worktree the workspace w1. */
+const withPull = async (w: Awaited<ReturnType<typeof start>>) => {
+  w.prs.feature = pr()
+  w.fail('feature')
+  await w.post('a', { places: [place({ path: '/w/w1', branches: ['feature'] })] })
+  return { sessionId: 'a', key: KEY }
+}
+
+onWorker('a pull request stays after its worktree is gone, for the next run too', async w => {
+  await withPull(w)
+  assert.deepEqual((await w.live()).session!.pulls.map(p => [p.key, p.hasWorkspace]), [[KEY, true]])
+  await w.post('a', { places: [] })
+  assert.deepEqual((await w.live()).session!.pulls.map(p => [p.key, p.hasWorkspace]), [[KEY, false]])
+  assert.deepEqual(w.followed.places.map(p => p.branch), ['feature'])
+  const kept = w.host.callsOf('storage.set').filter((c: any) => c.key === 'pulls').at(-1) as any
+  assert.deepEqual(kept.value.a.pulls, [{ path: '/w/w1', name: 'shop', remote: place().remote, branch: 'feature', isOver: false }])
+})
+
+onWorker(
+  'the pull requests of the last run are followed again, a merged one for the session on screen only',
+  async w => {
+    await w.post('a', { places: [] })
+    await w.post('b', { places: [] })
+    await until(() => w.followed.places.length === 3, 'the kept branches')
+    assert.deepEqual(w.followed.places.map(p => p.branch), ['open-a', 'over-a', 'open-b'])
+  },
+  { storage: { pulls: Object.fromEntries(['a', 'b'].map(id => [id, { at: Date.now(), pulls: ['open', 'over'].map(b => ({ path: '/gone', name: 'shop', remote: 'https://github.com/acme/shop.git', branch: `${b}-${id}`, isOver: b === 'over' })) }])) } },
+)
+
+onWorker('a pull request opened is read, and its failed check gives the end of its log', async w => {
+  const at = await withPull(w)
+  assert.deepEqual(await w.worker.request('pull.read', at), { details: DETAILS, status: 'ok' })
+  assert.deepEqual(await w.worker.request('pull.log', { ...at, job: '7' }), { log: { step: 'Test', lines: ['The log'], total: 1 } })
+  // Only what the state names is read.
+  assert.deepEqual(await w.worker.request('pull.log', { ...at, job: '8' }), { log: null })
+  assert.deepEqual(await w.worker.request('pull.read', { ...at, key: 'acme/other@x' }), { details: null, status: 'not_found' })
+  w.prs.feature = pr({ number: 13 })
+  await w.post('a', { places: [place({ path: '/w/w1', branches: ['feature'] })] })
+  assert.deepEqual(await w.worker.request('pull.read', at), { details: null, status: 'unreachable' })
+})
+
+onWorker('the full log opens as text', async w => {
+  const at = await withPull(w)
+  assert.deepEqual(await w.worker.request('pull.openLog', { ...at, job: '7' }), { ok: true })
+  const url = w.ran.at(-1)![4]!
+  assert.match(url, /^file:.*log-7\.txt$/)
+  assert.equal(await readFile(new URL(url), 'utf8'), '\ufeffThe log')
+  assert.equal((await w.worker.request('pull.openLog', { ...at, job: '8' })).ok, false)
+})
+
+onWorker('reviewing shows the workspace, then its Source Control, and says when it is gone', async w => {
+  const at = await withPull(w)
+  assert.deepEqual(await w.worker.request('pull.review', at), { ok: true })
+  const calls = w.host.calls.map(c => c.method)
+  assert.ok(calls.indexOf('workspace.open') >= 0 && calls.indexOf('workspace.open') < calls.indexOf('commands.run'))
+  assert.deepEqual([w.host.callsOf('workspace.open').at(-1), w.host.callsOf('commands.run').at(-1)], [{ workspaceId: 'w1' }, { action: 'sidebar.sourceControl.toggle' }])
+  // The worktree went to another branch: it no longer shows this one.
+  await w.post('a', { places: [place({ path: '/w/w1', branch: 'other', branches: ['feature'] })] })
+  assert.deepEqual(await w.worker.request('pull.review', at), { ok: false, reason: 'The workspace of this branch is gone' })
+})
+
+onWorker('an error opens its file at its line, never one outside the worktree', async w => {
+  const at = await withPull(w)
+  assert.deepEqual(await w.worker.request('pull.openFile', { ...at, path: 'src/a.ts', line: 4 }), { ok: true })
+  assert.deepEqual(w.ran.at(-1), ['orca', 'file', 'open', '/w/w1/src/a.ts', '--line', '4', '--focus', '--worktree', 'w1'])
+  const before = w.ran.length
+  for (const path of ['../w2/secret', '/../../etc/passwd', 'src\\..\\..\\x']) assert.equal((await w.worker.request('pull.openFile', { ...at, path, line: null })).ok, false, path)
+  w.lose('/w/w1/gone.ts')
+  assert.deepEqual(await w.worker.request('pull.openFile', { ...at, path: 'gone.ts', line: 1 }), { ok: false, reason: 'gone.ts is not in the workspace' })
+  assert.equal(w.ran.length, before)
+})

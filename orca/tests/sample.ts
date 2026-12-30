@@ -3,7 +3,7 @@
 
 import type { PlaceFile, SessionAutoModel, SessionCompaction, SessionDecision, SessionState, SessionTopic } from '../src/api'
 import { EMPTY_LIVE, EMPTY_TODO } from '../src/model'
-import type { Attention, Live, Machine, Place, PlaceJob, Series, SessionChoice, SessionView, Task, Todo, Work } from '../src/model'
+import type { Attention, Live, Machine, Place, PlaceJob, PlacePr, PullDetails, PullLog, Series, SessionChoice, SessionPull, SessionView, Task, Todo, Work } from '../src/model'
 
 const MIN = 60_000
 const HOUR = 60 * MIN
@@ -135,6 +135,10 @@ export const place = (name: string, over: Partial<Place> = {}): Place => ({
   ...over,
 })
 
+export const pr = (over: Partial<PlacePr> = {}): PlacePr => ({ number: 131, title: 'Pay in three parts', state: 'open', isDraft: false, base: 'main', url: `https://github.com/shop/storefront/pull/${over.number ?? 131}`, head: 'a41f9c2', openedAt: null, updatedAt: null, closedAt: null, ...over })
+
+export const pull = (name: string, over: Partial<SessionPull> = {}): SessionPull => ({ key: `shop/${name}@${over.branch ?? 'pay-in-three-parts'}`, name, repo: `shop/${name}`, forge: 'github', branch: 'pay-in-three-parts', pr: pr(), checks: null, status: 'ok', hasWorkspace: true, ...over })
+
 const CHANGE_OF = { '+': 'added', '-': 'deleted', '>': 'renamed', '?': 'untracked' } as const
 /** A file of a place, a mark before its path saying what became of it. */
 const file = (marked: string, isStaged: boolean): PlaceFile => {
@@ -154,7 +158,7 @@ const places = (now: number): Place[] => {
         ...['+src/cart/schedule.ts', '+src/cart/schedule.test.ts', '>src/orders/instalments.ts'].map(f => file(f, true)),
         ...['src/cart/schedule.ts', 'src/checkout/PaymentStep.tsx', 'src/checkout/payment-step.css', 'src/orders/refund.ts', '-src/orders/legacy-split.ts', '?src/cart/rounding.ts'].map(f => file(f, false)),
       ],
-      pr: { number: 131, state: 'open', isDraft: false, base: 'main', url: 'https://github.com/shop/storefront/pull/131' },
+      pr: pr(),
       checks: {
         state: 'running',
         startedAt: start,
@@ -164,20 +168,88 @@ const places = (now: number): Place[] => {
         moreJobs: 0,
       },
     }),
-    place('price-library', { modified: 1, pr: { number: 47, state: 'open', isDraft: true, base: 'main', url: 'https://github.com/shop/price-library/pull/47' }, checks: { state: 'passed', startedAt: start, finishedAt: start + 40_000, url: 'https://github.com/shop/price-library/actions/runs/2', jobs: [job('Unit tests', 'passed', start, 40_000)], moreJobs: 0 } }),
-    place('emails', { status: 'signed_out' }),
+    place('price-library', { modified: 1, pr: pr({ number: 47, isDraft: true, url: 'https://github.com/shop/price-library/pull/47' }), checks: { state: 'passed', startedAt: start, finishedAt: start + 40_000, url: 'https://github.com/shop/price-library/actions/runs/2', jobs: [job('Unit tests', 'passed', start, 40_000)], moreJobs: 0 } }),
+    place('emails', { status: 'signed_out', branches: ['pay-in-three-parts'] }),
     place('warehouse', {
       remote: 'https://dev.azure.com/shop/Logistics/_git/warehouse',
       forge: 'azure',
       repo: 'shop/logistics/warehouse',
-      pr: { number: 58, state: 'open', isDraft: false, base: 'main', url: 'https://dev.azure.com/shop/Logistics/_git/warehouse/pullrequest/58' },
+      pr: pr({ number: 58, url: 'https://dev.azure.com/shop/Logistics/_git/warehouse/pullrequest/58' }),
       checks: { state: 'passed', startedAt: start, finishedAt: start + 103_000, url: 'https://dev.azure.com/shop/Logistics/_build/results?buildId=1881', jobs: [job('Warehouse-PR validation', 'passed', start, 103_000)], moreJobs: 0 },
     }),
-    place('stock', { remote: 'git@ssh.dev.azure.com:v3/shop/Logistics/stock', forge: 'azure', repo: 'shop/logistics/stock', status: 'signed_out' }),
-    place('catalogue', { remote: 'git@gitlab.com:shop/catalogue.git', forge: null, repo: null, status: 'elsewhere' }),
-    place('notes', { branch: null, remote: null, forge: null, repo: null, status: null }),
+    place('stock', { branches: ['pay-in-three-parts'], remote: 'git@ssh.dev.azure.com:v3/shop/Logistics/stock', forge: 'azure', repo: 'shop/logistics/stock', status: 'signed_out' }),
+    place('catalogue', { branches: ['pay-in-three-parts'], remote: 'git@gitlab.com:shop/catalogue.git', forge: null, repo: null, status: 'elsewhere' }),
+    place('notes', { branch: null, remote: null, forge: null, repo: null, status: null, files: [{ path: 'payment-wording.md', change: 'written', isStaged: false }] }),
+    // Only read: it holds nothing of the session.
+    place('docs-site', { isWritten: false, untracked: 2 }),
   ]
 }
+
+/** Five pull requests: one whose end-to-end test failed, one whose checks run, one on Azure DevOps, a draft, and one merged whose worktree is gone. */
+export const pulls = (now: number): SessionPull[] => {
+  const start = now - 6 * HOUR
+  const [storefront, library, , warehouse] = places(now)
+  return [
+    pull('storefront', {
+      pr: pr({ number: 128, title: 'Pay in three parts', openedAt: now - 2 * HOUR, updatedAt: now - 6 * MIN }),
+      checks: {
+        state: 'failed',
+        startedAt: start,
+        finishedAt: start + 246_000,
+        url: 'https://github.com/shop/storefront/actions/runs/3',
+        jobs: [
+          { ...job('End-to-end', 'failed', start, 232_000), id: '301', url: 'https://github.com/shop/storefront/actions/runs/3/job/301' },
+          { ...job('Windows build', 'failed', start, 246_000), id: '302', url: 'https://github.com/shop/storefront/actions/runs/3/job/302' },
+          job('Lint', 'passed', start, 22_000),
+          job('Unit tests', 'passed', start, 91_000),
+        ],
+        moreJobs: 0,
+      },
+    }),
+    pull('storefront', { branch: 'address-postcode', pr: pr({ title: 'Accept an address without a postcode', openedAt: now - 38 * MIN, updatedAt: now - 4 * MIN }), checks: storefront!.checks }),
+    pull('warehouse', { key: 'shop/logistics/warehouse@pay-in-three-parts', repo: 'shop/logistics/warehouse', forge: 'azure', pr: { ...warehouse!.pr!, title: 'Ship an order once its first part is paid', openedAt: now - HOUR }, checks: warehouse!.checks }),
+    pull('price-library', { pr: { ...library!.pr!, title: 'Split a price into parts', openedAt: now - 26 * HOUR, updatedAt: now - 3 * HOUR }, checks: library!.checks }),
+    pull('storefront', { branch: 'cart-rounding', hasWorkspace: false, pr: pr({ number: 125, title: 'Round prices the same way in the cart', state: 'merged', openedAt: now - 50 * HOUR, closedAt: now - 26 * HOUR }), checks: { state: 'passed', startedAt: start, finishedAt: start + 88_000, url: null, jobs: [job('Unit tests', 'passed', start, 88_000)], moreJobs: 0 } }),
+  ]
+}
+
+export const details = (now: number, over: Partial<PullDetails> = {}): PullDetails => {
+  const web = 'https://github.com/shop/storefront/pull/128/files'
+  return {
+    description: [
+      'The customer can split an order in three payments: the first today, the two others a month apart.',
+      'When the total does not divide by three, the last part takes the rounding.',
+      '## What changes',
+      '- A new choice on the payment step, off by default.\n- `splitAmount` replaces the old split of orders, as [the design](https://example.com/design) says.\n- [x] A refund gives back the parts already paid\n- [ ] The invoice lists the three dates',
+      '| Total | Parts |\n|---|---|\n| €100.00 | €33.33, €33.33, €33.34 |',
+      '```sh\nnpm run e2e -- --grep "three parts"\n```',
+    ].join('\n\n'),
+    commits: [
+      { sha: 'a41f9c2d00', title: 'Refund the parts already paid', body: 'Refunding an order in parts gives back what was paid, then cancels the parts to come.', at: now - 6 * MIN, url: 'https://github.com/shop/storefront/commit/a41f9c2d00' },
+      { sha: '7be03d1a11', title: 'Give the rounding to the last part', body: '', at: now - 41 * MIN, url: 'https://github.com/shop/storefront/commit/7be03d1a11' },
+      { sha: '3d10b77b22', title: 'Add the schedule of an order', body: '', at: now - 2 * HOUR, url: 'https://github.com/shop/storefront/commit/3d10b77b22' },
+    ],
+    commitCount: 3,
+    files: [
+      { path: 'src/cart/schedule.ts', change: 'added', added: 94, removed: 0, url: `${web}#1` },
+      { path: 'src/checkout/PaymentStep.tsx', change: 'modified', added: 58, removed: 17, url: `${web}#2` },
+      { path: 'src/orders/instalments.ts', change: 'renamed', added: 9, removed: 3, url: `${web}#3` },
+      { path: 'src/orders/legacy-split.ts', change: 'deleted', added: 0, removed: 60, url: `${web}#4` },
+    ],
+    fileCount: 4,
+    added: 161,
+    removed: 80,
+    errors: { 301: [{ message: 'Expected 3 payment parts, received 2', path: 'tests/e2e/payment.spec.ts', line: 48, url: 'https://github.com/shop/storefront/blob/a41f9c2/tests/e2e/payment.spec.ts#L48' }], 302: [] },
+    ...over,
+  }
+}
+
+export const log = (over: Partial<PullLog> = {}): PullLog => ({
+  step: 'Run npm run e2e',
+  lines: ['Running 48 tests using 4 workers', '  46 passed, 1 skipped', '  1) tests/e2e/payment.spec.ts:48 › shows the three parts of the total', '', '    Error: expect(locator).toHaveCount(expected)', '', '    Locator:  getByTestId("payment-part")', '    Expected: 3', '    Received: 2', '', '    > 48 |   await expect(page.getByTestId("payment-part")).toHaveCount(3)', '', '  1 failed', 'Error: Process completed with exit code 1.'],
+  total: 1835,
+  ...over,
+})
 
 export const choiceOf = (now: number, over: Partial<SessionChoice> = {}): SessionChoice => ({ sessionId: 's1', title: 'Pay in three parts', workspace: 'pay-in-three-parts', project: 'storefront', agentState: 'working', background: [], stateStartedAt: now - 72_000, activeAt: now, focus: null, focusedAt: null, ...over })
 
@@ -189,7 +261,8 @@ export const view = (now: number, over: Partial<SessionView> = {}): SessionView 
   receivedAt: now,
   resources: { cpu: 6.2, memoryMib: 1434, processes: 7 },
   places: places(now),
-  awaited: { 'shop/emails#125': { pr: { number: 125, state: 'open', isDraft: false, base: 'main', url: 'https://github.com/shop/emails/pull/125' }, checks: null, status: 'ok' } },
+  pulls: pulls(now),
+  awaited: { 'shop/emails#125': { pr: pr({ number: 125, url: 'https://github.com/shop/emails/pull/125' }), checks: null, status: 'ok' } },
   isManual: false,
   ...over,
 })
@@ -230,9 +303,9 @@ export const series = (now: number): Series => {
 }
 
 const attention = (now: number): Attention[] => [
-  { id: 'question:s2', kind: 'question', sessionId: 's2', title: 'Which languages should the index cover?', detail: 'search-index', at: now - 4 * MIN, topic: null, url: null },
+  { id: 'question:s2', kind: 'question', sessionId: 's2', title: 'Which languages should the index cover?', detail: 'search-index', at: now - 4 * MIN, topic: null, url: null, pull: null },
   {
-    id: 'approval:s1:1', kind: 'approval', sessionId: 's1', title: 'Send the refund wording to the support channel', detail: 'storefront', at: now - 9 * MIN, topic: null, url: null,
+    id: 'approval:s1:1', kind: 'approval', sessionId: 's1', title: 'Send the refund wording to the support channel', detail: 'storefront', at: now - 9 * MIN, topic: null, url: null, pull: null,
     approval: {
       id: 1,
       action: 'Send the refund wording to the support channel',
@@ -245,11 +318,12 @@ const attention = (now: number): Attention[] => [
     },
   },
   {
-    id: 'approval:s2:1', kind: 'approval', sessionId: 's2', title: 'Delete the old index', detail: 'search-index', at: now - 3 * MIN, topic: null, url: null,
+    id: 'approval:s2:1', kind: 'approval', sessionId: 's2', title: 'Delete the old index', detail: 'search-index', at: now - 3 * MIN, topic: null, url: null, pull: null,
     approval: { id: 1, action: 'Delete the old index', target: 'products_v1', reason: 'loss', ifRefused: 'It keeps its disk space.', links: [], state: 'correcting', updatedAt: now - 3 * MIN },
   },
-  { id: 'checks:s2', kind: 'checks', sessionId: 's2', title: 'Lint failed on #66', detail: 'search-index', at: now - 2 * MIN, topic: null, url: 'https://github.com/shop/search-index/actions/runs/3' },
-  { id: 'topic:s1:wording', kind: 'topic', sessionId: 's1', title: 'Wording of the payment step', detail: '2 answers awaited · storefront', at: now - 6 * MIN, topic: 'Wording of the payment step', url: null },
+  { id: 'checks:shop/storefront:pay-in-three-parts', kind: 'checks', sessionId: 's1', title: 'End-to-end and 1 more failed on #128', detail: 'pay-in-three-parts', at: now - 3 * MIN, topic: null, pull: 'shop/storefront@pay-in-three-parts', url: 'https://github.com/shop/storefront/actions/runs/3' },
+  { id: 'checks:s2', kind: 'checks', sessionId: 's2', title: 'Lint failed on #66', detail: 'search-index', at: now - 2 * MIN, topic: null, pull: null, url: 'https://github.com/shop/search-index/actions/runs/3' },
+  { id: 'topic:s1:wording', kind: 'topic', sessionId: 's1', title: 'Wording of the payment step', detail: '2 answers awaited · storefront', at: now - 6 * MIN, topic: 'Wording of the payment step', url: null, pull: null },
 ]
 
 const article = (id: string, title: string, section: string, isFirst = false, isRead = false) => ({ id, title, section, isFirst, isRead })
@@ -349,6 +423,8 @@ export const scene = (name: string, now = Date.now()): { live: Live; todo: Todo;
       projects: [{ id: 'p1', name: 'storefront' }, { id: 'p2', name: 'docs-site' }],
     },
     'task.send': { ok: true, reason: null },
+    'pull.read': ({ key }: { key: string }) => ({ details: key.includes('/warehouse@') ? details(now, { files: details(now).files.map(f => ({ ...f, added: null, removed: null })), added: null, removed: null, errors: {} }) : details(now), status: 'ok' }),
+    'pull.log': ({ job }: { job: string }) => ({ log: job === '302' ? log({ step: 'Run npm run build', lines: ['> storefront@4.2.0 build', '> vite build', '', 'src/checkout/PaymentStep.tsx(61,9): error TS2322: Type "string" is not assignable to type "number".', 'Error: Process completed with exit code 2.'], total: 5 }) : log() }),
   }
   const todo = todoist(now)
   if (name === 'first') return { live: { ...EMPTY_LIVE, machine: machine(0.72), series: series(now), processes: live.processes!.filter(p => p.kind === 'app') }, todo: { ...EMPTY_TODO }, answers }
