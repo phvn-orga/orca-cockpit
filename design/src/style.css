@@ -192,14 +192,7 @@ button.row:hover{background:var(--hov)}
 .st{margin:0;padding:0;list-style:none}
 .st li{display:flex;gap:8px;padding:2px 0;line-height:1.45}.st svg,.st .sp{margin-top:2px}
 .st .num{width:14px;color:var(--mut);flex:none;text-align:center}
-.pl{padding:7px 0 0;border:1px solid var(--line2);border-radius:var(--orca-radius)}
-.plh{display:flex;align-items:center;gap:8px;padding:1px 10px}.plh>svg,.plb>svg{color:var(--mut)}.plh b{font-weight:600}
-.plb{display:flex;align-items:center;gap:8px;padding:1px 10px 7px;font-size:12px;color:var(--mut)}
-.plh .t,.gc,.gc span{flex:none}.gc{margin-left:auto;display:flex;gap:7px;font-size:12px;font-weight:600}
-.pl .row{border-top:1px solid var(--line);border-radius:0;font-size:12px}.pl .row:last-child{border-radius:0 0 var(--orca-radius) var(--orca-radius)}
-.pl .row>span:nth-child(2){color:var(--mut);width:78px;flex:none}.pl .row .v{margin-left:0;flex:1;color:var(--fg)}.pl .row .v>:last-child{margin-left:auto}.pl .row b{font-size:12px}
-.pl .det{padding:2px 10px 10px 33px}.pl .det .st span:last-child{margin-left:auto;color:var(--mut)}
-.oth{display:grid;gap:8px;padding:4px 0 0}
+.gc,.gc span{flex:none}.gc{margin-left:auto;display:flex;gap:7px;font-size:12px;font-weight:600}
 .spk{height:18px;width:100%;display:block;overflow:visible}
 .row .spk{width:64px;flex:none}
 
@@ -332,10 +325,7 @@ button.pr:hover{background:var(--hov)}
 .det>.kv:first-child{margin-top:0;padding-top:0;border-top:0}
 .tsk{grid-template-columns:18px minmax(0,1fr) auto}
 .when{display:inline-flex;align-items:center;gap:5px;font-size:12px;line-height:20px;color:var(--c,var(--mut));white-space:nowrap}
-.pl{border:0;border-radius:0;padding:9px 0 0}.pl .row{border-top:1px solid var(--line)}.pl .row:last-child{border-radius:0}
-.plh,.plb{padding-left:var(--px);padding-right:var(--px)}
 .srt{padding:8px var(--px)}
-.oth{padding:0;gap:0}.oth .pl+.pl{border-top:1px solid var(--line)}
 /* Rows and their detail */
 .gb>*,.gb .tp,.gb .row,.gb .tsk,.gb .pr{border-radius:0}
 .gb .tp,.gb .row,.gb .tsk,.gb .pr,.gb .fin{padding-left:var(--px);padding-right:var(--px)}
@@ -386,7 +376,6 @@ button.pr:hover{background:var(--hov)}
 .pr{transition:background-color var(--mo)}
 .tp .l1 em{flex:none}.tp .l1 b{flex:1}.when,.gh .sum{flex:none}
 .gh b span{color:color-mix(in srgb,var(--bad) 88%,var(--fg))!important}
-.plh .t{color:var(--fg)}
 .rev{display:flex;flex-direction:column-reverse}.need .rev .nr:first-child{border-top:1px solid var(--line)}
 
 /* Tasks: a list, not cards. Everything runs from edge to edge; only the open composer keeps a frame. */
@@ -484,12 +473,52 @@ button.wo{width:100%;text-align:left}.eps{padding:4px 6px;--mut:var(--mut2);back
 .fl .el{flex:1;font-size:11px}.fl.gone .fn{text-decoration:line-through}
 .lt{flex:none;width:18px;text-align:center;font-weight:600}
 button.fl{transition:background-color var(--mo)}button.fl:hover{background:var(--hov)}
-.orca .pl .row .v .gc{margin-left:auto}.orca .pl .row .v .gc+.cv{margin-left:0}
 /* Another place, folded */
-.orca .pl.oth1{padding:0}.oth .oth1+.oth1{border-top:1px solid var(--line2)}
 .osm{display:block;width:100%;padding:8px var(--px);transition:background-color var(--mo)}.osm:hover{background:var(--hov)}
 .osm[aria-expanded=true]{--mut:var(--mut2);background:var(--head)}
-.osm :is(.l1,.l2,.st2){display:flex;align-items:center;gap:8px}.osm b{font-weight:600}.osm .l1>svg{color:var(--mut)}
-.osm .l2{padding:2px 0 0 22px;font-size:12px;color:var(--mut)}.osm .st2{margin-left:auto;flex:none;gap:6px}
-.pl .row.lv>span:nth-child(2){width:auto}
+.osm :is(.l1,.l2){display:flex;align-items:center;gap:8px}.osm b{font-weight:600}.osm .l1>svg{color:var(--mut)}
+.osm .l2{padding:2px 0 0 22px;font-size:12px;color:var(--mut)}
 .orca .fin{white-space:nowrap}
+
+/* ---------- pull requests in the Session view ---------- */
+.plus{color:var(--good)}.minus{color:var(--bad)}.lc{display:inline-flex;gap:6px;font-weight:600;white-space:nowrap}
+.gb .tp.prw{grid-template-columns:15px minmax(0,1fr) auto 14px;align-items:start;text-align:left}
+.gb .tp.prw>svg:first-child{color:var(--c)}.prw>.t{margin-top:1px}
+.prw b{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.pvw p.ds2{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;color:var(--fg)}
+.pvw .fac{display:flex;flex-wrap:wrap;gap:2px 12px;margin-bottom:10px;color:var(--mut)}
+.bts{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}.bts .ib{border:1px solid var(--line2)}
+.cks{border:1px solid var(--line2);border-radius:var(--r);background:var(--bg);overflow:hidden}
+.jb{display:flex;align-items:center;gap:8px;width:100%;min-height:30px;padding:4px 10px;font-size:12px;text-align:left}
+.jb+.jb,.jl+.jb{border-top:1px solid var(--line)}.jb>.mu:nth-last-child(1),.jb>.tm{margin-left:auto;flex:none;color:var(--mut)}
+button.jb{transition:background-color var(--mo)}button.jb:hover{background:var(--hov);--mut:var(--mut2)}button.jb[aria-expanded=true]{background:var(--head);--mut:var(--mut2)}
+.jl{--mut:var(--mut2);padding:10px;border-top:1px solid var(--line);background:var(--body);font-size:12px}
+.an{display:block;width:100%;text-align:left;padding:7px 10px;border:1px solid var(--line2);border-radius:var(--r);background:var(--bg);margin-bottom:6px}
+.an b{display:block;font-weight:550;overflow-wrap:anywhere}.an small{display:flex;align-items:center;gap:5px;font-size:12px;color:var(--mut)}button.an:hover{background:var(--hov)}
+.lgh{display:flex;gap:8px;margin:10px 0 4px;color:var(--mut)}.lgh>:last-child{margin-left:auto;flex:none}
+.log{margin:0;padding:8px 10px;border:1px solid var(--line2);border-radius:var(--r);background:var(--bg);font:11px/1.55 var(--orca-font-mono);white-space:pre-wrap;overflow-wrap:anywhere;max-height:260px;overflow-y:auto;scrollbar-width:thin}
+.log .e{color:var(--bad)}.log .m{color:var(--mut)}
+.gb>*+.osm{border-top:1px solid var(--line)}
+.osm+.unf{background:var(--body);border-top:1px solid var(--line)}.unf .fls{border-top:0}.unf .row{border-top:1px solid var(--line);font-size:12px}
+.gb>.none{padding:10px var(--px);color:var(--mut);font-size:12px}
+
+/* ---------- a pull request, in the place of the session ---------- */
+.orca .sec:has(.vph) .in{padding:0}
+.vph{padding:14px var(--px)}
+.vph h1{margin:0;font-size:16px;line-height:1.35;font-weight:600;text-wrap:balance}
+.vph .mt{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;margin-top:8px;font-size:12px;color:var(--mut)}.vph .mt>span{display:inline-flex;align-items:center;gap:5px;min-width:0}
+.bk .el{flex:1}
+.vsh{display:flex;align-items:center;gap:8px;width:100%;height:34px;padding:0 var(--px);background:var(--head);--mut:var(--mut2);border-top:1px solid var(--line2);font-size:12px;transition:background-color var(--mo)}.vsh b{font-weight:600}
+.vsh[aria-expanded=true]{border-bottom:1px solid var(--line2)}.orca .vsh:focus-visible{outline-offset:-2px;border-radius:0}
+.vsb{padding:12px var(--px)}.vsb.fl0{padding:4px 0 6px}.vsb.ck0{padding:0}.vsb.ck0 .cks{border:0;border-radius:0}.vsb.ck0 .jb{min-height:36px;padding:4px var(--px)}.vsb.ck0 .jl{padding:12px var(--px)}
+.vsb+.end{border-top:1px solid var(--line2)}
+.dsc{line-height:1.55}.dsc h3{margin:14px 0 4px;font-size:13px;font-weight:600}.dsc p{margin:0 0 8px}.dsc ul{margin:0 0 8px;padding-left:18px}.dsc :last-child{margin-bottom:0}.dsc code,.cmd code{font:12px var(--orca-font-mono);background:var(--fill);padding:1px 4px;border-radius:4px}
+.vsb .fl{height:26px;padding:0 10px 0 var(--px)}.fl .lc{flex:none;font-size:11px}
+.cmt{display:grid;grid-template-columns:14px minmax(0,1fr) auto 14px;gap:9px;align-items:center;width:100%;min-height:36px;padding:5px var(--px);text-align:left;transition:background-color var(--mo)}.cmt:hover{--mut:var(--mut2);background:var(--hov)}.cmt[aria-expanded=true]{--mut:var(--mut2);background:var(--head)}
+.cmt>svg{color:var(--mut)}.cmt+.cmt,.cmd+.cmt{border-top:1px solid var(--line)}.cmt small{font-size:12px;color:var(--mut);white-space:nowrap}
+.vsb.cm0{padding:0}.cmd{--mut:var(--mut2);padding:10px var(--px) 12px;background:var(--body);font-size:12px}.cmd p{margin:0 0 8px}
+.vsb .log{max-height:none}
+.nws{padding:6px var(--px);font-size:12px;color:var(--mut)}
+.vsb .log{white-space:pre;overflow-x:auto}
+/* The way back stays in reach on a long pull request. */
+.sec:has(.vph) .bk{position:sticky;top:41px;z-index:3;background:var(--bg)}.sec:has(.vph) .bk:hover{background:var(--head)}

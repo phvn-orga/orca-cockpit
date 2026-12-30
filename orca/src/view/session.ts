@@ -420,7 +420,7 @@ function localChanges(v: SessionView, ui: SessionUi, now: number) {
   const places = v.places.filter(isLocal)
   const temporary = temporaries(v, ui.isOpen)
   if (!places.length && !temporary) return ''
-  return group(ui.isOpen('g-local', true), 'local', 'Local changes', places.length, '', places.map(p => localPlace(p, v, ui.isOpen, now)).join('') + temporary)
+  return group(ui.isOpen('g-local', true), 'local', 'Local changes', places.length || null, '', places.map(p => localPlace(p, v, ui.isOpen, now)).join('') + temporary)
 }
 
 // ---- Its topics ----

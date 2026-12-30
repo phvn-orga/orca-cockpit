@@ -201,14 +201,7 @@ button.row:hover{background:var(--hov)}
 .st{margin:0;padding:0;list-style:none}
 .st li{display:flex;gap:8px;padding:2px 0;line-height:1.45}.st svg,.st .sp{margin-top:2px}
 .st .num{width:14px;color:var(--mut);flex:none;text-align:center}
-.pl{padding:7px 0 0;border:1px solid var(--line2);border-radius:var(--orca-radius)}
-.plh{display:flex;align-items:center;gap:8px;padding:1px 10px}.plh>svg,.plb>svg{color:var(--mut)}.plh b{font-weight:600}
-.plb{display:flex;align-items:center;gap:8px;padding:1px 10px 7px;font-size:12px;color:var(--mut)}
-.plh .t,.gc,.gc span{flex:none}.gc{margin-left:auto;display:flex;gap:7px;font-size:12px;font-weight:600}
-.pl .row{border-top:1px solid var(--line);border-radius:0;font-size:12px}.pl .row:last-child{border-radius:0 0 var(--orca-radius) var(--orca-radius)}
-.pl .row>span:nth-child(2){color:var(--mut);width:78px;flex:none}.pl .row .v{margin-left:0;flex:1;color:var(--fg)}.pl .row .v>:last-child{margin-left:auto}.pl .row b{font-size:12px}
-.pl .det{padding:2px 10px 10px 33px}.pl .det .st span:last-child{margin-left:auto;color:var(--mut)}
-.oth{display:grid;gap:8px;padding:4px 0 0}
+.gc,.gc span{flex:none}.gc{margin-left:auto;display:flex;gap:7px;font-size:12px;font-weight:600}
 .spk{height:18px;width:100%;display:block;overflow:visible}
 .row .spk{width:64px;flex:none}
 
@@ -341,10 +334,7 @@ button.pr:hover{background:var(--hov)}
 .det>.kv:first-child{margin-top:0;padding-top:0;border-top:0}
 .tsk{grid-template-columns:18px minmax(0,1fr) auto}
 .when{display:inline-flex;align-items:center;gap:5px;font-size:12px;line-height:20px;color:var(--c,var(--mut));white-space:nowrap}
-.pl{border:0;border-radius:0;padding:9px 0 0}.pl .row{border-top:1px solid var(--line)}.pl .row:last-child{border-radius:0}
-.plh,.plb{padding-left:var(--px);padding-right:var(--px)}
 .srt{padding:8px var(--px)}
-.oth{padding:0;gap:0}.oth .pl+.pl{border-top:1px solid var(--line)}
 /* Rows and their detail */
 .gb>*,.gb .tp,.gb .row,.gb .tsk,.gb .pr{border-radius:0}
 .gb .tp,.gb .row,.gb .tsk,.gb .pr,.gb .fin{padding-left:var(--px);padding-right:var(--px)}
@@ -395,7 +385,6 @@ button.pr:hover{background:var(--hov)}
 .pr{transition:background-color var(--mo)}
 .tp .l1 em{flex:none}.tp .l1 b{flex:1}.when,.gh .sum{flex:none}
 .gh b span{color:color-mix(in srgb,var(--bad) 88%,var(--fg))!important}
-.plh .t{color:var(--fg)}
 .rev{display:flex;flex-direction:column-reverse}.need .rev .nr:first-child{border-top:1px solid var(--line)}
 
 /* Tasks: a list, not cards. Everything runs from edge to edge; only the open composer keeps a frame. */
@@ -493,15 +482,55 @@ button.wo{width:100%;text-align:left}.eps{padding:4px 6px;--mut:var(--mut2);back
 .fl .el{flex:1;font-size:11px}.fl.gone .fn{text-decoration:line-through}
 .lt{flex:none;width:18px;text-align:center;font-weight:600}
 button.fl{transition:background-color var(--mo)}button.fl:hover{background:var(--hov)}
-.orca .pl .row .v .gc{margin-left:auto}.orca .pl .row .v .gc+.cv{margin-left:0}
 /* Another place, folded */
-.orca .pl.oth1{padding:0}.oth .oth1+.oth1{border-top:1px solid var(--line2)}
 .osm{display:block;width:100%;padding:8px var(--px);transition:background-color var(--mo)}.osm:hover{background:var(--hov)}
 .osm[aria-expanded=true]{--mut:var(--mut2);background:var(--head)}
-.osm :is(.l1,.l2,.st2){display:flex;align-items:center;gap:8px}.osm b{font-weight:600}.osm .l1>svg{color:var(--mut)}
-.osm .l2{padding:2px 0 0 22px;font-size:12px;color:var(--mut)}.osm .st2{margin-left:auto;flex:none;gap:6px}
-.pl .row.lv>span:nth-child(2){width:auto}
+.osm :is(.l1,.l2){display:flex;align-items:center;gap:8px}.osm b{font-weight:600}.osm .l1>svg{color:var(--mut)}
+.osm .l2{padding:2px 0 0 22px;font-size:12px;color:var(--mut)}
 .orca .fin{white-space:nowrap}
+
+/* ---------- pull requests in the Session view ---------- */
+.plus{color:var(--good)}.minus{color:var(--bad)}.lc{display:inline-flex;gap:6px;font-weight:600;white-space:nowrap}
+.gb .tp.prw{grid-template-columns:15px minmax(0,1fr) auto 14px;align-items:start;text-align:left}
+.gb .tp.prw>svg:first-child{color:var(--c)}.prw>.t{margin-top:1px}
+.prw b{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.pvw p.ds2{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;color:var(--fg)}
+.pvw .fac{display:flex;flex-wrap:wrap;gap:2px 12px;margin-bottom:10px;color:var(--mut)}
+.bts{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}.bts .ib{border:1px solid var(--line2)}
+.cks{border:1px solid var(--line2);border-radius:var(--r);background:var(--bg);overflow:hidden}
+.jb{display:flex;align-items:center;gap:8px;width:100%;min-height:30px;padding:4px 10px;font-size:12px;text-align:left}
+.jb+.jb,.jl+.jb{border-top:1px solid var(--line)}.jb>.mu:nth-last-child(1),.jb>.tm{margin-left:auto;flex:none;color:var(--mut)}
+button.jb{transition:background-color var(--mo)}button.jb:hover{background:var(--hov);--mut:var(--mut2)}button.jb[aria-expanded=true]{background:var(--head);--mut:var(--mut2)}
+.jl{--mut:var(--mut2);padding:10px;border-top:1px solid var(--line);background:var(--body);font-size:12px}
+.an{display:block;width:100%;text-align:left;padding:7px 10px;border:1px solid var(--line2);border-radius:var(--r);background:var(--bg);margin-bottom:6px}
+.an b{display:block;font-weight:550;overflow-wrap:anywhere}.an small{display:flex;align-items:center;gap:5px;font-size:12px;color:var(--mut)}button.an:hover{background:var(--hov)}
+.lgh{display:flex;gap:8px;margin:10px 0 4px;color:var(--mut)}.lgh>:last-child{margin-left:auto;flex:none}
+.log{margin:0;padding:8px 10px;border:1px solid var(--line2);border-radius:var(--r);background:var(--bg);font:11px/1.55 var(--orca-font-mono);white-space:pre-wrap;overflow-wrap:anywhere;max-height:260px;overflow-y:auto;scrollbar-width:thin}
+.log .e{color:var(--bad)}.log .m{color:var(--mut)}
+.gb>*+.osm{border-top:1px solid var(--line)}
+.osm+.unf{background:var(--body);border-top:1px solid var(--line)}.unf .fls{border-top:0}.unf .row{border-top:1px solid var(--line);font-size:12px}
+.gb>.none{padding:10px var(--px);color:var(--mut);font-size:12px}
+
+/* ---------- a pull request, in the place of the session ---------- */
+.orca .sec:has(.vph) .in{padding:0}
+.vph{padding:14px var(--px)}
+.vph h1{margin:0;font-size:16px;line-height:1.35;font-weight:600;text-wrap:balance}
+.vph .mt{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;margin-top:8px;font-size:12px;color:var(--mut)}.vph .mt>span{display:inline-flex;align-items:center;gap:5px;min-width:0}
+.bk .el{flex:1}
+.vsh{display:flex;align-items:center;gap:8px;width:100%;height:34px;padding:0 var(--px);background:var(--head);--mut:var(--mut2);border-top:1px solid var(--line2);font-size:12px;transition:background-color var(--mo)}.vsh b{font-weight:600}
+.vsh[aria-expanded=true]{border-bottom:1px solid var(--line2)}.orca .vsh:focus-visible{outline-offset:-2px;border-radius:0}
+.vsb{padding:12px var(--px)}.vsb.fl0{padding:4px 0 6px}.vsb.ck0{padding:0}.vsb.ck0 .cks{border:0;border-radius:0}.vsb.ck0 .jb{min-height:36px;padding:4px var(--px)}.vsb.ck0 .jl{padding:12px var(--px)}
+.vsb+.end{border-top:1px solid var(--line2)}
+.dsc{line-height:1.55}.dsc h3{margin:14px 0 4px;font-size:13px;font-weight:600}.dsc p{margin:0 0 8px}.dsc ul{margin:0 0 8px;padding-left:18px}.dsc :last-child{margin-bottom:0}.dsc code,.cmd code{font:12px var(--orca-font-mono);background:var(--fill);padding:1px 4px;border-radius:4px}
+.vsb .fl{height:26px;padding:0 10px 0 var(--px)}.fl .lc{flex:none;font-size:11px}
+.cmt{display:grid;grid-template-columns:14px minmax(0,1fr) auto 14px;gap:9px;align-items:center;width:100%;min-height:36px;padding:5px var(--px);text-align:left;transition:background-color var(--mo)}.cmt:hover{--mut:var(--mut2);background:var(--hov)}.cmt[aria-expanded=true]{--mut:var(--mut2);background:var(--head)}
+.cmt>svg{color:var(--mut)}.cmt+.cmt,.cmd+.cmt{border-top:1px solid var(--line)}.cmt small{font-size:12px;color:var(--mut);white-space:nowrap}
+.vsb.cm0{padding:0}.cmd{--mut:var(--mut2);padding:10px var(--px) 12px;background:var(--body);font-size:12px}.cmd p{margin:0 0 8px}
+.vsb .log{max-height:none}
+.nws{padding:6px var(--px);font-size:12px;color:var(--mut)}
+.vsb .log{white-space:pre;overflow-x:auto}
+/* The way back stays in reach on a long pull request. */
+.sec:has(.vph) .bk{position:sticky;top:41px;z-index:3;background:var(--bg)}.sec:has(.vph) .bk:hover{background:var(--head)}
 </style>
 </head>
 <body>
@@ -731,14 +760,14 @@ function lit(text){let w=0;return text.replace(/([@#]"[^"]*"?|\S+)|(\s+)/g,(m,x)
  return c?`<mark style="--c:${c}">${esc(x)}</mark>`:esc(x)})}
 /* ---------- state ---------- */
 /* The groups that start open. */
-const OPEN=Object.fromEntries(['topics','subs','places','meld','t-late','t-now','t-later','t-up','procs'].map(k=>['g-'+k,1]));
+const OPEN=Object.fromEntries(['topics','subs','meld','t-late','t-now','t-later','t-up','procs'].map(k=>['g-'+k,1]));
 const S={draft:{},sent:{},replying:null,tp:'session',scn:'busy',theme:0,w:400,open:1,sel:'pay',x:{'pay:tp-2':1,'idx:tp-0':1,...OPEN},tile:null,tab:'today',tasks:T0(),reads:{'38:3':1,'38:5':1,'37:0':1,'37:2':1,'36:0':1,'36:1':1,'36:2':1,'35:0':1,'35:1':1},wk:null,pin:{},warm:'4h',by:'cpu',nt:null,ed:null,pop:null,set:null,rules:{block:['timed','recurring from 08:00','#Admin p1 from 09:00'],except:['@info','@flexible outside sun']},paused:0,toast:null,solved:{},rq:RQ0(),cache:41*60+18,bf:''};
 const ST={work:['var(--good)','Working'],wait:['var(--warn)','Needs you'],idle:['var(--mut)','Idle']};
 const agents=()=>S.scn=='first'?[]:Object.entries(AG).map(([k,a])=>{if(S.scn=='quiet')return[k,{...a,state:'idle',now:'Idle',subs:[],topics:a.topics.filter(t=>t[1]!='awaiting'),places:a.places.map(p=>p.ck?{...p,ck:'ok',t:'4m 12s',jobs:p.jobs.map(j=>[j[0],'ok',j[2]||'2m 05s'])}:p)}];if(k=='idx'&&S.solved.ask)return[k,{...a,state:'work',now:'Edit',since:'2s'}];return[k,a]});
 const ord={wait:0,work:1,idle:2};
 /* What waits in a session, by kind, as Needs you lists it: words and count. */
 const waits=k=>{if(S.scn!='busy')return[];const ws=AG[k].pj,n=(v,one,many=one+'s',bad)=>+v?[[`${+v} ${v==1?one:many}`,bad]]:[];
- return[...n(k=='idx'&&!S.solved.ask,'question'),...n(S.rq.filter(r=>r.ws==ws).length,'approval'),...n(k=='idx'&&!S.solved.lint,'failed check','failed checks',1),...n(k=='pay'&&!S.solved.word,'topic awaiting you','topics awaiting you')]};
+ return[...n(k=='idx'&&!S.solved.ask,'question'),...n(S.rq.filter(r=>r.ws==ws).length,'approval'),...n((k=='idx'&&!S.solved.lint)||k=='pay','failed check','failed checks',1),...n(k=='pay'&&!S.solved.word,'topic awaiting you','topics awaiting you')]};
 /* Idle comes last: while something waits in a session that ended its turn, it needs the person. */
 const stOf=([k,a])=>a.state=='idle'&&waits(k).length?'wait':a.state;
 const cur=()=>{const l=agents();return l.find(a=>a[0]==S.sel)||l[0]};
@@ -761,7 +790,8 @@ const G=(k,n,c,sum,body,s)=>`<div class="g" data-s="${s||k}">${X('g-'+k,`<b>${n}
 /* ---------- needs you ---------- */
 function needs(){if(S.scn!='busy')return[];const o=[];
  if(!S.solved.ask)o.push(['user','--warn','Which languages should the index cover?','search-index, asked 4 min ago','Answer','ask']);
- if(!S.solved.lint)o.push(['x','--bad','Lint failed on #66','search-index, 2 min ago','Open run','lint']);
+ if(!S.solved.lint)o.push(['x','--bad','Lint failed on #66','search-index, 2 min ago','See why','lint']);
+ o.push(['x','--bad','End-to-end failed on #128','storefront, 6 min ago','See why','e2e']);
  if(!S.solved.word)o.push(['user','--warn','Wording of the payment step','2 answers awaited · storefront','Answer','word']);
  const bt=S.tasks.filter(t=>isB(t)&&!t.done),lt=S.tasks.filter(t=>t.d<0&&t.d!=null&&!t.done&&!isB(t));
  if(bt.length==1)o.push(['lock','--warn',bt[0].t,'Blocks your prompts','Done','task-'+bt[0].id]);
@@ -805,17 +835,6 @@ function files(p,K){const cap=(all,k)=>all.length>MANY+2&&!S.x[k]?all.slice(0,MA
  const of=(...sts)=>sts.flatMap(st=>p.fs[st].map(f=>[f,st]));
  return`<div class="fls">${group('Staged Changes',of(0),K+'sg')}${group('Changes',of(1,2),K+'ch')}</div>`}
 const where=p=>p.br?`${ic('git-branch',13)}<span class="el">${p.br}</span>`:`<span class="el">${p.dir}</span>`;
-const ckTag=p=>{const done=p.jobs.filter(j=>j[1]=='ok').length;return tag((p.ck=='run'?'<i class="sp" style="width:9px;height:9px;color:inherit"></i>':'')+(p.ck=='run'?`${done} of ${p.jobs.length}`:CK[p.ck][1]),CK[p.ck][0])};
-function forge(p,K){if(!p.br)return'';const[pc,pi]=p.pr?PRS[p.pr[1]]:[];
- return p.pr?`<button class="row" data-a="ext" data-f="${K}pr" aria-label="Open pull request ${p.pr[0]}">${ic(pi,14)}<span>Pull request</span><span class="v"><b>${p.pr[0]}</b>${tag(p.pr[1],pc)}<span class="mu el">into ${p.pr[2]}</span><span class="mu">${ic('external-link',13)}</span></span></button>`
- +X(K+'ck',`${ic('list-checks',14)}<span>Checks</span><span class="v">${ckTag(p)}<span class="mu">${p.ck=='bad'?p.jobs.find(j=>j[1]=='bad')[0]:p.t}</span>${chev}</span>`,`<div class="det"><ul class="st">${p.jobs.map(j=>`<li>${JI[j[1]]}${j[0]}<span>${j[2]||'Waiting'}</span></li>`).join('')}</ul><button class="b" style="margin-top:8px" data-a="ext" data-f="${K}run">${ic('external-link',13)}Open the run</button></div>`)
- :`<div class="row">${ic('git-pull-request',14)}<span>Pull request</span><span class="v mu">None for this branch</span></div>`}
-/* The main place, whole. Its counts sit on the row that unfolds to the files. */
-function place(p,K){const n=p.fs.flat().length;
- return`<div class="pl"><div class="plh">${ic('folder',14)}<b class="el">${p.n}</b>${tag('current','var(--ac)')}</div><div class="plb">${where(p)}</div>
- ${n?X(K+'fs',`${ic('file-text',14)}<span>Changes</span><span class="v">${counts(p)}${chev}</span>`,files(p,K)):`<div class="row">${ic('file-text',14)}<span>Changes</span><span class="v mu">None</span></div>`}${forge(p,K)}</div>`}
-/* Another place: two lines that unfold to its files, its rows, and to leaving it. */
-const other=(p,K)=>`<div class="pl oth1">${X(K+'o',`<span class="l1">${ic('folder',14)}<b class="el">${p.n}</b>${p.fw?`<span class="gc mu">${p.fw.length} written</span>`:counts(p)}${chev}</span><span class="l2">${where(p)}<span class="st2">${p.pr?`<span>${p.pr[0]}</span>${tag(p.pr[1],PRS[p.pr[1]][0])}`:''}${p.ck?ckTag(p):''}</span></span>`,`<div>${files(p,K)}${forge(p,K)}<button class="row lv" data-a="unf" data-f="${K}uf" aria-label="Stop following ${p.n}">${ic('x',14)}<span>Stop following</span></button></div>`,'osm')}</div>`;
 /* Every temporary folder in one line: the files written there, which open as plain text. `un`: folders written in by a command that named no file. */
 const temps=(t,K)=>X(K+'tmp',`Temporary files<span class="n">${t.fs.length}</span>${chev}`,`<div class="more"><div class="fls">${t.fs.map(f=>{const[n,d]=cut(f);return`<button class="fl" data-a="file" data-say="Opens as text: ${n}" data-f="${K}tmp-${f}" aria-label="${n}, temporary. Opens as plain text" ${tip(f)}>${inFile(n,d)}</button>`}).join('')}${t.un.map(d=>`<div class="fl mu">${ic('folder',13)}<span class="el">Other files in ${d}</span></div>`).join('')}</div></div>`,'fin');
 function detail(k,a){const pin=S.pin[k],mod=pin||a.model,K=k+':';
@@ -834,8 +853,6 @@ function detail(k,a){const pin=S.pin[k],mod=pin||a.model,K=k+':';
  const aw=a.topics.filter((t,i)=>t[1]=='awaiting'&&!S.sent[K+'tp-'+i]).length,await_=aw?`<span style="color:var(--warn)">${aw} awaiting you</span>`:'';
  const tops=`${open.map(row).join('')}${fin.length?X(K+'fin',`Done<span class="n">${fin.length}</span>${chev}`,`<div class="more">${fin.map(row).join('')}</div>`,'fin'):''}`;
  const subs=a.subs.length?`${a.subs.map((s,i)=>X(K+'sb-'+i,`<i class="sp" style="color:var(--good)"></i><span class="el">${s[0]}</span><span class="v">${s[1].split(' ')[0]} · ${s[2]}${chev}</span>`,`<div class="det"><p>${s[5]}</p><p class="mu">Running for ${s[3]}, ${s[4]} tokens</p></div>`)).join('')}`:'';
- const[m0,...ot]=a.places;
- const pl=`${place(m0,K+'0-')}${ot.length?X(K+'ot',`Also worked in<span class="n">${ot.length}</span><span class="el" style="font-weight:450">${ot.map(p=>p.n).join(', ')}</span>${chev}`,`<div class="more oth">${ot.map((p,i)=>other(p,`${K}${i+1}-`)).join('')}</div>`,'fin'):''}${a.tmp?temps(a.tmp,K):''}`;
  const cs=S.cache,wm={off:0,'30m':30,'4h':240,'24h':1440,always:-1}[S.warm],till=wm<0?'until you turn it off':`until ${mm((NOW-2+wm)%1440)}${wm>=1440?' tomorrow':''}`,left=`<b class="cd">${Math.floor(cs/60)}:${String(cs%60).padStart(2,'0')}</b>`;
  const cache=X(K+'cache',`${ic('flame',15)}<span>Prompt cache</span><span class="v">${wm?`<b>Warm ${wm<0?'with no limit':till}</b>`:`Expires in ${left}`}${chev}</span>`,`<div class="det"><div class="kv">Expires in<span>${left} of 1h</span></div><div class="mtr" style="--c:var(--good);margin:4px 0 12px"><i style="width:${cs/36}%"></i></div><p class="mu" style="margin-bottom:5px">Keep it warm after your last message for</p>${seg([['off','Off'],['30m','30 min'],['4h','4 h'],['24h','24 h'],['always','Always']],S.warm,'warm','Keep the cache warm for')}<p style="margin-top:8px">${wm?`Kept warm ${till}. Each message you send moves this forward.`:'Not kept warm.'}</p></div>`);
  const use=X(K+'use',`${ic('gauge',15)}<span>Usage</span><span class="v"><b>${a.cost}</b>${a.total} tokens${chev}</span>`,`<div class="det"><div class="fa">${a.use.map(u=>`<div>${u[0]}<b>${u[1]}</b></div>`).join('')}</div><p class="mu" style="margin-top:8px">Since the session started, at API prices. Cache reads count again at each request.</p></div>`);
@@ -844,9 +861,7 @@ function detail(k,a){const pin=S.pin[k],mod=pin||a.model,K=k+':';
  const ep=a.epic,li=a.link,sent=S.tasks.filter(t=>t.to==a.title&&!t.done);
  const link=(ep?X(K+'epic',`${ic('layers',15)}<span><b class="el">${ep[1]}</b><small>Epic ${ep[0]} · ${ep[2].filter(s=>s[2]=='ok').length} of ${ep[2].length} done</small></span>${chev}`,`<div class="det eps">${ep[2].map((s,n)=>`<button class="op" data-a="ext" data-f="sub-${n}">${JI[s[2]]}<span class="el">${s[0]}<small>${s[1]}</small></span><span class="e">${{ok:'Done',run:'In progress',wait:'To do'}[s[2]]}</span></button>`).join('')}</div>`,'wo'):li?`<a class="wo" href="#session" data-a="ext" data-f="lk-${k}">${ic('circle-dot',15)}<span><b class="el">${li[1]}</b><small>Issue ${li[0]}</small></span>${ic('external-link',13)}</a>`:'')
  +sent.map(t=>`<button class="wo" data-to="tasks" data-f="snt-${t.id}">${ic('list-checks',15)}<span><b class="el">${esc(t.t)}</b><small>Task you sent</small></span>${ic('chevron-right',14)}</button>`).join('');
- const c0=m0.ck&&CK[m0.ck],ckt=m0.ck?(m0.ck=='run'?`${(m0.jobs||[]).filter(j=>j[1]=='ok').length} of ${m0.jobs.length}`:c0[1]):'None';
- const prs=m0.pr?`${m0.pr[0]}${tag(ckt,c0[0])}`:m0.br;
- return`<div class="eng" data-s="engine">${link}${model}${ctx}</div>${G('topics','Topics',open.length,await_,tops)}${subs?G('subs','Subagents',a.subs.length,S.x['g-subs']?'':'Running',subs):''}${G('places','Workspace',null,S.x['g-places']?'':prs,pl)}${G('meld','Cost and cache',null,S.x['g-meld']?'':`${a.cost}`,cache+use+res)}`}
+ return`<div class="eng" data-s="engine">${link}${model}${ctx}</div>${work(k,a).join('')}${G('topics','Topics',open.length,await_,tops)}${subs?G('subs','Subagents',a.subs.length,S.x['g-subs']?'':'Running',subs):''}${G('meld','Cost and cache',null,S.x['g-meld']?'':`${a.cost}`,cache+use+res)}`}
 
 /* ---------- tasks ---------- */
 const DATE=d=>new Date(Date.UTC(2026,8,16+d));
@@ -928,13 +943,78 @@ agent(){if(S.pop.ws)return newWs();const op=(val,i,n,s,c='')=>`<button class="op
 const AGENTS=['Claude','Claude Agent Teams'];
 const newWs=()=>`<button class="op bk2" data-set="w:">${ic('chevron-left',14)}<span>New workspace</span></button><hr><h5>Agent</h5>${AGENTS.map(n=>`<button class="op" data-set="w:${n}" aria-current="${S.pop.ws==n}">${ic('bot',14)}<span>${n}</span>${S.pop.ws==n?ic('check',14,2.2):''}</button>`).join('')}<hr><h5>Create in</h5>${['storefront','price-library','search-index','docs-site'].map(p=>`<button class="op" data-set="s:a new workspace of ${p}">${ic('folder',14)}<span>${p}</span></button>`).join('')}`;
 const popTask=()=>{const t=S.pop.to;return t=='new'?S.nt&&parsed():t=='ed'?S.ed&&parsed(S.ed):S.tasks.find(x=>x.id==t)};
+/* ---------- the pull requests of a session: invented data, its rows, and the view of one ---------- */
+P['git-commit']='<circle cx="12" cy="12" r="3"/><path d="M3 12h6"/><path d="M15 12h6"/>';
+const E2E=[['m','Running 48 tests using 4 workers'],['','  46 passed, 1 skipped'],['e','  1) tests/e2e/payment.spec.ts:48 › shows the three parts of the total'],['',''],['e','    Error: expect(locator).toHaveCount(expected)'],['','    Locator:  getByTestId("payment-part")'],['','    Expected: 3'],['','    Received: 2'],['',''],['','      47 |   await page.getByLabel("Pay in 3 parts").check()'],['e','    > 48 |   await expect(page.getByTestId("payment-part")).toHaveCount(3)'],['','      49 |   await expect(page.getByTestId("total")).toHaveText("€90.00")'],['',''],['e','  1 failed'],['e','Error: Process completed with exit code 1.']];
+const LINT=[['m','> eslint src --max-warnings 0'],['',''],['','/src/index/languages.ts'],['e',"  12:7  error  'fallback' is assigned a value but never used  no-unused-vars"],['',''],['e','✖ 1 problem (1 error, 0 warnings)'],['e','Error: Process completed with exit code 1.']];
+const PULLS={
+ 128:{n:'#128',t:'Pay in three parts',r:'storefront',h:'GitHub',br:'pay-in-three-parts',st:'Open',age:'Opened 2 h ago',up:'Updated 6 min ago',ck:'bad',ws:1,
+  d:['The customer can split an order in three payments: the first today, the two others a month apart.','When the total does not divide by three, the last part takes the rounding.'],
+  more:'<h3>What changes</h3><ul><li>A new choice on the payment step, off by default.</li><li><code>splitAmount</code> replaces the old split of orders.</li><li>A refund gives back the parts already paid, and cancels the others.</li></ul><h3>How to check it</h3><p>Order for €100.00, choose three parts: €33.33, €33.33 and €33.34.</p>',
+  jobs:[['End-to-end','bad','3m 52s',{an:[['Expected 3 payment parts, received 2','tests/e2e/payment.spec.ts',48]],step:'Run the end-to-end tests',tot:'1,835',log:E2E}],['Lint','ok','22s'],['Unit tests','ok','1m 31s'],['Windows build','ok','4m 06s']],
+  cm:[['a41f9c2','Refund the parts already paid','6 min ago','Refunding an order in parts gives back what was paid, then cancels the parts to come.'],['7be03d1','Give the rounding to the last part','41 min ago','The three parts always add up to the total of the order.'],['e92c5fa','Add the choice to the payment step','1 h ago',''],['3d10b77','Add the schedule of an order','2 h ago','']],
+  fs:[['+','src/cart/schedule.ts',94,0],['+','src/cart/schedule.test.ts',121,0],['','src/checkout/PaymentStep.tsx',58,17],['','src/checkout/payment-step.css',22,4],['','src/orders/refund.ts',47,12],['>','src/orders/instalments.ts',9,3],['-','src/orders/legacy-split.ts',0,60],['+','tests/e2e/payment.spec.ts',61,0]]},
+ 131:{n:'#131',t:'Accept an address without a postcode',r:'storefront',h:'GitHub',br:'address-postcode',st:'Open',age:'Opened 38 min ago',up:'Updated 4 min ago',ck:'run',ws:1,d:['The address form crashed when the postcode was empty, which some countries allow.'],more:'',
+  jobs:[['End-to-end','run','3m 10s'],['Windows build','wait',''],['Lint','ok','22s'],['Unit tests','ok','1m 31s']],cm:[['c08d4e1','Accept an empty postcode','38 min ago','']],fs:[['','src/address/form.ts',11,3],['','src/address/form.test.ts',26,0]]},
+ 2187:{n:'!2187',t:'Print the instalments on the invoice',r:'billing-api',h:'Azure DevOps',br:'invoice-instalments',st:'Open',age:'Opened 1 h ago',up:'Updated 52 min ago',ck:'ok',ws:1,az:1,d:['The invoice lists the three payments with their dates.'],more:'',
+  jobs:[['Build','ok','2m 14s'],['Contract tests','ok','48s']],cm:[['5f2ab90','List the payments under the total','52 min ago',''],['1c77e04','Read the schedule of the order','1 h ago','']],fs:[['','Invoices/InvoiceRenderer.cs'],['+','Invoices/InstalmentTable.cs'],['','Invoices.Tests/InvoiceRendererTests.cs']]},
+ 47:{n:'#47',t:'Split a price into parts',r:'price-library',h:'GitHub',br:'pay-in-three-parts',st:'Draft',age:'Opened yesterday',up:'Updated 3 h ago',ck:'ok',ws:1,d:['Adds splitAmount, which divides a price without losing a cent.'],more:'',
+  jobs:[['Unit tests','ok','40s']],cm:[['90be1f3','Split a price into parts','yesterday','']],fs:[['','src/split.ts',38,6],['+','src/split.test.ts',72,0]]},
+ 125:{n:'#125',t:'Round prices the same way in the cart',r:'storefront',h:'GitHub',br:'cart-rounding',st:'Merged',age:'Merged yesterday',up:'',ck:'ok',ws:0,d:['The cart and the invoice now round a price the same way.'],more:'',
+  jobs:[['Lint','ok','21s'],['Unit tests','ok','1m 28s']],cm:[['b6610da','Share the rounding of a price','yesterday','']],fs:[['','src/cart/rounding.ts',14,31]]},
+ 66:{n:'#66',t:'Index the archived products',r:'search-index',h:'GitHub',br:'archived-products',st:'Open',age:'Opened 20 min ago',up:'Updated 2 min ago',ck:'bad',ws:1,d:['Archived products can be found again, after the ones on sale.'],more:'',
+  jobs:[['Lint','bad','14s',{an:[["'fallback' is assigned a value but never used",'src/index/languages.ts',12]],step:'Run the linter',tot:'14',log:LINT}],['Unit tests','ok','58s']],cm:[['d2e8c15','Index the archived products','20 min ago','']],fs:[['','src/index/build.ts',44,9],['+','src/index/languages.ts',31,0]]}};
+/* What each session holds: its pull requests, those merged, and the folders with work in none of them. */
+const HOLDS={pay:{prs:[128,131,2187,47],old:[125],left:[{n:'storefront',br:'pay-in-three-parts',cur:1,fs:[['src/orders/refund.ts'],['src/checkout/PaymentStep.tsx'],['+src/cart/rounding.ts']]},{n:'shop-dotfiles',br:'main',at:'none',fs:[[],['git/ignore'],[]]},{n:'notes',dir:'/home/me/notes',at:'none',fw:['payment-wording.md','fees.md']}]},
+ idx:{prs:[66],old:[],left:[]},doc:{prs:[],old:[],left:[]}};
+S.pr=null;
+Object.assign(S.x,{'pay:pr128':1,'pay:pr128-j0':1,'P128-j0':1,'P66-j0':1,'v-ck':1,'v-ds':1,'v-fs':1,'v-cm':1,'g-prs':1,'g-left':1});
+PRS.Merged=['var(--s2)','git-merge'];
+
+/* In the quiet situation every check passed. */
+const pull=id=>S.scn=='quiet'?{...PULLS[id],ck:'ok',jobs:PULLS[id].jobs.map(j=>[j[0],'ok',j[2]||'2m 05s'])}:PULLS[id];
+
+/* ---------- pieces shared by the preview and the view ---------- */
+const lines=(a,m)=>`<span class="lc">${a?`<span class="plus">+${a}</span>`:""}${m?`<span class="minus">−${m}</span>`:""}</span>`;
+const totals=p=>p.az?'':lines(p.fs.reduce((s,f)=>s+f[2],0),p.fs.reduce((s,f)=>s+f[3],0));
+const many=(n,w)=>`${n} ${w}${n>1?'s':''}`;
+const revu=p=>p.ws?`Shows ${p.r} with Source Control open`:`Opens the files on ${p.h}`;
+const ckWord=p=>{const bad=p.jobs.filter(j=>j[1]=='bad').length,ok=p.jobs.filter(j=>j[1]=='ok').length;return tag((p.ck=='run'?'<i class="sp" style="width:9px;height:9px;color:inherit"></i>':'')+(bad?`${bad} failed`:p.ck=='run'?`${ok} of ${p.jobs.length}`:'Passed'),CK[p.ck][0])};
+/* A failed check, short. The preview gives the errors the forge reports; the view adds the end of the step that failed. The rest is one press away. */
+const shortLog=(l,K,id)=>`<div class="jl">${l.an.map((a,i)=>`<button class="an" data-a="file" data-say="Opens ${cut(a[1])[0]} at line ${a[2]}" data-f="${K}an${i}"><b>${esc(a[0])}</b><small>${ic('file-text',12)}<span class="el">${a[1]}:${a[2]}</span></small></button>`).join('')}${id?`<div class="bts"><button class="b" data-a="plog" data-k="${id}" data-f="${K}log">Show the log</button><button class="b q" data-a="ext" data-f="${K}run">${ic('external-link',13)}Open the run</button></div></div>`:`<div class="lgh"><span class="el">${l.step}</span><span>last ${l.log.length} of ${l.tot} lines</span></div><pre class="log" tabindex="0" aria-label="End of the log">${l.log.map(([c,t])=>c?`<span class="${c}">${esc(t)}</span>`:esc(t)).join('\n')}</pre><div class="bts"><button class="b" data-a="file" data-say="Opens the whole log as text" data-f="${K}full">${ic('file-text',13)}Full log</button><button class="b q" data-a="ext" data-f="${K}run">${ic('external-link',13)}Open the run</button></div></div>`}`;
+const jobs=(p,K,id)=>`<div class="cks">${p.jobs.map((j,i)=>j[3]?X(`${K}-j${i}`,`${JI[j[1]]}<b class="el" style="font-weight:600">${j[0]}</b><span class="tm">Failed after ${j[2]}</span>${chev}`,shortLog(j[3],`${K}-j${i}`,id),'jb'):`<div class="jb">${JI[j[1]]}<span class="el">${j[0]}</span><span class="mu">${j[2]||'Waiting'}</span></div>`).join('')}</div>`;
+
+/* ---------- the Session view ---------- */
+const prRow=(id,k)=>{const p=pull(id),K=`${k}:pr${id}`,[c,i]=PRS[p.st];
+ return X(K,`${ic(i,15)}<span><b>${p.t}</b><small>${p.r} ${p.n} · ${p.st}</small></span>${p.st=='Merged'?'<span></span>':ckWord(p)}${chev}`,
+ `<div class="det pvw"><p class="ds2">${p.d.join(' ')}</p><div class="fac"><span>${many(p.cm.length,'commit')}</span><span>${many(p.fs.length,'file')}</span>${totals(p)}</div>${jobs(p,K,id)}<div class="bts"><button class="b pri" data-a="pgo" data-k="${id}" data-f="${K}pg">Details</button>${p.ws?`<button class="b" data-a="file" data-say="${revu(p)}" data-f="${K}rv">Review changes</button>`:''}<button class="ib" data-a="ext" data-f="${K}web" aria-label="Open ${p.n} on ${p.h}" ${tip('Open on '+p.h)}>${ic('external-link',14)}</button></div></div>`,'tp prw',`style="--c:${c}"`)};
+const leftRow=(p,i,k)=>{const K=`${k}:lf${i}`;
+ return X(K,`<span class="l1">${ic('folder',14)}<b class="el">${p.n}</b>${p.cur?tag('current','var(--ac)'):''}${p.fw?`<span class="gc mu">${p.fw.length} written</span>`:counts(p)}${chev}</span><span class="l2">${where(p)}</span>`,`<div class="unf">${files(p,K)}</div>`,'osm')};
+function work(k,a){const H=HOLDS[k],bad=H.prs.filter(i=>pull(i).ck=='bad').length;
+ const merged=H.old.length?X(k+':old',`Merged<span class="n">${H.old.length}</span>${chev}`,`<div class="more">${H.old.map(i=>prRow(i,k)).join('')}</div>`,'fin'):'';
+ const sum=S.x['g-prs']||!bad?'':`<span style="color:var(--bad)">${many(bad,'check')} failed</span>`;
+ return[G('prs','Pull requests',H.prs.length,sum,H.prs.map(i=>prRow(i,k)).join('')+merged||'<div class="none">None yet</div>'),
+  H.left.length||a.tmp?G('left','Local changes',H.left.length||null,'',H.left.map((p,i)=>leftRow(p,i,k)).join('')+(a.tmp?temps(a.tmp,k+':'):'')):''];}
+
+/* ---------- a pull request, in the place of the session ---------- */
+const sect=(k,n,c,sum,body,cls='')=>X('v-'+k,`<b>${n}</b>${c!=null?`<span class="n">${c}</span>`:''}<span class="sum">${sum||''}</span>${chev}`,`<div class="vsb ${cls}">${body}</div>`,'vsh');
+const vDesc=p=>`<div class="dsc">${p.d.map(x=>`<p>${x}</p>`).join('')}${p.more}</div>`;
+const vFiles=p=>p.fs.map(([m,f,a,b])=>{const[n,d]=cut(f),[l,w,c]=KIND[m];return`<button class="fl${m=='-'?' gone':''}" data-a="file" data-say="${revu(p)}" data-f="P${f}" ${tip(f)} aria-label="${n}, ${w}. ${revu(p)}">${inFile(n,d,c,`${a==null?'':lines(a,b)}<b class="lt"${c?` style="color:var(${c})"`:''}>${l}</b>`)}</button>`}).join('');
+const vCommits=(p,id)=>p.cm.map((c,i)=>X(`P${id}-c${i}`,`${ic('git-commit',14)}<span class="el">${c[1]}</span><small>${c[2]}</small>${chev}`,`<div class="cmd">${c[3]?`<p>${c[3]}</p>`:''}<p class="mu"><code>${c[0]}</code></p><div class="bts">${p.ws?`<button class="b" data-a="file" data-say="${revu(p)}" data-f="Pc${i}r">Review changes</button>`:''}<button class="b q" data-a="ext" data-f="Pc${i}w">${ic('external-link',13)}Open on ${p.h}</button></div></div>`,'cmt')).join('');
+function vPull(){const id=S.pr,p=pull(id),[c,i]=PRS[p.st],K='P'+id;
+ const ck=sect('ck','Checks',p.jobs.length,ckWord(p),jobs(p,K),'ck0'),rest=sect('ds','Description',null,'',vDesc(p))+sect('fs','Files',p.fs.length,totals(p),(p.ws?'':`<div class="nws">The workspace of this branch is gone: its files open on ${p.h}.</div>`)+vFiles(p),'fl0')+sect('cm','Commits',p.cm.length,'',vCommits(p,id),'cm0');
+ return`<button class="bk" data-a="pback" data-f="pback" aria-label="Back to the session">${ic('chevron-right',14)}All pull requests</button><header class="vph"><h1>${p.t}</h1><div class="mt">${tag(ic(i,12)+p.st,c)}<span>${p.r} ${p.n}</span><span>${p.up||p.age}</span></div><div class="mt"><span>${ic('git-branch',13)}<span class="el">${p.br} into main</span></span></div><div class="bts">${p.ws?`<button class="b pri" data-a="file" data-say="${revu(p)}" data-f="Prv">Review changes</button>`:''}<button class="b" data-a="ext" data-f="Pweb">${ic('external-link',13)}Open on ${p.h}</button></div></header>${p.ck=='bad'?ck+rest:rest+ck}<div class="end"></div>`}
+const vList=V.session;V.session=()=>S.pr?vPull():vList();
+
 /* ---------- review page: every part of the panel, one click away ---------- */
 const PARTS=[
  ['Requests for approval','What to read first, then approve, correct or refuse.','rq'],
  ['What waits for the person','With the button that settles it.','need'],
+ ['Pull requests','Each unfolds to a preview, with why a check failed. The merged ones are folded.','prs'],
+ ['One pull request','In the place of the session: checks, description, files, commits.','pull'],
  ['Topics','What each one asks or waits on, and the reply.','topics'],
  ['Subagents','Model, effort and why.','subs'],
- ['Workspace','Branch, changed files, pull request and each check. Then the other places, and the temporary files.','places'],
+ ['Local changes','The folders with work in no pull request, then the temporary files.','left'],
  ['Model choice','Why this model, its effort, the last picks.','engine'],
  ['Context and compactions','What fills it, and each compaction: who asked, what it freed, what it was told to keep.','ctx'],
  ['Cost and cache','And how long to keep the cache warm.','meld'],
@@ -1027,9 +1107,9 @@ $('orca').addEventListener('click',e=>{const s=e.target.closest('[data-set]');if
  if(S.x.pick&&!e.target.closest('.sel')){if(!b)return toggle(qs('[data-x=pick]'));S.x.pick=0}
  if(!b){if(S.nt&&!S.nt.t.trim()&&!e.target.closest('.cmp')){S.nt=null;draw()}return}const d=b.dataset;if(b.tagName=='A')e.preventDefault();
  if(d.o!=null)S.open=+d.o;else if(d.x||d.tile)return toggle(b);
- else if(d.ag){S.sel=d.ag;S.x.pick=0;toast('Shows its terminal')}
+ else if(d.ag){S.sel=d.ag;S.pr=null;S.x.pick=0;toast('Shows its terminal')}
  else if(d.warm)S.warm=d.warm;else if(d.pin){const[k,m]=d.pin.split('|');S.pin[k]=m}else if(d.done)finish(d.done);else if(d.art){S.reads[d.art]=1;toast('Opens the article in the browser')}else if(d.wk!=null){const was=S.wk;S.wk=d.wk===''?null:+d.wk;draw();$('scroll').scrollTop=0;qs(`#orca [data-f="wk-${S.wk==null?WEEKS[was].w:'back'}"]`)?.focus({preventScroll:true});return}else if(d.tp){S.tp=d.tp;ctl()}else if(d.goto){const x=agents().find(([,g])=>g.title==d.goto);if(x){S.sel=x[0];S.tp='session'}else toast('Shows it in Orca')}else if(d.to){S.tp=d.to}else if(d.lk)toast(d.lk=='file'?"Opens in Orca's editor":"Opens in Orca's browser");else if(d.rq){const[id,v]=d.rq.split('|'),r=S.rq.find(r=>r.id==id);if(v=='fix'){openReply('rq-'+id);return}S.rq=S.rq.filter(x=>x!=r);toast(`${v=='ok'?'Approved':'Refused'}: ${r.a}`)}else if(d.reply){openReply(d.reply);return}else if(d.send){sendReply(d.send);return}else if(d.tab){S.tab=d.tab;draw();$('scroll').scrollTop=0;return}else if(d.by)S.by=d.by;
- else if(d.need){if(d.need=='ask'){S.sel='idx';S.solved.ask=1;toast('Shows the terminal of search-index')}else if(d.need=='word'){S.sel='pay';S.solved.word=1;S.tp='session';S.x['pay:tp-2']=1;S.x['g-topics']=1;openReply('pay:tp-2');show('topics','[data-rp="pay:tp-2"]');return}else if(d.need=='lint')toast('Opens the run in the browser');else if(d.need=='tasks'){S.tab='today';S.tp='tasks';S.x['g-t-late']=S.x['g-t-now']=1;draw();show('tasks');return}else finish(d.need.slice(5))}
+ else if(d.need){if(d.need=='ask'){S.sel='idx';S.solved.ask=1;toast('Shows the terminal of search-index')}else if(d.need=='word'){S.sel='pay';S.solved.word=1;S.tp='session';S.x['pay:tp-2']=1;S.x['g-topics']=1;openReply('pay:tp-2');show('topics','[data-rp="pay:tp-2"]');return}else if(d.need=='lint'||d.need=='e2e'){see(d.need=='lint'?66:128);return}else if(d.need=='tasks'){S.tab='today';S.tp='tasks';S.x['g-t-late']=S.x['g-t-now']=1;draw();show('tasks');return}else finish(d.need.slice(5))}
  else if(d.del){const[k,i]=d.del.split(':');S.set[k].splice(i,1)}else if(d.add){S.set[d.add].push('');draw();$(`r-${d.add}-${S.set[d.add].length-1}`).focus();return}
  else if(d.a)return edits(()=>A[d.a]?.(d));else return;draw()});
 const openReply=k=>{S.replying=k;draw();qs(`#orca [data-rp="${k}"]`)?.focus({preventScroll:true})},closeReply=k=>{S.replying=null;S.draft[k]='';draw();qs(`#orca [data-reply="${k}"]`)?.focus({preventScroll:true})};
@@ -1071,17 +1151,26 @@ let tt;const tipOn=e=>{const t=e.target.closest?.('[data-tip]');clearTimeout(tt)
 $('orca').addEventListener('pointerover',tipOn);$('orca').addEventListener('focusin',e=>{if(e.target.matches(':focus-visible'))tipOn(e)});
 $('scroll').addEventListener('scroll',()=>{hideTip();if(S.pop){S.pop=null;draw()}},{passive:true});
 
+/* ---------- a pull request: in and back ---------- */
+/* Going in starts at the top, under the tabs; coming back restores the list as it was, with the focus on the row left. */
+let was=0;
+Object.assign(A,{pgo(d){was=$('scroll').scrollTop;S.pr=+d.k;setTimeout(()=>{$('scroll').scrollTop=$('need').offsetHeight;qs('#orca [data-f=pback]')?.focus({preventScroll:true})})},plog(d){S.x['v-ck']=S.x[`P${d.k}-j0`]=1;A.pgo(d)},
+ pback(){const f=`x-${S.sel}:pr${S.pr}`;S.pr=null;setTimeout(()=>{$('scroll').scrollTop=was;qs(`#orca [data-f="${f}"]`)?.focus({preventScroll:true})})}});
+/* See why: the pull request, with its row open in the list behind it. */
+const see=id=>{S.tp='session';S.pr=null;S.sel=id==66?'idx':'pay';S.x['g-prs']=S.x[`${S.sel}:pr${id}`]=1;draw();A.pgo({k:id});draw()};
+$('orca').addEventListener('click',e=>{const t=e.target.closest('[data-tp]')?.dataset.tp;if(t=='session'&&S.tp==t&&S.pr){e.stopImmediatePropagation();A.pback();draw()}},true);
+
 /* ---------- review page ---------- */
 const CT=[['scn','Situation',[['busy','Busy'],['quiet','Quiet'],['first','First launch']]],['w','Width',[[340,'340'],[400,'400'],[520,'520']]]];
 const ctl=()=>{$('ctl').innerHTML=`<fieldset class="wide"><legend>Orca theme</legend><div class="ths">${THEMES.map(([n,m,o],i)=>{const t={...BASE[m],...o};return`<button data-c="theme:${i}" aria-pressed="${S.theme==i}"><i style="background:${t.background};--a:${t.foreground};--b:${t['muted-foreground']};--d:${accentOf(t,m)}"><u></u></i>${n}</button>`}).join('')}</div></fieldset>`+CT.map(([k,n,o])=>`<fieldset><legend>${n}</legend><div class="seg">${o.map(([v,l])=>`<button data-c="${k}:${v}" aria-pressed="${S[k]==v}">${l}</button>`).join('')}</div></fieldset>`).join('')};
-const reset=v=>{S.scn=v;S.solved={};S.rq=RQ0();S.draft={};S.sent={};S.replying=null;S.tasks=T0().filter(t=>v!='quiet'||!due(t)||t.at>NOW);S.set=S.pop=S.nt=S.ed=S.toast=null;S.open=1;S.sel='pay';S.tab='today'};
+const reset=v=>{S.scn=v;S.solved={};S.rq=RQ0();S.draft={};S.sent={};S.replying=null;S.tasks=T0().filter(t=>v!='quiet'||!due(t)||t.at>NOW);S.set=S.pop=S.nt=S.ed=S.pr=S.toast=null;S.open=1;S.sel='pay';S.tab='today'};
 qs('.notes').addEventListener('click',e=>{const b=e.target.closest('[data-c]');if(!b)return;const[k,v]=b.dataset.c.split(':');if(k=='scn')reset(v);else S[k]=isNaN(v)?v:+v;ctl();draw()});
 $('parts').innerHTML=PARTS.map(([t,p,k])=>`<li><div><b>${t}</b><p>${p}</p></div><button data-go="${k}" aria-label="Show: ${t}">Show</button></li>`).join('');
 qs('.notes').addEventListener('click',e=>{const k=e.target.closest('[data-go]')?.dataset.go;if(!k)return;
- S.set=S.pop=S.nt=S.ed=null;if(k=='first')reset('first');else if(S.scn!='busy')reset('busy');if(k=='need')S.solved={};if(k=='rq'){S.rq=RQ0();S.x['rq-r2']=1}S.open=k=='status'?0:1;
+ S.set=S.pop=S.nt=S.ed=S.pr=null;if(k=='first')reset('first');else if(S.scn!='busy')reset('busy');if(k=='need')S.solved={};if(k=='rq'){S.rq=RQ0();S.x['rq-r2']=1}S.open=k=='status'?0:1;
  const op=(...g)=>g.forEach(x=>S.x['g-'+x]=1),ses=(...g)=>{S.sel='pay';S.tp='session';op(...g)};
- const F={ctx(){ses();S.x['pay:ctx']=S.x['pay:cp-0']=1},engine(){ses();S.sel='idx';S.x['idx:mod']=1;S.x['idx:pk-0']=1},places(){ses('places');S.x['pay:0-fs']=S.x['pay:ot']=S.x['pay:3-o']=S.x['pay:tmp']=1},topics(){ses('topics')},subs(){ses('subs');S.x['pay:sb-0']=1},meld(){ses('meld');S.x['pay:cache']=1},tasks(){S.tp='tasks';S.tab='today';op('t-later');S.pop={k:'date',to:'3',a:'date-3'}},compose(){S.tp='tasks';S.nt={t:'Call the garage tomorrow 9:00 #Home p1',p:0,l:[],j:'Inbox',d:null}},machine(){S.tp='machine';S.tile='cpu'},procs(){S.tp='machine';op('procs')},reads(){S.tp='reads'},quotas(){S.x.q=1},coach(){S.tp='tasks';A.set()}};
- F[k]?.();const sk={compose:'tasks',ctx:'engine'}[k]??k,pop=S.pop;S.pop=null;ctl();draw();if(k=='rq'){show('need');return}if(k=='first')$('scroll').scrollTop=0;else if(k!='coach')show(sk,k=='tasks'?'[data-f="date-3"]':'');
+ const F={ctx(){ses();S.x['pay:ctx']=S.x['pay:cp-0']=1},engine(){ses();S.sel='idx';S.x['idx:mod']=1;S.x['idx:pk-0']=1},prs(){ses('prs');S.x['pay:pr128']=S.x['pay:pr128-j0']=S.x['pay:old']=1},pull(){see(128)},left(){ses('left');S.x['pay:lf0']=S.x['pay:tmp']=1},topics(){ses('topics')},subs(){ses('subs');S.x['pay:sb-0']=1},meld(){ses('meld');S.x['pay:cache']=1},tasks(){S.tp='tasks';S.tab='today';op('t-later');S.pop={k:'date',to:'3',a:'date-3'}},compose(){S.tp='tasks';S.nt={t:'Call the garage tomorrow 9:00 #Home p1',p:0,l:[],j:'Inbox',d:null}},machine(){S.tp='machine';S.tile='cpu'},procs(){S.tp='machine';op('procs')},reads(){S.tp='reads'},quotas(){S.x.q=1},coach(){S.tp='tasks';A.set()}};
+ F[k]?.();const sk={compose:'tasks',ctx:'engine'}[k]??k,pop=S.pop;S.pop=null;ctl();draw();if(k=='rq'){show('need');return}if(k=='pull')return;if(k=='first')$('scroll').scrollTop=0;else if(k!='coach')show(sk,k=='tasks'?'[data-f="date-3"]':'');
  if(innerWidth<=860)$('orca').scrollIntoView();if(pop)setTimeout(()=>{S.pop=pop;draw()},120)});
 function show(k,at){const el=qs(`#orca [data-s="${k}"]`);if(!el)return;const s=$('scroll'),a=at&&qs('#orca '+at)||el;if(s.contains(a))s.scrollTop+=a.getBoundingClientRect().top-s.getBoundingClientRect().top-(at?150:48);if(at)return;el.classList.add('hl');setTimeout(()=>el.classList.remove('hl'),1900)}
 

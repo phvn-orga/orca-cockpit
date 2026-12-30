@@ -1,13 +1,13 @@
 /* ---------- state ---------- */
 /* The groups that start open. */
-const OPEN=Object.fromEntries(['topics','subs','places','meld','t-late','t-now','t-later','t-up','procs'].map(k=>['g-'+k,1]));
+const OPEN=Object.fromEntries(['topics','subs','meld','t-late','t-now','t-later','t-up','procs'].map(k=>['g-'+k,1]));
 const S={draft:{},sent:{},replying:null,tp:'session',scn:'busy',theme:0,w:400,open:1,sel:'pay',x:{'pay:tp-2':1,'idx:tp-0':1,...OPEN},tile:null,tab:'today',tasks:T0(),reads:{'38:3':1,'38:5':1,'37:0':1,'37:2':1,'36:0':1,'36:1':1,'36:2':1,'35:0':1,'35:1':1},wk:null,pin:{},warm:'4h',by:'cpu',nt:null,ed:null,pop:null,set:null,rules:{block:['timed','recurring from 08:00','#Admin p1 from 09:00'],except:['@info','@flexible outside sun']},paused:0,toast:null,solved:{},rq:RQ0(),cache:41*60+18,bf:''};
 const ST={work:['var(--good)','Working'],wait:['var(--warn)','Needs you'],idle:['var(--mut)','Idle']};
 const agents=()=>S.scn=='first'?[]:Object.entries(AG).map(([k,a])=>{if(S.scn=='quiet')return[k,{...a,state:'idle',now:'Idle',subs:[],topics:a.topics.filter(t=>t[1]!='awaiting'),places:a.places.map(p=>p.ck?{...p,ck:'ok',t:'4m 12s',jobs:p.jobs.map(j=>[j[0],'ok',j[2]||'2m 05s'])}:p)}];if(k=='idx'&&S.solved.ask)return[k,{...a,state:'work',now:'Edit',since:'2s'}];return[k,a]});
 const ord={wait:0,work:1,idle:2};
 /* What waits in a session, by kind, as Needs you lists it: words and count. */
 const waits=k=>{if(S.scn!='busy')return[];const ws=AG[k].pj,n=(v,one,many=one+'s',bad)=>+v?[[`${+v} ${v==1?one:many}`,bad]]:[];
- return[...n(k=='idx'&&!S.solved.ask,'question'),...n(S.rq.filter(r=>r.ws==ws).length,'approval'),...n(k=='idx'&&!S.solved.lint,'failed check','failed checks',1),...n(k=='pay'&&!S.solved.word,'topic awaiting you','topics awaiting you')]};
+ return[...n(k=='idx'&&!S.solved.ask,'question'),...n(S.rq.filter(r=>r.ws==ws).length,'approval'),...n((k=='idx'&&!S.solved.lint)||k=='pay','failed check','failed checks',1),...n(k=='pay'&&!S.solved.word,'topic awaiting you','topics awaiting you')]};
 /* Idle comes last: while something waits in a session that ended its turn, it needs the person. */
 const stOf=([k,a])=>a.state=='idle'&&waits(k).length?'wait':a.state;
 const cur=()=>{const l=agents();return l.find(a=>a[0]==S.sel)||l[0]};
@@ -30,7 +30,8 @@ const G=(k,n,c,sum,body,s)=>`<div class="g" data-s="${s||k}">${X('g-'+k,`<b>${n}
 /* ---------- needs you ---------- */
 function needs(){if(S.scn!='busy')return[];const o=[];
  if(!S.solved.ask)o.push(['user','--warn','Which languages should the index cover?','search-index, asked 4 min ago','Answer','ask']);
- if(!S.solved.lint)o.push(['x','--bad','Lint failed on #66','search-index, 2 min ago','Open run','lint']);
+ if(!S.solved.lint)o.push(['x','--bad','Lint failed on #66','search-index, 2 min ago','See why','lint']);
+ o.push(['x','--bad','End-to-end failed on #128','storefront, 6 min ago','See why','e2e']);
  if(!S.solved.word)o.push(['user','--warn','Wording of the payment step','2 answers awaited · storefront','Answer','word']);
  const bt=S.tasks.filter(t=>isB(t)&&!t.done),lt=S.tasks.filter(t=>t.d<0&&t.d!=null&&!t.done&&!isB(t));
  if(bt.length==1)o.push(['lock','--warn',bt[0].t,'Blocks your prompts','Done','task-'+bt[0].id]);
@@ -74,17 +75,6 @@ function files(p,K){const cap=(all,k)=>all.length>MANY+2&&!S.x[k]?all.slice(0,MA
  const of=(...sts)=>sts.flatMap(st=>p.fs[st].map(f=>[f,st]));
  return`<div class="fls">${group('Staged Changes',of(0),K+'sg')}${group('Changes',of(1,2),K+'ch')}</div>`}
 const where=p=>p.br?`${ic('git-branch',13)}<span class="el">${p.br}</span>`:`<span class="el">${p.dir}</span>`;
-const ckTag=p=>{const done=p.jobs.filter(j=>j[1]=='ok').length;return tag((p.ck=='run'?'<i class="sp" style="width:9px;height:9px;color:inherit"></i>':'')+(p.ck=='run'?`${done} of ${p.jobs.length}`:CK[p.ck][1]),CK[p.ck][0])};
-function forge(p,K){if(!p.br)return'';const[pc,pi]=p.pr?PRS[p.pr[1]]:[];
- return p.pr?`<button class="row" data-a="ext" data-f="${K}pr" aria-label="Open pull request ${p.pr[0]}">${ic(pi,14)}<span>Pull request</span><span class="v"><b>${p.pr[0]}</b>${tag(p.pr[1],pc)}<span class="mu el">into ${p.pr[2]}</span><span class="mu">${ic('external-link',13)}</span></span></button>`
- +X(K+'ck',`${ic('list-checks',14)}<span>Checks</span><span class="v">${ckTag(p)}<span class="mu">${p.ck=='bad'?p.jobs.find(j=>j[1]=='bad')[0]:p.t}</span>${chev}</span>`,`<div class="det"><ul class="st">${p.jobs.map(j=>`<li>${JI[j[1]]}${j[0]}<span>${j[2]||'Waiting'}</span></li>`).join('')}</ul><button class="b" style="margin-top:8px" data-a="ext" data-f="${K}run">${ic('external-link',13)}Open the run</button></div>`)
- :`<div class="row">${ic('git-pull-request',14)}<span>Pull request</span><span class="v mu">None for this branch</span></div>`}
-/* The main place, whole. Its counts sit on the row that unfolds to the files. */
-function place(p,K){const n=p.fs.flat().length;
- return`<div class="pl"><div class="plh">${ic('folder',14)}<b class="el">${p.n}</b>${tag('current','var(--ac)')}</div><div class="plb">${where(p)}</div>
- ${n?X(K+'fs',`${ic('file-text',14)}<span>Changes</span><span class="v">${counts(p)}${chev}</span>`,files(p,K)):`<div class="row">${ic('file-text',14)}<span>Changes</span><span class="v mu">None</span></div>`}${forge(p,K)}</div>`}
-/* Another place: two lines that unfold to its files, its rows, and to leaving it. */
-const other=(p,K)=>`<div class="pl oth1">${X(K+'o',`<span class="l1">${ic('folder',14)}<b class="el">${p.n}</b>${p.fw?`<span class="gc mu">${p.fw.length} written</span>`:counts(p)}${chev}</span><span class="l2">${where(p)}<span class="st2">${p.pr?`<span>${p.pr[0]}</span>${tag(p.pr[1],PRS[p.pr[1]][0])}`:''}${p.ck?ckTag(p):''}</span></span>`,`<div>${files(p,K)}${forge(p,K)}<button class="row lv" data-a="unf" data-f="${K}uf" aria-label="Stop following ${p.n}">${ic('x',14)}<span>Stop following</span></button></div>`,'osm')}</div>`;
 /* Every temporary folder in one line: the files written there, which open as plain text. `un`: folders written in by a command that named no file. */
 const temps=(t,K)=>X(K+'tmp',`Temporary files<span class="n">${t.fs.length}</span>${chev}`,`<div class="more"><div class="fls">${t.fs.map(f=>{const[n,d]=cut(f);return`<button class="fl" data-a="file" data-say="Opens as text: ${n}" data-f="${K}tmp-${f}" aria-label="${n}, temporary. Opens as plain text" ${tip(f)}>${inFile(n,d)}</button>`}).join('')}${t.un.map(d=>`<div class="fl mu">${ic('folder',13)}<span class="el">Other files in ${d}</span></div>`).join('')}</div></div>`,'fin');
 function detail(k,a){const pin=S.pin[k],mod=pin||a.model,K=k+':';
@@ -103,8 +93,6 @@ function detail(k,a){const pin=S.pin[k],mod=pin||a.model,K=k+':';
  const aw=a.topics.filter((t,i)=>t[1]=='awaiting'&&!S.sent[K+'tp-'+i]).length,await_=aw?`<span style="color:var(--warn)">${aw} awaiting you</span>`:'';
  const tops=`${open.map(row).join('')}${fin.length?X(K+'fin',`Done<span class="n">${fin.length}</span>${chev}`,`<div class="more">${fin.map(row).join('')}</div>`,'fin'):''}`;
  const subs=a.subs.length?`${a.subs.map((s,i)=>X(K+'sb-'+i,`<i class="sp" style="color:var(--good)"></i><span class="el">${s[0]}</span><span class="v">${s[1].split(' ')[0]} · ${s[2]}${chev}</span>`,`<div class="det"><p>${s[5]}</p><p class="mu">Running for ${s[3]}, ${s[4]} tokens</p></div>`)).join('')}`:'';
- const[m0,...ot]=a.places;
- const pl=`${place(m0,K+'0-')}${ot.length?X(K+'ot',`Also worked in<span class="n">${ot.length}</span><span class="el" style="font-weight:450">${ot.map(p=>p.n).join(', ')}</span>${chev}`,`<div class="more oth">${ot.map((p,i)=>other(p,`${K}${i+1}-`)).join('')}</div>`,'fin'):''}${a.tmp?temps(a.tmp,K):''}`;
  const cs=S.cache,wm={off:0,'30m':30,'4h':240,'24h':1440,always:-1}[S.warm],till=wm<0?'until you turn it off':`until ${mm((NOW-2+wm)%1440)}${wm>=1440?' tomorrow':''}`,left=`<b class="cd">${Math.floor(cs/60)}:${String(cs%60).padStart(2,'0')}</b>`;
  const cache=X(K+'cache',`${ic('flame',15)}<span>Prompt cache</span><span class="v">${wm?`<b>Warm ${wm<0?'with no limit':till}</b>`:`Expires in ${left}`}${chev}</span>`,`<div class="det"><div class="kv">Expires in<span>${left} of 1h</span></div><div class="mtr" style="--c:var(--good);margin:4px 0 12px"><i style="width:${cs/36}%"></i></div><p class="mu" style="margin-bottom:5px">Keep it warm after your last message for</p>${seg([['off','Off'],['30m','30 min'],['4h','4 h'],['24h','24 h'],['always','Always']],S.warm,'warm','Keep the cache warm for')}<p style="margin-top:8px">${wm?`Kept warm ${till}. Each message you send moves this forward.`:'Not kept warm.'}</p></div>`);
  const use=X(K+'use',`${ic('gauge',15)}<span>Usage</span><span class="v"><b>${a.cost}</b>${a.total} tokens${chev}</span>`,`<div class="det"><div class="fa">${a.use.map(u=>`<div>${u[0]}<b>${u[1]}</b></div>`).join('')}</div><p class="mu" style="margin-top:8px">Since the session started, at API prices. Cache reads count again at each request.</p></div>`);
@@ -113,9 +101,7 @@ function detail(k,a){const pin=S.pin[k],mod=pin||a.model,K=k+':';
  const ep=a.epic,li=a.link,sent=S.tasks.filter(t=>t.to==a.title&&!t.done);
  const link=(ep?X(K+'epic',`${ic('layers',15)}<span><b class="el">${ep[1]}</b><small>Epic ${ep[0]} · ${ep[2].filter(s=>s[2]=='ok').length} of ${ep[2].length} done</small></span>${chev}`,`<div class="det eps">${ep[2].map((s,n)=>`<button class="op" data-a="ext" data-f="sub-${n}">${JI[s[2]]}<span class="el">${s[0]}<small>${s[1]}</small></span><span class="e">${{ok:'Done',run:'In progress',wait:'To do'}[s[2]]}</span></button>`).join('')}</div>`,'wo'):li?`<a class="wo" href="#session" data-a="ext" data-f="lk-${k}">${ic('circle-dot',15)}<span><b class="el">${li[1]}</b><small>Issue ${li[0]}</small></span>${ic('external-link',13)}</a>`:'')
  +sent.map(t=>`<button class="wo" data-to="tasks" data-f="snt-${t.id}">${ic('list-checks',15)}<span><b class="el">${esc(t.t)}</b><small>Task you sent</small></span>${ic('chevron-right',14)}</button>`).join('');
- const c0=m0.ck&&CK[m0.ck],ckt=m0.ck?(m0.ck=='run'?`${(m0.jobs||[]).filter(j=>j[1]=='ok').length} of ${m0.jobs.length}`:c0[1]):'None';
- const prs=m0.pr?`${m0.pr[0]}${tag(ckt,c0[0])}`:m0.br;
- return`<div class="eng" data-s="engine">${link}${model}${ctx}</div>${G('topics','Topics',open.length,await_,tops)}${subs?G('subs','Subagents',a.subs.length,S.x['g-subs']?'':'Running',subs):''}${G('places','Workspace',null,S.x['g-places']?'':prs,pl)}${G('meld','Cost and cache',null,S.x['g-meld']?'':`${a.cost}`,cache+use+res)}`}
+ return`<div class="eng" data-s="engine">${link}${model}${ctx}</div>${work(k,a).join('')}${G('topics','Topics',open.length,await_,tops)}${subs?G('subs','Subagents',a.subs.length,S.x['g-subs']?'':'Running',subs):''}${G('meld','Cost and cache',null,S.x['g-meld']?'':`${a.cost}`,cache+use+res)}`}
 
 /* ---------- tasks ---------- */
 const DATE=d=>new Date(Date.UTC(2026,8,16+d));

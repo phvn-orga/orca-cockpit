@@ -2,9 +2,11 @@
 const PARTS=[
  ['Requests for approval','What to read first, then approve, correct or refuse.','rq'],
  ['What waits for the person','With the button that settles it.','need'],
+ ['Pull requests','Each unfolds to a preview, with why a check failed. The merged ones are folded.','prs'],
+ ['One pull request','In the place of the session: checks, description, files, commits.','pull'],
  ['Topics','What each one asks or waits on, and the reply.','topics'],
  ['Subagents','Model, effort and why.','subs'],
- ['Workspace','Branch, changed files, pull request and each check. Then the other places, and the temporary files.','places'],
+ ['Local changes','The folders with work in no pull request, then the temporary files.','left'],
  ['Model choice','Why this model, its effort, the last picks.','engine'],
  ['Context and compactions','What fills it, and each compaction: who asked, what it freed, what it was told to keep.','ctx'],
  ['Cost and cache','And how long to keep the cache warm.','meld'],
