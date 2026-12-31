@@ -1,7 +1,7 @@
 import { assert, test } from 'orca/testing'
 
 import type { SessionRefusal, SessionTopic } from '../src/api'
-import { dropReply, noReplies, refuseReply as refuse, settleReplies, startReply, takeBack, untold } from '../src/replies'
+import { dropAnswer, dropReply, isAnswered, isFieldOpen, isOnlyAsk, keepAnswer, keptAnswers, nextAsk, noReplies, openAnswer, ownAnswer, refuseReply as refuse, setDraft, settleReplies, startAnswers, startReply, takeBack, takesAnswers, untold } from '../src/replies'
 import type { Replies } from '../src/replies'
 import { topic } from './worker-fixtures'
 
@@ -130,4 +130,117 @@ test('a reply sent before the panel was loaded comes back with its text, unless 
   // The first refusal of a session whose state the panel already had.
   assert.deepEqual(back(one(['Another']), 0), ['Go on', 'Go on'])
   for (const [topics, heardAt] of [[one([]), 20], [one([], { updatedAt: 21 }), undefined], [one(['Another']), undefined], [[], undefined]] as const) assert.deepEqual(back([...topics], heardAt), [null, undefined])
+})
+
+// ---- One question at a time ----
+
+const ASKS = ['Label', 'Fees', 'Button'].map(step => ({ step, question: `${step}?` }))
+type Told = NonNullable<SessionTopic['answers']>[number]
+const told = (step: string, text: string, over: Partial<Told> = {}): Told => ({ step, question: `${step}?`, text, at: 11, readAt: null, ...over })
+const asking = (over: Partial<SessionTopic> = {}) => topic({ label: 'One', state: 'awaiting', asks: ASKS, answers: [], updatedAt: 5, ...over })
+const kept = (r: Replies, t = asking()) => keptAnswers(r, KEY, t).map(a => [a.step, a.text])
+/** Types an answer and keeps it. */
+const keep = (r: Replies, step: string, text: string) => {
+  openAnswer(r, KEY, step)
+  setDraft(r, KEY, step, text)
+  return keepAnswer(r, KEY, step)
+}
+const sentTo = (r: Replies, step: string, updatedAt = 5) => untold(r, KEY, updatedAt, step).map(s => s.text)
+
+test('a topic takes an answer to each question when its mod says so; it is answered once all are', () => {
+  assert.deepEqual([takesAnswers(asking()), takesAnswers(asking({ answers: undefined })), takesAnswers(asking({ asks: [] })), takesAnswers(asking({ state: 'done' }))], [true, false, false, false])
+  const answers = ASKS.map(a => told(a.step, 'Yes'))
+  assert.deepEqual([[], answers.slice(1), answers].map(a => isAnswered(asking({ answers: a }))), [false, false, true])
+  assert.ok(isAnswered(asking({ replies: [{ text: 'You choose', at: 11, readAt: null }] })))
+})
+
+test('answers are kept one after the other, then go together in the order of the questions', () => {
+  const r = noReplies()
+  const t = asking()
+  assert.equal(nextAsk(r, KEY, t), 'Label')
+  keep(r, 'Button', ' Pay now ')
+  assert.equal(nextAsk(r, KEY, t, 'Button'), 'Label')
+  keep(r, 'Label', 'In 3 parts')
+  assert.deepEqual([nextAsk(r, KEY, t, 'Label'), isOnlyAsk(r, KEY, t, 'Fees')], ['Fees', false])
+  assert.deepEqual(startAnswers(r, KEY, t, 10).map(s => [s.ask?.step, s.text, s.at]), [['Label', 'In 3 parts', 10], ['Button', 'Pay now', 10]])
+  assert.deepEqual([kept(r), sentTo(r, 'Label'), sentTo(r, 'Fees'), untold(r, KEY, 5)], [[], ['In 3 parts'], [], []])
+  // Alone to wait, the last one goes at once.
+  assert.deepEqual([nextAsk(r, KEY, t), isOnlyAsk(r, KEY, t, 'Fees')], ['Fees', true])
+  assert.deepEqual(startAnswers(r, KEY, t, 12), [])
+})
+
+test('an answer kept can be changed, left as it was, or emptied', () => {
+  const r = noReplies()
+  keep(r, 'Fees', 'Hide it')
+  openAnswer(r, KEY, 'Fees')
+  assert.equal(ownAnswer(r, KEY, 'Fees').draft, 'Hide it')
+  setDraft(r, KEY, 'Fees', 'Hide it when')
+  // Sent from there, it goes as it reads.
+  assert.deepEqual(kept(r), [['Fees', 'Hide it when']])
+  dropAnswer(r, KEY, 'Fees')
+  assert.deepEqual([kept(r), isFieldOpen(r, KEY, 'Fees')], [[['Fees', 'Hide it']], false])
+  assert.equal(keep(r, 'Fees', '  '), false)
+  assert.deepEqual([kept(r), nextAsk(r, KEY, asking(), 'Label')], [[], 'Fees'])
+})
+
+test('one field is open at a time, but one that holds text stays', () => {
+  const r = noReplies()
+  openAnswer(r, KEY, 'Label')
+  openAnswer(r, KEY, 'Fees')
+  assert.deepEqual([isFieldOpen(r, KEY, 'Label'), isFieldOpen(r, KEY, 'Fees')], [false, true])
+  setDraft(r, KEY, 'Fees', 'Hide')
+  openAnswer(r, KEY, 'Button')
+  assert.deepEqual([isFieldOpen(r, KEY, 'Fees'), isFieldOpen(r, KEY, 'Button')], [true, true])
+})
+
+test('once the session tells of an answer, the panel leaves it to the session', () => {
+  const r = noReplies()
+  keep(r, 'Label', 'In 3 parts')
+  startAnswers(r, KEY, asking(), 10)
+  settleReplies(r, 's1', [asking({ answers: [told('Fees', 'In 3 parts')] })])
+  assert.deepEqual(sentTo(r, 'Label'), ['In 3 parts'], 'the same text to another question')
+  settleReplies(r, 's1', [asking({ answers: [told('Label', 'In 3 parts')] })])
+  assert.deepEqual(sentTo(r, 'Label'), [])
+  settleReplies(r, 's1', [asking({ updatedAt: 12 })])
+  assert.deepEqual(r.sent[KEY], [])
+})
+
+test('refused answers come back each on its question, not sent, the reason once', () => {
+  const r = noReplies()
+  keep(r, 'Label', 'In 3 parts')
+  keep(r, 'Fees', 'Hide it')
+  startAnswers(r, KEY, asking(), 10)
+  const said = refusal(20, { text: 'Answer to…', answers: [told('Label', 'In 3 parts'), told('Fees', 'Hide it')] })
+  assert.equal(refuseReply(r, 's1', said, [asking()], 0), 'Label: In 3 parts\n\nFees: Hide it')
+  assert.deepEqual([kept(r), r.sent[KEY], r.failed[KEY]?.reason, r.failed[KEY]?.isBack, r.drafts[KEY]], [[['Label', 'In 3 parts'], ['Fees', 'Hide it']], [], said.reason, true, undefined])
+  assert.equal(refuseReply(r, 's1', said, [asking()], 20), null)
+  startAnswers(r, KEY, asking(), 30)
+  assert.equal(r.failed[KEY], undefined)
+})
+
+test('answers sent before the panel was loaded come back on their questions too', () => {
+  const r = noReplies()
+  refuse(r, 's1', refusal(20, { text: 'Answer to…', answers: [told('Fees', 'Hide it')] }), [asking({ answers: [told('Label', 'In 3 parts')] })], undefined)
+  assert.deepEqual([kept(r), r.drafts[KEY]], [[['Fees', 'Hide it']], undefined])
+})
+
+test('an answer that comes back on a question with another one is shown beside it', () => {
+  const r = noReplies()
+  keep(r, 'Fees', 'Hide it')
+  const sent = startAnswers(r, KEY, asking(), 10)
+  keep(r, 'Fees', 'Keep it')
+  takeBack(r, KEY, sent, 'The session does not answer')
+  assert.deepEqual([kept(r), r.failed[KEY]], [[['Fees', 'Keep it']], { text: 'Fees: Hide it', reason: 'The session does not answer', isBack: false }])
+})
+
+test('what is typed for a question outlives an update of the topic, and goes to the whole topic when the question goes', () => {
+  const r = noReplies()
+  keep(r, 'Label', 'In 3 parts')
+  openAnswer(r, KEY, 'Fees')
+  setDraft(r, KEY, 'Fees', 'Hide')
+  // The agent words the questions anew.
+  settleReplies(r, 's1', [asking({ asks: ASKS.map(a => ({ ...a, question: 'Anew?' })), updatedAt: 6 })])
+  assert.deepEqual([kept(r), ownAnswer(r, KEY, 'Fees').draft, r.answering?.step], [[['Label', 'In 3 parts']], 'Hide', 'Fees'])
+  settleReplies(r, 's1', [asking({ asks: [ASKS[2]!], updatedAt: 7 })])
+  assert.deepEqual([r.drafts[KEY], r.answering, r.replying, r.own[KEY]?.size], ['Label: In 3 parts\n\nFees: Hide', null, KEY, 0])
 })

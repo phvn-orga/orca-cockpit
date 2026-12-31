@@ -57,7 +57,7 @@ async function runBy($: $, action: Action): Promise<string | null> {
     case 'closePlace':
       return (await $.sessionTrail.close({ path: action.path })) ? null : 'The session no longer follows this place'
     case 'reply':
-      return (await $.topics.reply({ topic: action.topic, text: action.text })) ? null : 'No open topic has this name'
+      return (await $.topics.reply('answers' in action ? { topic: action.topic, answers: action.answers } : { topic: action.topic, text: action.text })) ? null : 'No open topic has this name'
     case 'approval': {
       const { id, answer, text, updatedAt } = action
       return (await $.approvals.answer({ id, answer, updatedAt, ...(text === null ? {} : { text }) })) ? null : 'The request changed or was answered meanwhile'

@@ -221,6 +221,9 @@ export type TopicWait =
   | { kind: 'approval'; request: number }
   | { kind: 'other' }
 
+/** What the person answers to one question of a topic: the question as they read it, and their text. */
+export type TopicAnswer = { step: string; question: string; text: string }
+
 /** A topic of the conversation, as the topics mod publishes it. */
 export type SessionTopic = {
   label: string
@@ -239,6 +242,12 @@ export type SessionTopic = {
   wait: TopicWait | null
   /** The person's replies the agent has yet to take into account, oldest first; `readAt` is null until it reads one. Absent without any, and from a topics mod that does not tell of them. */
   replies?: { text: string; at: number; readAt: number | null }[]
+  /**
+   * The person's answers to single questions, kept as the replies are: the
+   * question of `asks` with the same `step` is answered. Empty without any;
+   * absent when the topics mod, or the session, takes whole replies only.
+   */
+  answers?: (TopicAnswer & { at: number; readAt: number | null })[]
   updatedAt: number
 }
 
@@ -390,6 +399,8 @@ export type SessionRefusal = {
   topic?: string
   /** The text of a refused `reply`, to give back. */
   text?: string
+  /** The answers of a refused `reply` that had some, each to give back to its question. */
+  answers?: TopicAnswer[]
   /** The request of a refused `approval`. */
   request?: number
 }
@@ -455,6 +466,8 @@ export type Action =
   | { type: 'closePlace'; path: string }
   /** Answers a topic: a prompt that names it, as the topics mod sends it. */
   | { type: 'reply'; topic: string; text: string }
+  /** Answers some questions of a topic in one prompt, on a topic that has `answers`. */
+  | { type: 'reply'; topic: string; answers: TopicAnswer[] }
   /** Answers a request, as the approvals mod takes it; `updatedAt` is the request's as the person read it. */
   | { type: 'approval'; id: number; answer: 'approve' | 'correct' | 'refuse'; text: string | null; updatedAt: number }
   /** A task changed in the panel: the coach reads its tasks again. */
@@ -470,6 +483,11 @@ export type ActionsReply = { actions: Action[] }
 export const isModel = (v: unknown): v is ModelName => typeof v === 'string' && (MODELS as readonly string[]).includes(v)
 
 const isText = (v: unknown): v is string => typeof v === 'string' && v.trim() !== ''
+
+const isAnswer = (v: unknown): v is TopicAnswer => {
+  const a = v as Partial<TopicAnswer> | null
+  return typeof a === 'object' && a !== null && isText(a.step) && typeof a.question === 'string' && isText(a.text)
+}
 
 /** The action `v` holds, or null: one of another version, or malformed, is dropped rather than run. */
 export const actionFrom = (v: unknown): Action | null => {
@@ -487,7 +505,10 @@ export const actionFrom = (v: unknown): Action | null => {
     case 'closePlace':
       return isText(a.path) ? { type: 'closePlace', path: a.path } : null
     case 'reply':
-      return isText(a.topic) && isText(a.text) ? { type: 'reply', topic: a.topic, text: a.text } : null
+      if (!isText(a.topic)) return null
+      if (a.answers === undefined) return isText(a.text) ? { type: 'reply', topic: a.topic, text: a.text } : null
+      if (!Array.isArray(a.answers) || !a.answers.length || !a.answers.every(isAnswer)) return null
+      return { type: 'reply', topic: a.topic, answers: a.answers.map(({ step, question, text }) => ({ step, question, text })) }
     case 'approval': {
       if (!Number.isInteger(a.id) || typeof a.updatedAt !== 'number') return null
       if (a.answer !== 'approve' && a.answer !== 'correct' && a.answer !== 'refuse') return null

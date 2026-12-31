@@ -217,6 +217,18 @@ test('a refused reply names its topic, at once or when the turn it waited for en
   expect((await w.state()).refusal?.topic).toBe('Fix the parser')
 })
 
+test('answers to some questions go to the topics mod, and come back each with its question when refused', { plugins: MODS }, async ($, on) => {
+  const w = world(on)
+  await $.session.start(START)
+  const answers = [{ step: 'Choose the cache', question: 'Redis or in memory?', text: 'Redis' }]
+  await w.ask({ type: 'reply', topic: 'Fix the parser', answers })
+  expect((await w.state()).refusal).toBeNull()
+  await w.ask({ type: 'reply', topic: 'Another', answers })
+  expect((await w.state()).refusal).toMatchObject({ action: 'reply', topic: 'Another', answers })
+  await says($, 'refused', { at: NOW + 5, topic: 'Fix the parser', text: 'Answer to…', answers, reason: 'A task is due' })
+  expect((await w.state()).refusal).toMatchObject({ topic: 'Fix the parser', answers, reason: 'A task is due' })
+})
+
 test('a reply given back as the conversation is resumed is told, though it was before the session was heard', { plugins: MODS }, async ($, on) => {
   const w = world(on)
   await says($, 'refused', { at: NOW, topic: 'Fix the parser', text: 'yes', reason: 'the session closed' })

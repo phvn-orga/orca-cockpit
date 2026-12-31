@@ -4,7 +4,7 @@ import type { SessionPlace } from './api'
 import { prName } from './format'
 import type { Attention, Place } from './model'
 import type { Worked } from './pulls'
-import { isAwaiting } from './replies'
+import { isAwaiting, openAsks } from './replies'
 import type { Entries, Session } from './sessions'
 
 const ORDER: Attention['kind'][] = ['question', 'approval', 'checks', 'topic']
@@ -36,7 +36,8 @@ export const attentionOf = (sessions: readonly Session[], entries: Entries, plac
     }
     for (const t of state?.topics ?? []) {
       if (!isAwaiting(t)) continue
-      const asked = t.asks.length ? `${t.asks.length} ${t.asks.length === 1 ? 'answer' : 'answers'} awaited` : 'Awaits you'
+      const left = openAsks(t).length
+      const asked = left ? `${left} ${left === 1 ? 'answer' : 'answers'} awaited` : 'Awaits you'
       add({ ...base, id: `topic:${s.sessionId}:${t.label}`, kind: 'topic', title: t.label, detail: `${asked} · ${s.workspace}`, at: t.updatedAt, topic: t.label })
     }
     for (const w of worked(s.sessionId)) {

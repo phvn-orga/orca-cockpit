@@ -370,6 +370,8 @@ onWorker('an action reaches a session that listens, and no other', async w => {
   await until(() => (void act().then(r => (sent = r.ok ? r : sent)), sent.ok), 'the poll')
   assert.deepEqual((await poll)[0], { type: 'askAgain' })
   assert.deepEqual(await w.worker.request('session.action', { sessionId: 'a', action: { type: 'unheard of' } as any }), { ok: false })
+  const answer = { step: 'Choose', question: 'Which one?', text: ' ' }
+  for (const answers of [[], [answer]]) assert.deepEqual(await w.worker.request('session.action', { sessionId: 'a', action: { type: 'reply', topic: 'One', answers } }), { ok: false })
 })
 
 onWorker('a change in Todoist has one coach read its tasks again', async w => {

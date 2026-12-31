@@ -52,12 +52,15 @@ const topics = (now: number): SessionTopic[] => [
     asks: [
       { step: 'Choose between the two labels', question: '“Pay in 3 parts” or “3 payments, the first today”?' },
       { step: 'Say whether the fees line stays', question: 'It is empty for most orders. Keep it or hide it?' },
+      { step: 'Name the button', question: '“Confirm” or “Pay now”?' },
+      { step: 'Set the smallest amount', question: 'From which total do we offer it: 50 or 100?' },
     ],
+    answers: [{ step: 'Choose between the two labels', question: '“Pay in 3 parts” or “3 payments, the first today”?', text: 'Pay in 3 parts', at: now - 2 * MIN, readAt: null }],
     next: ['Apply the wording in the three languages'],
     history: ['Drafted two labels'],
     updatedAt: now - 6 * MIN,
   }),
-  topic('Address form crash', 'waiting', { model: 'sonnet', asks: [{ step: 'Say what an empty postcode does', question: 'Block the order, or let it through with a warning?' }], next: ['Merge once the checks pass'], history: ['Reproduced the crash', 'Fixed the empty postcode'], waitingOn: 'the checks of #131', wait: { kind: 'ci', repo: 'shop/storefront', pr: 131 } }),
+  topic('Address form crash', 'waiting', { model: 'sonnet', answers: [], asks: [{ step: 'Say what an empty postcode does', question: 'Block the order, or let it through with a warning?' }], next: ['Merge once the checks pass'], history: ['Reproduced the crash', 'Fixed the empty postcode'], waitingOn: 'the checks of #131', wait: { kind: 'ci', repo: 'shop/storefront', pr: 131 } }),
   topic('Refund wording in the emails', 'waiting', { next: ['Merge once it is approved'], history: ['Opened the pull request'], waitingOn: 'a review of #125', wait: { kind: 'review', repo: 'shop/emails', pr: 125 } }),
   topic('Price audit of the catalogue', 'waiting', { model: 'sonnet', effort: 'medium', next: ['Fix what they report'], history: ['Started the subagents'], waitingOn: 'the three subagents to finish', wait: { kind: 'agents' } }),
   topic('Nightly load test', 'waiting', { next: ['Read the report'], history: ['Started the run'], waitingOn: 'the load test running in the cloud', wait: { kind: 'run', url: 'https://example.com/runs/7' } }),
@@ -324,7 +327,7 @@ const attention = (now: number): Attention[] => [
   },
   { id: 'checks:shop/storefront:pay-in-three-parts', kind: 'checks', sessionId: 's1', title: 'End-to-end and 1 more failed on #128', detail: 'pay-in-three-parts', at: now - 3 * MIN, topic: null, pull: 'shop/storefront@pay-in-three-parts', url: 'https://github.com/shop/storefront/actions/runs/3' },
   { id: 'checks:s2', kind: 'checks', sessionId: 's2', title: 'Lint failed on #66', detail: 'search-index', at: now - 2 * MIN, topic: null, pull: null, url: 'https://github.com/shop/search-index/actions/runs/3' },
-  { id: 'topic:s1:wording', kind: 'topic', sessionId: 's1', title: 'Wording of the payment step', detail: '2 answers awaited · storefront', at: now - 6 * MIN, topic: 'Wording of the payment step', url: null, pull: null },
+  { id: 'topic:s1:wording', kind: 'topic', sessionId: 's1', title: 'Wording of the payment step', detail: '3 answers awaited · storefront', at: now - 6 * MIN, topic: 'Wording of the payment step', url: null, pull: null },
   { id: 'topic:s1:address', kind: 'topic', sessionId: 's1', title: 'Address form crash', detail: '1 answer awaited · storefront', at: now - 5 * MIN, topic: 'Address form crash', url: null, pull: null },
 ]
 
