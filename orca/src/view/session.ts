@@ -115,11 +115,12 @@ const sessionButton = ({ s, waits }: ReturnType<typeof ranked>[number], now: num
   return `<button class="ag"${attrs} ${row.style} data-a="session" data-v="${esc(s.sessionId)}" data-f="ag-${esc(s.sessionId)}">${row.html}</button>`
 }
 
-/** The session shown, and the menu of the others. */
+/** The session shown, and the menu of the others; once it has ended, they are listed under it. */
 function picker(v: SessionView, { sessions, attention }: Live, isOpen: boolean, now: number) {
   const others = ranked(sessions.filter(s => s.sessionId !== v.sessionId), attention)
-  const mine = agentRow(v, activityOf(v), attention.filter(a => a.sessionId === v.sessionId || a.sharedWith?.includes(v.sessionId)), now, others.length ? chevron : '')
+  const mine = agentRow(v, activityOf(v), attention.filter(a => a.sessionId === v.sessionId || a.sharedWith?.includes(v.sessionId)), now, others.length && !v.isEnded ? chevron : '')
   if (!others.length) return `<div class="sel"><div class="selc"><div class="ag" ${mine.style}>${mine.html}</div></div></div>`
+  if (v.isEnded) return `<div class="sel"><div class="selc"><div class="ag" ${mine.style}>${mine.html}</div>${others.map(o => sessionButton(o, now)).join('')}</div></div>`
   const options = others.map(o => sessionButton(o, now, ' role="option" aria-selected="false"')).join('')
   return (
     `<div class="sel"><div class="selc${isOpen ? ' o' : ''}">` +

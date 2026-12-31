@@ -261,6 +261,12 @@ test('lists the live sessions when none is in front, those that need the person 
   assert.ok(!html.includes('No session yet'))
 })
 
+test('lists the other sessions under one that ended, without a menu to open', () => {
+  const html = draw(view(now, { isEnded: true }), ui(), { sessions: [choiceOf(now, { sessionId: 's2' })] })
+  assert.match(html, /data-a="session" data-v="s2"/)
+  assert.ok(!html.includes('aria-haspopup="listbox"'))
+})
+
 test('asks nothing of a session that ended', () => {
   const html = draw(view(now, { isEnded: true }), ui({}, { 's1:model': true, 's1:cache': true }))
   assert.ok(!html.includes('data-a="reply"'))
