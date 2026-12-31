@@ -194,6 +194,11 @@ test('a topic with a question reads as awaiting the person and unfolds, whatever
   assert.ok(drawn('waiting', { asks, replies: [{ text: 'The first', at: now, readAt: null }] }).includes('<b>Answered</b>The first'))
 })
 
+test('a topic stays unfolded while a reply is typed there, though the agent takes its question away', () => {
+  const drawn = (u: Partial<SessionUi>) => draw(withState({ topics: [topic('One', 'active')] }), ui(u), { attention: [] }).includes('data-reply="s1:One"')
+  assert.deepEqual([drawn({ replying: 's1:One' }), drawn({ drafts: { 's1:One': 'The fir' } }), drawn({})], [true, true, false])
+})
+
 test('always shows the words of a waiting topic, and what its kind allows', () => {
   const waiting = (wait: SessionTopic['wait']) => drawTopic({ waitingOn: 'the words', wait })
   const ci = waiting({ kind: 'ci', repo: 'shop/storefront', pr: 131 })

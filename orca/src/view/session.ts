@@ -503,8 +503,9 @@ function topic(t: SessionTopic, v: SessionView, ui: SessionUi, now: number) {
       ? fold(ui.isOpen(`${key}:done`, t.state === 'done'), `${key}:done`, `Done${count(t.history.length)}${chevron}`, `<ul class="st mu">${t.history.map(h => `<li>${JOB.passed[0]}<span>${esc(h)}</span></li>`).join('')}</ul>`, 'fin')
       : '') +
     '</div>'
-  // One answered stays unfolded, its reply on screen.
-  return fold(ui.isOpen(key, isAsking(t)), key, `${icon(ic, 15)}<span class="l1"><b>${esc(t.label)}</b><em class="${state}">${label}</em></span>${chevron}`, body, 'tp')
+  const typed = replyKey(v.sessionId, t.label)
+  // One answered stays unfolded, its reply on screen, as does one a reply is being typed for.
+  return fold(ui.isOpen(key, isAsking(t) || ui.replying === typed || !!ui.drafts[typed]), key, `${icon(ic, 15)}<span class="l1"><b>${esc(t.label)}</b><em class="${state}">${label}</em></span>${chevron}`, body, 'tp')
 }
 
 function topics(v: SessionView, ui: SessionUi, now: number) {
