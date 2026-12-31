@@ -17,9 +17,12 @@ export type Process = { pid: number; parent: number; name: string; cpu: number; 
 
 type Usage = { cpu: number; memoryMib: number; processes: number }
 
+/** A row with the ids of its processes, and those of each of its parts, the largest process first: only an agent asked about it is told them. */
+export type Program = Omit<ProcessRow, 'parts'> & { pids: number[]; parts: (ProcessRow['parts'][number] & { pids: number[] })[] }
+
 export type ProcessReading = {
   /** An agent's row names its terminal, as `agents.list` does, for the worker to fill `sessionId`: the CLI does not give it. */
-  rows: (ProcessRow & { terminalId?: string })[]
+  rows: Program[]
   /** What each Orca terminal of this machine uses, by the id `agents.list` gives it. */
   byTerminal: Record<string, Usage>
 }
@@ -41,6 +44,10 @@ const sum = (processes: readonly Process[]): Usage => ({
   processes: processes.length,
 })
 
+/** What a process takes of the machine: of its processors or of its memory, whichever is larger. */
+const share = (p: { cpu: number; memoryMib: number }, totalMib: number) => Math.max(p.cpu, (100 * p.memoryMib) / totalMib)
+const pidsOf = (processes: readonly Process[], totalMib: number) => [...processes].sort((a, b) => share(b, totalMib) - share(a, totalMib)).map(p => p.pid)
+
 const groupBy = <K>(processes: readonly Process[], keyOf: (p: Process) => K): Map<K, Process[]> => {
   const groups = new Map<K, Process[]>()
   for (const p of processes) {
@@ -51,18 +58,17 @@ const groupBy = <K>(processes: readonly Process[], keyOf: (p: Process) => K): Ma
   return groups
 }
 
-/** What `processes` are, grouped by the name `nameOf` gives each: the largest first, by its share of the machine's processors or memory, whichever is larger. */
-const partsOf = (processes: readonly Process[], nameOf: (p: Process) => string, totalMib: number): ProcessRow['parts'] => {
+/** What `processes` are, grouped by the name `nameOf` gives each: the largest first. */
+const partsOf = (processes: readonly Process[], nameOf: (p: Process) => string, totalMib: number): Program['parts'] => {
   if (processes.length < 2) return []
   const part = (name: string, group: readonly Process[]) => {
     const { cpu, memoryMib, processes: count } = sum(group)
-    return { name, cpu, memoryMib, count }
+    return { name, cpu, memoryMib, count, pids: pidsOf(group, totalMib) }
   }
-  const share = (p: { cpu: number; memoryMib: number }) => Math.max(p.cpu, (100 * p.memoryMib) / totalMib)
-  const groups = [...groupBy(processes, nameOf)].map(([name, group]) => ({ ...part(name, group), group })).sort((a, b) => share(b) - share(a))
+  const groups = [...groupBy(processes, nameOf)].map(([name, group]) => ({ ...part(name, group), group })).sort((a, b) => share(b, totalMib) - share(a, totalMib))
   const shown = groups.length > PARTS ? PARTS - 1 : PARTS
   const rest = groups.slice(shown)
-  return [...groups.slice(0, shown).map(({ group: _, ...p }) => p), ...(rest.length ? [part(`${rest.length} more`, rest.flatMap(g => g.group))] : [])]
+  return [...groups.slice(0, shown).map(({ group: _, ...p }) => p), ...(rest.length ? [{ ...part(`${rest.length} more`, rest.flatMap(g => g.group)), isRest: true as const }] : [])]
 }
 
 /** A program's processes by what each is for: one of a browser without a kind is the browser itself. */
@@ -87,7 +93,7 @@ export const readingOf = (processes: readonly Process[], terminals: readonly Ter
     byTerminal[terminalId] = usage
     if (agent === null) continue
     for (const p of tree) inAgents.add(p)
-    agents.push({ name: agent, kind: 'agent', sessionId: null, terminalId, cpu: usage.cpu, memoryMib: usage.memoryMib, count: usage.processes, parts: partsOf([...tree], p => p.script ?? p.name, totalMib) })
+    agents.push({ name: agent, kind: 'agent', sessionId: null, terminalId, cpu: usage.cpu, memoryMib: usage.memoryMib, count: usage.processes, pids: pidsOf([...tree], totalMib), parts: partsOf([...tree], p => p.script ?? p.name, totalMib) })
   }
   const programs = groupBy(processes.filter(p => !inAgents.has(p)), p => p.name)
   const apps = [...programs].map(([name, group]) => {
@@ -96,7 +102,7 @@ export const readingOf = (processes: readonly Process[], terminals: readonly Ter
   })
   const first = (by: 'cpu' | 'memoryMib') => [...apps].sort((a, b) => b[by] - a[by]).slice(0, TOP)
   const kept = [...new Set([...first('cpu'), ...first('memoryMib')])]
-  const rows = [...agents, ...kept.map(row => ({ ...row, parts: partsOfApp(programs.get(row.name)!, totalMib) }))]
+  const rows = [...agents, ...kept.map(row => ({ ...row, pids: pidsOf(programs.get(row.name)!, totalMib), parts: partsOfApp(programs.get(row.name)!, totalMib) }))]
   return { rows: rows.sort((a, b) => b.cpu - a.cpu || b.memoryMib - a.memoryMib), byTerminal }
 }
 

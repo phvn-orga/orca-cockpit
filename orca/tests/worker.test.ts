@@ -302,17 +302,43 @@ onWorker("an agent's processes bear its session, and say what the session uses",
   const usage = { cpu: 5, memoryMib: 100, processes: 3 }
   w.emits.processes({
     rows: [
-      { name: 'x', kind: 'agent', sessionId: null, terminalId: 'term-b', cpu: 5, memoryMib: 100, count: 3 },
-      { name: 'browser', kind: 'app', sessionId: null, cpu: 1, memoryMib: 1, count: 1 },
+      { name: 'x', kind: 'agent', sessionId: null, terminalId: 'term-b', cpu: 5, memoryMib: 100, count: 3, pids: [7, 8, 9], parts: [{ name: 'claude', cpu: 5, memoryMib: 100, count: 3, pids: [7, 8, 9] }] },
+      { name: 'browser', kind: 'app', sessionId: null, cpu: 1, memoryMib: 1, count: 1, pids: [5], parts: [] },
     ],
     byTerminal: { 'term-a': usage },
   })
   const live = await w.live()
   assert.deepEqual(live.processes, [
-    { name: 'Agent b', kind: 'agent', sessionId: 'b', cpu: 5, memoryMib: 100, count: 3 },
-    { name: 'browser', kind: 'app', sessionId: null, cpu: 1, memoryMib: 1, count: 1 },
+    { name: 'Agent b', kind: 'agent', sessionId: 'b', terminalId: 'term-b', cpu: 5, memoryMib: 100, count: 3, parts: [{ name: 'claude', cpu: 5, memoryMib: 100, count: 3 }] },
+    { name: 'browser', kind: 'app', sessionId: null, cpu: 1, memoryMib: 1, count: 1, parts: [] },
   ])
   assert.deepEqual(live.session!.resources, usage)
+})
+
+onWorker('a question about a program goes with its processes, even once it left the list, and its agent is followed', async w => {
+  await w.live()
+  const subject = { program: 'app:Browser' }
+  const ask = () => w.worker.request('machine.ask', { subject, question: 'Why so much?', to: { kind: 'agent', terminalId: 'term-a' } })
+  assert.equal((await ask()).ok, false, 'the machine was not read yet')
+  w.emits.machine(MACHINE)
+  w.emits.processes({ rows: [{ name: 'Browser', kind: 'app', sessionId: null, cpu: 1, memoryMib: 2048, count: 2, pids: [41, 42], parts: [] }], byTerminal: {} })
+  assert.deepEqual(await ask(), { ok: true, reason: null })
+  w.emits.processes({ rows: [], byTerminal: {} })
+  assert.deepEqual(await ask(), { ok: true, reason: null })
+  const [listed, gone] = w.host.callsOf('terminal.sendText').map(c => (c as { text: string }).text)
+  assert.ok(listed!.startsWith('Why so much?\n\n') && listed!.includes('process ids 41, 42') && listed!.includes('This is a side question'))
+  assert.ok(gone!.includes('process ids 41, 42') && gone!.includes('no longer among the first programs'))
+  // Its agent works, answers, then closes.
+  const state = async () => (await w.live()).inquiries.map(q => q.state)
+  await w.worker.request('session.sync')
+  assert.deepEqual(await state(), ['working'])
+  assert.deepEqual([await w.worker.request('machine.showAgent', { subject }), w.host.callsOf('terminal.focus')], [{ ok: true }, [{ terminalId: 'term-a' }]])
+  w.agents.w1 = [agent('a', { state: 'done' })]
+  await w.worker.request('session.sync')
+  assert.deepEqual(await state(), ['answered'])
+  w.agents.w1 = []
+  await w.worker.request('session.sync')
+  assert.deepEqual(await state(), [])
 })
 
 onWorker('a session picked in another workspace shows, its terminal in front when asked', async w => {

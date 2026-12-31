@@ -3,6 +3,7 @@
 // only; what turns a raw reading into them lives with its source.
 
 import type { SessionApproval, SessionRefusal, QuotaWindow, ReadReport, SessionPlace, SessionState, TerminalFocus } from './api'
+import type { Domain } from './assess'
 
 /** One ICMP probe over the last 30 s: median round trip (absent when nothing answered) and loss, percent. */
 export type Probe = { rtt_ms?: number; loss: number }
@@ -49,9 +50,15 @@ export type ProcessRow = {
   cpu: number
   memoryMib: number
   count: number
-  /** What it is made of, the largest first, several processes that share a name as one part; empty when it is a single process. */
-  parts: { name: string; cpu: number; memoryMib: number; count: number }[]
+  /** What it is made of, the largest first, several processes that share a name as one part; empty when it is a single process. `isRest` for the one that holds what is left out. */
+  parts: { name: string; cpu: number; memoryMib: number; count: number; isRest?: true }[]
 }
+
+/** What the person points at in the Machine tab: a domain, one of its measures by name, a program by its key (`programOf`), or one of its parts by name. */
+export type Subject = { domain: Domain; measure?: string } | { program: string; part?: string }
+
+/** The last question asked about a subject, kept until its agent is closed. `blocked`: the agent needs the person. */
+export type Inquiry = { subject: Subject; question: string; state: 'working' | 'blocked' | 'answered' }
 
 /** Recent readings for the charts, one per machine reading, oldest first: when (ms), percents, round trip (ms, null when nothing answered), disk reads and writes together (KiB/s). */
 export type Series = { at: number[]; cpu: number[]; ram: number[]; gpu: number[]; ping: (number | null)[]; disk: number[] }
@@ -133,11 +140,13 @@ export const UNDO_MS = 6000
 /** What the worker waits past that: the panel's offer starts once its request was answered, so it ends later. */
 export const UNDO_GRACE_MS = 1500
 
-/** An agent open in the focused workspace, which a task can be sent to. */
+/** An agent open in the focused workspace, which a task or a question can be sent to. */
 export type Agent = { terminalId: string; title: string; agent: string; state: AgentState; stateStartedAt: number }
 
-/** What the send menu offers: the workspace's agents, the agent types installed, the Git projects a workspace can be created in. */
-export type SendTargets = { agents: Agent[]; types: { id: string; name: string }[]; projects: { id: string; name: string }[] }
+/** What the send menu offers: the workspace's agents, the agent types installed, the Git projects a workspace can be created in. `isHere`: on the machine the panel describes, for the focused workspace and for each project. */
+export type SendTargets = { agents: Agent[]; types: { id: string; name: string }[]; projects: { id: string; name: string; isHere: boolean }[]; isHere: boolean }
+
+export const NO_TARGETS: SendTargets = { agents: [], types: [], projects: [], isHere: false }
 
 /** Where a task was sent, kept by the plugin until the task is done. */
 export type SentTask = {
@@ -341,6 +350,7 @@ export type Live = {
   /** Null when no Claude Code session can be shown. */
   session: SessionView | null
   sent: SentTask[]
+  inquiries: Inquiry[]
 }
 
 export const EMPTY_TODO: Todo = { status: 'reading', tasks: null, tasksAt: null, projects: [], sections: [], labels: [], moreTasks: 0 }
@@ -357,4 +367,5 @@ export const EMPTY_LIVE: Live = {
   sessions: [],
   session: null,
   sent: [],
+  inquiries: [],
 }

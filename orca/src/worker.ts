@@ -9,7 +9,7 @@
 // something to read, the machine, starts with the first panel that asks.
 
 import { readFile } from 'node:fs/promises'
-import { homedir } from 'node:os'
+import { arch, homedir, release, version } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { OrcaWorkerApi } from 'orca/worker'
@@ -18,9 +18,11 @@ import './protocol'
 import { actionFrom, addressPath } from './api'
 import type { SessionState } from './api'
 import { isPage } from './approvals'
+import { createAsk, systemOf } from './ask'
 import { attentionOf } from './attention'
 import { copyInto, fileOf, isIn, isReadable, isShown, realOf, textCopy, textPage, workspaceOf } from './files'
 import type { Workspace } from './files'
+import { metricsOf } from './metrics'
 import type { ForgeStatus, Live, Machine, Place, PullDetails, Series, SessionPull, SessionView, Work } from './model'
 import { EMPTY_LIVE, EMPTY_TODO } from './model'
 import { isMarkdown, wholePath } from './paths'
@@ -28,7 +30,7 @@ import { isOver, keptFrom, pullsOf, unfoundOf, withPulls, withoutPlace, workedOn
 import type { Kept, Worked } from './pulls'
 import { NO_QUOTAS, historyFrom, withQuotas } from './quotas'
 import { orcaCli, runCli } from './run'
-import { createSend } from './send'
+import { createSend, createSender, isLocalHost } from './send'
 import { startApi } from './server'
 import type { ApiServer } from './server'
 import { awaitedOf, isSilent, pickNow, sessionsOf, viewOf, withEnd, withFront, withState } from './sessions'
@@ -40,9 +42,10 @@ import { createForge } from './sources/forge'
 import { createFront } from './sources/front'
 import { startMachine } from './sources/machine'
 import { startProcesses } from './sources/processes'
-import type { ProcessReading } from './sources/processes'
+import type { ProcessReading, Program } from './sources/processes'
 import { createWork } from './sources/work'
 import { startStatus } from './status'
+import { programOf } from './subject'
 import { oneAtATime } from './sync'
 import { startTasks } from './tasks'
 import { pressingOf } from './today'
@@ -53,6 +56,8 @@ export const SOURCES = { startMachine, startProcesses, createForge, createDetail
 
 /** Chart samples kept: five minutes of machine readings. */
 export const SERIES_KEEP = 150
+/** How long a program that left the first ones can still be asked about, as it was: the person may be typing the question. */
+const GONE_MS = 5 * 60_000
 /** Readings that come together are posted to the panel once; Orca takes 200 posts per 10 s. */
 const PUBLISH_MS = 100
 /** What one post to the panel may weigh: Orca refuses 256 KiB. */
@@ -161,6 +166,8 @@ export default function activate(orca: OrcaWorkerApi, sources: typeof SOURCES = 
   let machine: Machine | null = null
   let series = EMPTY_LIVE.series
   let processes: ProcessReading | null = null
+  /** The programs seen lately, each as it was last read. */
+  let seen = new Map<string, { program: Program; at: number }>()
   let quotas = NO_QUOTAS
   let reads: SessionState['reads'] = null
   let work: Work | null = null
@@ -175,15 +182,15 @@ export default function activate(orca: OrcaWorkerApi, sources: typeof SOURCES = 
   let stopped = false
 
   const sessionOf = (terminalId: string | undefined) => (terminalId ? sessions.find(s => s.terminalId === terminalId) : undefined)
+  /** An agent's row, named after its session. */
+  const named = (p: Program): Program => {
+    const s = sessionOf(p.terminalId)
+    return s ? { ...p, name: s.title, sessionId: s.sessionId } : p
+  }
   const live = (): Live => ({
     machine,
     series,
-    processes:
-      processes &&
-      processes.rows.map(({ terminalId, ...row }) => {
-        const s = sessionOf(terminalId)
-        return s ? { ...row, name: s.title, sessionId: s.sessionId } : row
-      }),
+    processes: processes && processes.rows.map(named).map(({ pids: _, parts, ...row }) => ({ ...row, parts: parts.map(({ pids: _, ...part }) => part) })),
     ...quotas,
     reads,
     work,
@@ -191,6 +198,7 @@ export default function activate(orca: OrcaWorkerApi, sources: typeof SOURCES = 
     sessions: sessions.map(({ terminalId: _t, workspaceId: _w, ...choice }) => choice),
     session,
     sent: send.view(),
+    inquiries: ask.view(),
   })
 
   // ---- To the panel ----
@@ -239,25 +247,47 @@ export default function activate(orca: OrcaWorkerApi, sources: typeof SOURCES = 
       }),
       sources.startProcesses(p => {
         processes = p
+        const now = Date.now()
+        seen = new Map([...[...seen].filter(([, s]) => now - s.at < GONE_MS), ...p.rows.map(program => [programOf(program), { program, at: now }] as const)])
         show()
       }),
     )
   }
 
-  const send = createSend({
-    orca,
+  const sender = createSender({
+    host,
     run,
     cli,
     about(sessionId) {
       const state = entries.get(sessionId)?.state
       return { title: state?.title ?? null, isAsking: !!state?.question, said: state }
     },
-    onChange: publish,
+    isHere: workspaceId => workspaces.some(w => w.id === workspaceId && isLocalHost(w.hostId)),
     notice,
+  })
+  const send = createSend({ sender, storage, onChange: publish })
+  const ask = createAsk({
+    host,
+    storage,
+    sender,
+    read(subject) {
+      if (!machine) return null
+      const now = Date.now()
+      const last = 'program' in subject && !processes?.rows.some(p => programOf(p) === subject.program) ? seen.get(subject.program) : undefined
+      return {
+        now,
+        system: systemOf(process.platform, release(), version(), arch()),
+        metrics: metricsOf(machine, series, now),
+        series,
+        programs: (processes?.rows ?? []).map(named),
+        gone: last ? { ...last, program: named(last.program) } : null,
+      }
+    },
+    onChange: publish,
   })
 
   /** The folder of a workspace of this machine. */
-  const folderOf = (workspaceId: string) => workspaces.find(w => w.id === workspaceId && (w.hostId ?? 'local') === 'local')?.path
+  const folderOf = (workspaceId: string) => workspaces.find(w => w.id === workspaceId && isLocalHost(w.hostId))?.path
   /** `workspaceOf`, whichever way the file and the workspace are named. */
   const holderOf = (path: string, own: string) => workspaceOf(path, workspaces, own) ?? workspaceOf(realOf(path), workspaces.map(w => ({ ...w, path: realOf(w.path) })), own)
   /** Whether a file opens as a copy in the workspace of its session: a Markdown one outside it. */
@@ -337,6 +367,7 @@ export default function activate(orca: OrcaWorkerApi, sources: typeof SOURCES = 
     attention = attentionOf(sessions, entries, around.place, id => worked.get(id) ?? [], isCopied)
     count()
     send.resolve(sessions)
+    ask.follow(roster, sessionId => entries.get(sessionId)?.state)
     publish()
   }
 
@@ -472,8 +503,10 @@ export default function activate(orca: OrcaWorkerApi, sources: typeof SOURCES = 
     onTasks: send.keep,
     onClosed: send.forget,
   })
-  panels.handle('task.targets', () => send.targets())
+  panels.handle('task.targets', () => sender.targets())
   panels.handle('task.send', input => send.send(input))
+  panels.handle('machine.ask', input => ask.ask(input))
+  panels.handle('machine.showAgent', ({ subject }) => ask.show(subject))
 
   // ---- The panel's other requests ----
   panels.handle('state', () => {

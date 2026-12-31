@@ -11,19 +11,23 @@ import { noAnswers, settleAnswers, startAnswer, takeAnswerBack } from './approva
 import type { Answer } from './approvals'
 import { stillAsked, withAsk } from './asked'
 import type { AskedKey } from './asked'
+import { createAskPanel } from './ask-panel'
 import type { Domain } from './assess'
 import { $, byName, morph, toggleFold } from './dom'
 import { closeMenu, checkTip, drawMenu, hideTip, isInMenu, isMenuOpen, openMenu, showPoint, startFloat, toast } from './float'
 import { ago } from './format'
+import { metricsOf } from './metrics'
+import type { Metric } from './metrics'
 import { EMPTY_LIVE, EMPTY_TODO } from './model'
 import type { Attention, ForgeStatus, Live, PullDetails, PullLog, SessionPull, SessionView, Todo } from './model'
 import { CLOSED, dropAnswer, dropReply, isOnlyAsk, keepAnswer, nextAsk, noReplies, openAnswer, refuseReply, replyKey, setDraft, settleReplies, startAnswers, startReply, takeBack, takesAnswers } from './replies'
 import type { Curve } from './spark'
 import { STYLE } from './styles'
+import { targetOf } from './subject'
+import type { SortBy } from './subject'
 import { createTasksPanel } from './tasks-panel'
 import type { Need, PanelContext, TabId, TabPart } from './ui'
-import { machineTab, metricsOf } from './view/machine'
-import type { Metric, SortBy } from './view/machine'
+import { machineTab } from './view/machine'
 import { needsYou } from './view/needs'
 import { CHECKS_SECTION, isJobOpen, jobKey, pullKey, viewKey } from './view/pulls'
 import { quotasFoot, quotasOf } from './view/quotas'
@@ -137,7 +141,7 @@ function drawNow(isForced = false) {
   const section = $('#tab')!
   section.dataset.k = tab
   section.setAttribute('aria-labelledby', `tab-${tab}`)
-  const body = { session: () => sessionTab(live, todo, sessionUi, now), tasks: () => tasks.html(), machine: () => machineTab(live, metrics, { isOpen, tile, by, held }), reads: () => readsTab(live, readsUi, now) }
+  const body = { session: () => sessionTab(live, todo, sessionUi, now), tasks: () => tasks.html(), machine: () => machineTab({ ...live, processes: asks.withAsked(live.processes) }, metrics, { isOpen, tile, by, held, ask: asks.ui(), asking: asks.program() }), reads: () => readsTab(live, readsUi, now) }
   morph($('#body')!, body[tab]())
 
   const quotas = quotasOf(live, now)
@@ -550,6 +554,7 @@ function showRefused(v: SessionView, { topic = '', reason }: Pick<SessionRefusal
 
 const ctx: PanelContext = { live: () => live, todo: () => todo, now: () => Date.now(), draw, drawNow: () => drawNow(true), toast, act, choose: (...asked) => void choose(...asked), asked: () => sessionUi.asked[live.session?.sessionId ?? ''] ?? {}, float: openMenu, show: to => (to === 'session' ? showSession() : show(to)) }
 const tasks: TabPart = createTasksPanel(ctx)
+const asks = createAskPanel(ctx, subject => targetOf(subject, metrics, live.processes ?? [], by, live.session?.sessionId ?? null))
 
 /** Folds or unfolds what a button holds. */
 async function fold(button: HTMLElement) {
@@ -605,6 +610,7 @@ const ACTIONS: Record<string, (value: string, el: HTMLElement) => void> = {
   sendAnswers: v => void sendAnswers(v),
   reply: openReply,
   send: v => void sendReply(v),
+  ask: v => asks.open(v),
   by: v => {
     by = v === 'mem' ? 'mem' : 'cpu'
     held.clear()
@@ -711,8 +717,9 @@ function onEvent(e: Event) {
     e.preventDefault()
     return closeMenu(true)
   }
-  // Only the tasks open menus.
-  const isTheirs = isInMenu(e.target) || (tab === 'tasks' && e.target instanceof Node && $('#tab')!.contains(e.target))
+  // A menu is the open tab's: only the tasks and the machine have some.
+  if (tab === 'machine' && isInMenu(e.target) && asks.onEvent(e)) return
+  const isTheirs = tab === 'tasks' && (isInMenu(e.target) || (e.target instanceof Node && $('#tab')!.contains(e.target)))
   if (isTheirs && tasks.onEvent(e)) return
   if (e.type === 'click') onClick(e)
   else if (e.type === 'keydown') onKey(e as KeyboardEvent)

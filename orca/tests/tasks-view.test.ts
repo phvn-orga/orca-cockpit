@@ -2,6 +2,7 @@ import { assert, test } from 'orca/testing'
 
 import type { SessionCoach } from '../src/api'
 import { draftOf, newDraft } from '../src/compose'
+import { NO_TARGETS } from '../src/model'
 import type { Task } from '../src/model'
 import { bandsOf } from '../src/today'
 import type { Menu, TasksData, TasksUi } from '../src/view/tasks'
@@ -17,7 +18,7 @@ const fields = { projectId: 'inbox', sectionId: '', labels: [] as string[], prio
 /** The names of the elements drawn, in order. */
 const names = (html: string, of = 't-') => [...html.matchAll(/data-f="([^"]+)"/g)].map(m => m[1]!).filter(n => n.startsWith(of))
 /** The text of the options, and whether each is the chosen one. */
-const chosen = (html: string) => [...html.matchAll(/<button class="op[^>]*aria-(?:current|checked)="true"[^>]*>.*?<span>([^<]*)/g)].map(m => m[1])
+const chosen = (html: string) => [...html.matchAll(/<button class="op[^>]*aria-(?:current|checked)="true"[^>]*>.*?<span[^>]*>([^<]*)/g)].map(m => m[1])
 
 const TASKS = [
   task({ id: 'late', due: '2026-09-14', priority: 4 }),
@@ -134,7 +135,8 @@ test('a task goes to an open agent, a new one, or a new workspace once its agent
   const targets = {
     agents: [{ terminalId: 't1', title: 'Index <the> books', agent: 'claude', state: 'waiting' as const, stateStartedAt: NOW - 600_000 }],
     types: [{ id: 'claude', name: 'Claude' }, { id: 'codex', name: 'Codex' }],
-    projects: [{ id: 'p1', name: 'shed' }],
+    projects: [{ id: 'p1', name: 'shed', isHere: false }],
+    isHere: false,
   }
   const actions = (html: string) => [...html.matchAll(/data-a="([^"]+)" data-v="([^"]*)"/g)].map(m => `${m[1]} ${m[2]}`)
   assert.deepEqual(actions(sendMenu(targets, null, NOW)), ['send-agent t1', 'send-new claude', 'send-new codex', 'workspace claude'])
@@ -143,7 +145,9 @@ test('a task goes to an open agent, a new one, or a new workspace once its agent
   assert.deepEqual(actions(sendMenu(targets, 'codex', NOW)), ['workspace ', 'workspace claude', 'workspace codex', 'send-workspace p1'])
   assert.deepEqual(chosen(sendMenu(targets, 'codex', NOW)), ['Codex'])
   assert.match(sendMenu(null, null, NOW), /Reading/)
-  assert.match(sendMenu({ agents: [], types: [], projects: [] }, null, NOW), /No agent to send it to/)
+  assert.match(sendMenu(NO_TARGETS, null, NOW), /No agent to send it to/)
+  // A task can go to another machine.
+  assert.ok(!/disabled|another machine/.test(sendMenu(targets, null, NOW) + sendMenu(targets, 'codex', NOW)))
 })
 
 test("the date menu offers Todoist's repeats, worded from the chosen date", () => {

@@ -36,7 +36,8 @@ export type PanelContext = {
   draw(): void
   /** Draws at once: what a fold opens must be on the page before it slides. */
   drawNow(): void
-  toast(text: string, undo?: () => void, tone?: 'good' | 'bad'): void
+  /** Says a word for a moment, with a button when `act` is given: `Undo` unless `label` says otherwise. */
+  toast(text: string, act?: () => void, tone?: 'good' | 'bad', isKept?: boolean, label?: string): void
   /** Queues an action on the session shown, or on any live one for `coachRefresh`. */
   act(action: Action): Promise<{ ok: boolean }>
   /** The same for what the session's state will show: awaited until it does, or until it refuses. */

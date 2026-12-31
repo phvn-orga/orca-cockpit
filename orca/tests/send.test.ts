@@ -1,8 +1,8 @@
 import { assert, hostError, test } from 'orca/testing'
 
 import type { SentTask } from '../src/model'
-import { createSend, nameFor, promptFor, typesFrom } from '../src/send'
-import type { SendOptions } from '../src/send'
+import { createSend, createSender, nameFor, promptFor, typesFrom } from '../src/send'
+import type { SendOptions, SenderOptions } from '../src/send'
 import { sessionsOf } from '../src/sessions'
 import { agent, roster, state, wait } from './worker-fixtures'
 
@@ -12,10 +12,11 @@ const PROJECTS = [
   { id: 'p1', name: 'shop', kind: 'git', hostId: 'local', path: '/w/shop' },
   { id: 'p2', name: 'notes', kind: 'folder', hostId: 'local', path: '/w/notes' },
   { id: 'p3', name: 'old', kind: 'git', hostId: 'local', path: '/w/old', hidden: true },
+  { id: 'p4', name: 'far', kind: 'git', hostId: 'ssh:box', path: '/w/far' },
 ]
 
 /** A sender over an Orca that only remembers what it was asked. */
-const sender = async (over: { answers?: Record<string, unknown>; kept?: unknown; stdout?: string } & Partial<SendOptions> = {}) => {
+const sender = async (over: { answers?: Record<string, unknown>; kept?: unknown; stdout?: string } & Partial<SenderOptions> = {}) => {
   const answers: Record<string, unknown> = {
     'agents.list': { agents: AGENTS },
     'project.list': { projects: PROJECTS },
@@ -36,44 +37,47 @@ const sender = async (over: { answers?: Record<string, unknown>; kept?: unknown;
       },
     },
     storage: { get: async (key: string) => stored[key], set: async (key: string, value: unknown) => void (stored[key] = value) },
-  } as unknown as SendOptions['orca']
+  } as unknown as Pick<SenderOptions, 'host'> & Pick<SendOptions, 'storage'>
   const notices: string[] = []
   let changes = 0
-  const send = createSend({
-    orca,
+  const sender = createSender({
+    host: orca.host,
     run: async () => ({ code: 0, stdout: over.stdout ?? INSTALLED, stderr: '', isMissing: false }),
     cli: () => 'orca',
     about: id => ({ title: id === 'c' ? 'Its own title' : null, isAsking: id === 'asks' }),
-    onChange: () => changes++,
+    isHere: id => id === 'w1',
     notice: text => notices.push(text),
     ...over,
   })
+  const send = createSend({ sender, storage: orca.storage, onChange: () => changes++ })
   await wait()
   /** The calls that act, reads left out. */
   const acts = () => calls.filter(([m]) => !['agents.list', 'project.list', 'workspace.readContext'].includes(m))
-  return { send, acts, stored, notices, changes: () => changes }
+  return { sender, send, acts, stored, notices, changes: () => changes }
 }
 
 const PROMPT = promptFor('t1', 'Sow the beans')
 const input = { id: 't1', content: 'Sow the beans' }
 
 test('the menu offers the agents with a terminal, the installed types, the Git projects shown', async () => {
-  const { send } = await sender()
-  const targets = await send.targets()
+  const { sender: here } = await sender()
+  const targets = await here.targets()
   assert.deepEqual(targets.agents.map(a => [a.terminalId, a.title, a.state]), [['term-a', 'Agent a', 'working'], ['term-b', 'Agent b', 'blocked'], ['term-c', 'Its own title', 'done']])
   assert.deepEqual(targets.types, [{ id: 'claude', name: 'Claude' }, { id: 'codex', name: 'Codex' }])
-  assert.deepEqual(targets.projects, [{ id: 'p1', name: 'shop' }])
+  assert.deepEqual([targets.isHere, targets.projects], [true, [{ id: 'p1', name: 'shop', isHere: true }, { id: 'p4', name: 'far', isHere: false }]])
+  const elsewhere = await sender({ answers: { 'workspace.readContext': { workspaceId: 'far' } } })
+  assert.equal((await elsewhere.sender.targets()).isHere, false)
 })
 
 test('the menu says of a session that only keeps background tasks what the session tab says', async () => {
-  const { send } = await sender({ about: id => ({ title: null, isAsking: false, said: id === 'a' ? state({ background: ['Local web server'], idleAt: 900 }) : undefined }) })
-  assert.deepEqual((await send.targets()).agents.map(a => [a.state, a.stateStartedAt]), [['done', 900], ['blocked', 100], ['done', 100]])
+  const { sender: here } = await sender({ about: id => ({ title: null, isAsking: false, said: id === 'a' ? state({ background: ['Local web server'], idleAt: 900 }) : undefined }) })
+  assert.deepEqual((await here.targets()).agents.map(a => [a.state, a.stateStartedAt]), [['done', 900], ['blocked', 100], ['done', 100]])
 })
 
 test('a part Orca does not give leaves the others', async () => {
   const fail = () => Promise.reject(hostError('unavailable'))
-  const { send } = await sender({ answers: { 'agents.list': fail, 'project.list': fail }, stdout: 'not json' })
-  assert.deepEqual(await send.targets(), { agents: [], types: [], projects: [] })
+  const { sender: here } = await sender({ answers: { 'agents.list': fail, 'project.list': fail, 'workspace.readContext': fail }, stdout: 'not json' })
+  assert.deepEqual(await here.targets(), { agents: [], types: [], projects: [], isHere: false })
   assert.deepEqual(typesFrom(''), [])
 })
 
@@ -121,6 +125,18 @@ test('to a new workspace: Orca creates it on the project, named after the task',
   assert.deepEqual(acts(), [['workspace.create', { projectId: 'p1', hostId: 'local', name: 'Sow the beans', agent: 'claude', prompt: PROMPT }]])
   assert.deepEqual(send.view().map(s => [s.title, s.workspaceId, s.terminalId]), [['Sow the beans', 'w9', 'term-w9']])
   assert.equal((await send.send({ ...input, to: { kind: 'newWorkspace', type: 'claude', projectId: 'gone' } })).ok, false)
+})
+
+test('what must run on this machine is sent nowhere else', async () => {
+  const away = { ok: false, reason: 'It would run on another machine than the one shown here' }
+  const message = { prompt: 'Why?', title: 'Why?', isLocal: true }
+  const { sender: here, acts } = await sender()
+  assert.deepEqual(await here.send({ kind: 'newWorkspace', type: 'claude', projectId: 'p4' }, message, 'The question', () => {}), away)
+  const elsewhere = await sender({ answers: { 'workspace.readContext': { workspaceId: 'far' } } })
+  for (const to of [{ kind: 'newAgent', type: 'claude' }, { kind: 'agent', terminalId: 'term-a' }] as const) assert.deepEqual(await elsewhere.sender.send(to, message, 'The question', () => {}), away)
+  assert.deepEqual([acts(), elsewhere.acts()], [[], []])
+  // A task can go anywhere.
+  assert.equal((await elsewhere.send.send({ ...input, to: { kind: 'newAgent', type: 'claude' } })).ok, true)
 })
 
 test("Orca's refusal is the reason given; one that comes after the answer is a notice", async () => {

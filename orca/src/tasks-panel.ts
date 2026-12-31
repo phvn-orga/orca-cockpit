@@ -6,6 +6,7 @@ import type { SessionState } from './api'
 import { addRequest, changeOf, draftOf, dueOf, fieldsOfTask, inboxOf, isTouched, newDraft, readDraft, withChange, withPick } from './compose'
 import type { Account, Draft, Fields } from './compose'
 import { $, byName, toggleFold } from './dom'
+import { NO_TARGETS } from './model'
 import type { Change, Due, Task } from './model'
 import type { SendTo } from './protocol'
 import { bandsOf, blockingIn, daysBetween, dueParts, dueText, localClock, pausedIn, pressingOf } from './today'
@@ -13,7 +14,7 @@ import { whenAsked } from './ui'
 import type { Need, PanelContext, TabPart } from './ui'
 import { OFFERS_AT, coachSheet, isSameRules, offersAt, offersMenu, rulesOf, settingOf, withOffer } from './view/coach'
 import type { SettingKey, Sheet } from './view/coach'
-import { sendMenu } from './view/send'
+import { destinationOf, nameIn, sendMenu } from './view/send'
 import { anchorOf, backlogView, dateMenu, labelMenu, menuId, noTasks, openCount, priorityMenu, projectMenu, todayView } from './view/tasks'
 import type { Menu, MenuKind, TasksData, TasksUi } from './view/tasks'
 
@@ -152,7 +153,7 @@ export function createTasksPanel(ctx: PanelContext): TabPart {
 
   const send = async (task: Task, to: SendTo, name: string) => {
     const { ok, reason } = await orca.plugin.request('task.send', { id: task.id, content: task.content, to }).catch(() => ({ ok: false, reason: null }))
-    if (ok) ctx.toast(`Sent to ${name}`)
+    if (ok) ctx.toast(`Sent to ${to.kind === 'agent' ? name : to.kind === 'newAgent' ? `a new ${name} agent` : `a new workspace of ${name}`}`)
     else refused(reason ?? `Could not be sent: ${task.content}`)
   }
 
@@ -325,7 +326,7 @@ export function createTasksPanel(ctx: PanelContext): TabPart {
     if (kind === 'agent')
       void orca.plugin
         .request('task.targets')
-        .catch(() => ({ agents: [], types: [], projects: [] }))
+        .catch(() => NO_TARGETS)
         .then(targets => {
           menu.targets = targets
           if (ui.menu === menu) enterMenu()
@@ -348,11 +349,12 @@ export function createTasksPanel(ctx: PanelContext): TabPart {
   const choose = (menu: Menu, action: string, el: HTMLElement): boolean => {
     const value = el.dataset.v ?? ''
     const task = 'taskId' in menu.to ? taskOf(menu.to.taskId) : undefined
-    const sendTo = (to: SendTo, name: string) => {
+    const to = destinationOf(action, value, menu.agentType)
+    if (to) {
       leaveMenu(menu)
-      if (task) void send(task, to, name)
+      if (task) void send(task, to, nameIn(menu.targets, to))
+      return true
     }
-    const typeName = (id: string) => menu.targets?.types.find(t => t.id === id)?.name ?? 'agent'
     switch (action) {
       case 'month': {
         const [year = 0, month = 0] = menu.month.split('-').map(Number)
@@ -396,15 +398,6 @@ export function createTasksPanel(ctx: PanelContext): TabPart {
       case 'workspace':
         menu.agentType = value || null
         enterMenu()
-        return true
-      case 'send-agent':
-        sendTo({ kind: 'agent', terminalId: value }, menu.targets?.agents.find(a => a.terminalId === value)?.title ?? 'the agent')
-        return true
-      case 'send-new':
-        sendTo({ kind: 'newAgent', type: value }, `a new ${typeName(value)} agent`)
-        return true
-      case 'send-workspace':
-        if (menu.agentType) sendTo({ kind: 'newWorkspace', type: menu.agentType, projectId: value }, `a new workspace of ${menu.targets?.projects.find(p => p.id === value)?.name ?? 'the project'}`)
         return true
       default:
         return false

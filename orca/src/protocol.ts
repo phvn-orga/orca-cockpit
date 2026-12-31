@@ -1,12 +1,12 @@
 // The panel <-> worker contract, declared once: the panel and the worker both read it.
 import type { Action } from './api'
-import type { Change, ForgeStatus, Live, NewTask, PullDetails, PullLog, SendTargets, Task, Todo } from './model'
+import type { Change, ForgeStatus, Live, NewTask, PullDetails, PullLog, SendTargets, Subject, Task, Todo } from './model'
 
 export {}
 
 type Ok = { ok: boolean }
 
-/** Where to send a task: an open agent, a new one in the focused workspace, or a new workspace of a project with an agent started in it. */
+/** Where to send a task or a question: an open agent, a new one in the focused workspace, or a new workspace of a project with an agent started in it. */
 export type SendTo = { kind: 'agent'; terminalId: string } | { kind: 'newAgent'; type: string } | { kind: 'newWorkspace'; type: string; projectId: string }
 
 /** A check of a session's pull request. */
@@ -35,6 +35,10 @@ declare module 'orca' {
     'task.targets': { output: SendTargets }
     /** Sends a task to an agent and keeps where it went. `reason` in words when it could not. */
     'task.send': { input: { id: string; content: string; to: SendTo }; output: { ok: boolean; reason: string | null } }
+    /** Asks an agent about what the Machine tab shows: the worker adds its figures. `reason` in words when it could not. */
+    'machine.ask': { input: { subject: Subject; question: string; to: SendTo }; output: { ok: boolean; reason: string | null } }
+    /** Brings the agent asked about a subject to the front. */
+    'machine.showAgent': { input: { subject: Subject }; output: { ok: boolean; reason?: string } }
     /** Opens a URL in a browser tab of the focused workspace. `reason` in words when it was refused. */
     open: { input: { url: string }; output: { ok: boolean; reason?: string } }
     /** Opens a link of a waiting request, by its place in the request's list: a file in Orca's editor (a copy of a Markdown one outside the workspace), a page in its browser. */

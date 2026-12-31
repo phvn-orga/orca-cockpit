@@ -104,8 +104,8 @@ export function openMenu(anchor: Menu['anchor'], html: Menu['html'], onClose?: (
   const mine: Menu = { el, anchor, html, onClose }
   menu = mine
   drawMenu()
-  // The focus enters the menu, on its search or on what is chosen, unless the person is typing in what it completes.
-  if (!isTextField(document.activeElement)) ($('input, [aria-current=true]', el) ?? $('button:enabled', el) ?? el).focus({ preventScroll: true })
+  // The focus enters the menu, on its field or on what is chosen, unless the person is typing in what it completes.
+  if (!isTextField(document.activeElement)) ($('input, textarea, [aria-current=true]', el) ?? $('button:enabled', el) ?? el).focus({ preventScroll: true })
   return () => void (menu === mine && closeMenu())
 }
 
@@ -125,17 +125,17 @@ let toastTimer: ReturnType<typeof setTimeout> | undefined
 
 let isLasting = false
 
-/** Says a word at the bottom for a moment, with a way back when `undo` is given; `isKept` leaves it until the person does something. */
-export function toast(text: string, undo?: () => void, tone: 'good' | 'bad' = 'good', isKept = false) {
+/** Says a word at the bottom for a moment, with a button when `act` is given, a way back unless `label` says otherwise; `isKept` leaves it until the person does something. */
+export function toast(text: string, act?: () => void, tone: 'good' | 'bad' = 'good', isKept = false, label = 'Undo') {
   isLasting = isKept
-  toastEl.innerHTML = `${icon(tone === 'good' ? 'check' : 'circle-alert', 14, 2.2)}<span>${esc(text)}</span>${undo ? '<button class="b q">Undo</button>' : ''}`
+  toastEl.innerHTML = `${icon(tone === 'good' ? 'check' : 'circle-alert', 14, 2.2)}<span>${esc(text)}</span>${act ? `<button class="b q">${label}</button>` : ''}`
   toastEl.style.setProperty('--c', `var(--${tone})`)
   toastEl.hidden = false
   const hide = () => void (toastEl.hidden = true)
   const button = $('button', toastEl)
-  if (button) button.onclick = () => (hide(), undo?.())
+  if (button) button.onclick = () => (hide(), act?.())
   clearTimeout(toastTimer)
-  if (!isKept) toastTimer = setTimeout(hide, undo ? UNDO_MS : 5000)
+  if (!isKept) toastTimer = setTimeout(hide, act ? UNDO_MS : 5000)
 }
 
 const leaveToast = () => void (isLasting && (toastEl.hidden = true))
@@ -171,7 +171,7 @@ export function startFloat(root: HTMLElement) {
     leaveToast()
     if (menu && !isInMenu(e.target) && !menu.anchor()?.contains(e.target as Node)) closeMenu()
   })
-  // The page moved under them.
-  $('#scroll')!.addEventListener('scroll', () => (hideTip(), closeMenu()), { passive: true })
+  // The page moved under them. A menu where a text is being written follows what it is about.
+  $('#scroll')!.addEventListener('scroll', () => (hideTip(), document.activeElement instanceof HTMLTextAreaElement && isInMenu(document.activeElement) ? drawMenu() : closeMenu()), { passive: true })
   addEventListener('resize', () => (hideTip(), drawMenu()))
 }

@@ -416,6 +416,11 @@ const busy = (now: number): Live => ({
   ],
   session: view(now),
   sent: [{ taskId: '5', at: now - 20 * MIN, title: 'Pay in three parts', workspaceId: 'w1', terminalId: 't1', sessionId: 's1' }],
+  inquiries: [
+    { subject: { program: 'app:Database containers' }, question: 'Which of these containers can I stop?', state: 'answered' },
+    { subject: { domain: 'net' }, question: 'Is the network healthy, and what limits it?', state: 'working' },
+    { subject: { program: 'app:Orca' }, question: 'Why does Orca use so much memory, and what can I do about it?', state: 'blocked' },
+  ],
 })
 
 /** `busy`: everything at once. `quiet`: nothing waits, a model is held, the quotas are old. `ended`: the session is gone. `bare`: a session that posts nothing. `paused`: the coach is. `first`: nothing yet. */
@@ -425,9 +430,11 @@ export const scene = (name: string, now = Date.now()): { live: Live; todo: Todo;
     'task.targets': {
       agents: live.sessions.map((s, i) => ({ terminalId: `t${i + 1}`, title: s.title, agent: 'claude', state: s.agentState, stateStartedAt: s.stateStartedAt })),
       types: [{ id: 'claude', name: 'Claude' }],
-      projects: [{ id: 'p1', name: 'storefront' }, { id: 'p2', name: 'docs-site' }],
+      projects: [{ id: 'p1', name: 'storefront', isHere: true }, { id: 'p2', name: 'docs-site', isHere: false }],
+      isHere: true,
     },
     'task.send': { ok: true, reason: null },
+    'machine.ask': { ok: true, reason: null },
     'pull.read': ({ key }: { key: string }) => ({ details: key.includes('/warehouse@') ? details(now, { files: details(now).files.map(f => ({ ...f, added: null, removed: null })), added: null, removed: null, errors: {} }) : details(now), status: 'ok' }),
     'pull.log': ({ job }: { job: string }) => ({ log: job === '302' ? log({ step: 'Run npm run build', lines: ['> storefront@4.2.0 build', '> vite build', '', 'src/checkout/PaymentStep.tsx(61,9): error TS2322: Type "string" is not assignable to type "number".', 'Error: Process completed with exit code 2.'], total: 5 }) : log() }),
   }

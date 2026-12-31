@@ -161,7 +161,7 @@ button.row:hover { background: var(--hov); }
 .gb :is(.tp, .tsk) { padding-top: 9px; padding-bottom: 9px; }
 .gb .row { min-height: 36px; }
 .gb .fin { height: 34px; }
-.gb > * + :is(.tp, .row, .tsk, .fin), .more > * + :not(.pr, .prts) { border-top: 1px solid var(--line); }
+.gb > * + :is(.tp, .row, .tsk, .fin), .more > * + :not(.akw) { border-top: 1px solid var(--line); }
 :is(.tp, .gb .row, .gb > .fin, .gb .pr, .pick)[aria-expanded=true] { --mut: var(--mut2); background: var(--head); }
 /* What a line such as "3 more" unfolds: rows, on the ground of a detail. */
 .more { border-top: 1px solid var(--line2); background: var(--body); }
@@ -566,7 +566,8 @@ button.fl:hover { background: var(--hov); }
 .tl { display: grid; gap: 3px; padding: 8px 10px; background: var(--bg); transition: background-color var(--mo), color var(--mo); }
 .tl:hover { background: color-mix(in srgb, var(--orca-accent) 45%, var(--bg)); }
 .tl[aria-expanded=true] { background: var(--head); }
-.tl.w { grid-column: 1/-1; }
+.tlw { position: relative; display: grid; background: var(--bg); }
+.tlw.w { grid-column: 1/-1; }
 .tl:focus-visible { outline-offset: -3px; }
 .t1 { display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--mut); height: 22px; }
 .t1 svg { color: var(--c); }
@@ -579,8 +580,8 @@ button.fl:hover { background: var(--hov); }
 .why { display: flex; gap: 7px; margin: 0 0 6px; }
 .why svg { margin-top: 2px; color: var(--warni); }
 .brs { display: grid; gap: 7px; margin-top: 10px; }
-.brs div > span { display: flex; justify-content: space-between; gap: 8px; color: var(--mut); margin-bottom: 4px; }
-.brs b { flex: none; color: var(--fg); font-weight: 600; }
+.bar > span { display: flex; align-items: center; gap: 6px; height: 22px; color: var(--mut); margin-bottom: 2px; }
+.bar b { flex: none; margin-left: auto; color: var(--fg); font-weight: 600; }
 .crs { display: flex; gap: 2px; height: 26px; align-items: flex-end; margin-top: 10px; }
 .crs i { flex: 1; height: 100%; border-radius: 2px; background: linear-gradient(to top, var(--c) var(--h), var(--fill) var(--h)); }
 .sec[data-k=machine] .g { margin: 14px -12px 0; border: 0; border-radius: 0; box-shadow: none; }
@@ -588,11 +589,11 @@ button.fl:hover { background: var(--hov); }
 .srt { padding: 8px var(--px); }
 .pr { display: grid; grid-template-columns: 14px minmax(0, 1fr) 72px 56px; gap: 9px; align-items: center; width: 100%; min-height: 30px; transition: background-color var(--mo); }
 .pr > svg { color: var(--mut); }
-.pr > :last-child { text-align: right; font-weight: 600; white-space: nowrap; }
+.pr > :nth-child(4) { text-align: right; font-weight: 600; white-space: nowrap; }
 .prts { --mut: var(--mut2); border: solid var(--line2); border-width: 1px 0; padding: 3px 0; background: var(--body); }
-.prts:last-child { border-bottom: 0; }
+.akw:last-child > .prts { border-bottom: 0; }
 .pr.sub { min-height: 26px; font-size: 12px; color: var(--mut); }
-.pr.sub > :last-child { font-weight: 450; }
+.pr.sub > :nth-child(4) { font-weight: 450; }
 button.pr:hover { background: var(--hov); }
 .pr small { font-size: 12px; color: var(--mut); margin-left: 6px; }
 .pr.mine { background: var(--sel); --mut: var(--mut2); }
@@ -600,6 +601,31 @@ button.pr:hover { background: var(--hov); }
 .pr.mine > .el { font-weight: 650; }
 .pr.mine small { font-weight: 400; }
 .rk { margin: 6px var(--px) 4px; padding-top: 6px; border-top: 1px dashed var(--line2); font-size: 12px; color: var(--mut); }
+
+/* Asking an agent: a button on each target, then the question in what floats. It takes the place of the small meter, never of a figure. */
+.akw { position: relative; }
+.akb { position: absolute; z-index: 1; display: grid; place-items: center; width: 26px; height: 24px; border-radius: var(--rs); border: 1px solid var(--line2); background: var(--pop); color: var(--mut2); opacity: 0; transition: opacity .15s, background-color var(--mo), color var(--mo); }
+.akb:is(:hover, [aria-expanded=true]) { color: var(--fg); background: color-mix(in srgb, var(--fg) 8%, var(--pop)); }
+.akb.in-tl { right: 8px; bottom: 5px; }
+.akb.in-pr { top: 3px; right: calc(56px + 9px + var(--px) + 2px); }
+.pr.sub > .akb.in-pr { top: 1px; }
+.akb.in-bar { position: static; height: 22px; }
+:is(.akb, .akm):is(.working, .answered) { color: var(--good); }
+:is(.akb, .akm).blocked { color: var(--warni); }
+:is(.tlw, .bar):is(:hover, :focus-within) .akb, .akw:has(> .pr:is(:hover, :focus-visible)) > .akb, .pr.sub:hover > .akb, .akb:is(:hover, :focus-visible, .on, [aria-expanded=true]) { opacity: 1; }
+.akw:is(:has(> .pr:is(:hover, :focus-visible)), :has(> .akb:is(:hover, :focus-visible, .on, [aria-expanded=true]))) > .pr > .mtr { visibility: hidden; }
+@media (hover: none) { .akb { opacity: 1; } .akw > .pr > .mtr { visibility: hidden; } }
+.pop:has(> .akh) { width: 296px; }
+.akh { display: flex; align-items: center; gap: 8px; padding: 6px 8px 7px; font-size: 12px; color: var(--mut); }
+.akh b { color: var(--fg); font-size: 13px; font-weight: 600; }
+.akh span { flex: none; margin-left: auto; }
+.op > .akm { flex: none; display: flex; }
+.op > .akl { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow-wrap: anywhere; }
+.akq { margin: 2px 4px 8px; padding: 6px 9px; border: 1px solid var(--line2); border-radius: var(--r); background: var(--bg); transition: border-color var(--mo); }
+.akq:focus-within { border-color: var(--foc); }
+.akq textarea { display: block; width: 100%; max-height: 120px; padding: 0; border: 0; resize: none; field-sizing: content; background: none; line-height: 20px; outline: 0; }
+.akf { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 4px 4px; }
+.akf .b { flex: none; }
 
 /* Large charts: lines in a stretched drawing, words around it */
 .cht { position: relative; height: 104px; padding: 5px 4px 18px 28px; font-size: 11px; line-height: 14px; color: var(--mut); }

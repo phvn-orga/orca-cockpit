@@ -6,7 +6,7 @@ import { readingOf, startProcesses, terminalsOf, windowsProcesses } from '../src
 import type { Process } from '../src/sources/processes'
 import { firstReading } from './first-reading'
 
-const part = (name: string, cpu: number, memoryMib: number, count = 1) => ({ name, cpu, memoryMib, count })
+const part = (name: string, cpu: number, memoryMib: number, ...pids: number[]) => ({ name, cpu, memoryMib, count: pids.length, pids })
 const proc = (pid: number, parent: number, name: string, cpu = 0, memoryMib = 0): Process => ({ pid, parent, name, cpu, memoryMib })
 
 test('an agent is one row for its whole tree, the rest is grouped by name', () => {
@@ -29,11 +29,11 @@ test('an agent is one row for its whole tree, the rest is grouped by name', () =
     10_000
   )
   assert.deepEqual(rows, [
-    { name: 'Fix the login', kind: 'agent', sessionId: null, terminalId: 'term_a', cpu: 5.5, memoryMib: 605, count: 3, parts: [part('claude', 2, 500), part('node', 3.5, 100), part('bash', 0, 5)] },
-    { name: 'browser', kind: 'app', sessionId: null, cpu: 5, memoryMib: 3000, count: 2, parts: [part('browser', 5, 3000, 2)] },
-    { name: 'node', kind: 'app', sessionId: null, cpu: 0.5, memoryMib: 50, count: 1, parts: [] },
-    { name: 'bash', kind: 'app', sessionId: null, cpu: 0, memoryMib: 5, count: 1, parts: [] },
-    { name: 'init', kind: 'app', sessionId: null, cpu: 0, memoryMib: 0, count: 1, parts: [] },
+    { name: 'Fix the login', kind: 'agent', sessionId: null, terminalId: 'term_a', cpu: 5.5, memoryMib: 605, count: 3, pids: [11, 12, 10], parts: [part('claude', 2, 500, 11), part('node', 3.5, 100, 12), part('bash', 0, 5, 10)] },
+    { name: 'browser', kind: 'app', sessionId: null, cpu: 5, memoryMib: 3000, count: 2, pids: [31, 30], parts: [part('browser', 5, 3000, 31, 30)] },
+    { name: 'node', kind: 'app', sessionId: null, cpu: 0.5, memoryMib: 50, count: 1, pids: [40], parts: [] },
+    { name: 'bash', kind: 'app', sessionId: null, cpu: 0, memoryMib: 5, count: 1, pids: [20], parts: [] },
+    { name: 'init', kind: 'app', sessionId: null, cpu: 0, memoryMib: 0, count: 1, pids: [1], parts: [] },
   ])
   assert.deepEqual(byTerminal, { term_a: { cpu: 5.5, memoryMib: 605, processes: 3 }, term_b: { cpu: 0, memoryMib: 5, processes: 1 } })
 })
@@ -52,9 +52,9 @@ test('a browser is told apart by what its processes are for, and a Node script b
   const { rows } = readingOf(processes, [{ terminalId: 't', pid: 10, agent: 'Agent' }], 10_000)
   assert.deepEqual(rows.map(r => r.parts), [
     // 20% of the processors is more than 9% of the memory.
-    [part('graphics', 20, 100), part('pages', 0, 900, 2), part('main process', 1, 300)],
+    [part('graphics', 20, 100, 4), part('pages', 0, 900, 3, 2), part('main process', 1, 300, 1)],
     // An agent's browser is one part.
-    [part('browser', 0, 100, 2), part('vite', 0, 50), part('bash', 0, 0)],
+    [part('browser', 0, 100, 12, 13), part('vite', 0, 50, 11), part('bash', 0, 0, 10)],
   ])
 })
 
@@ -62,7 +62,7 @@ test('eight parts at most, the rest as one', () => {
   const tree = (n: number) => [proc(1, 0, 'shell'), ...Array.from({ length: n - 1 }, (_, i) => proc(i + 2, 1, `p${i}`, 0, 100 - i))]
   const names = (n: number) => readingOf(tree(n), [{ terminalId: 't', pid: 1, agent: 'Agent' }], 10_000).rows[0]!.parts
   assert.deepEqual([names(8).length, names(8).at(-1)!.name], [8, 'shell'])
-  assert.deepEqual([names(10).length, names(10).at(-1)], [8, part('3 more', 0, 93 + 92, 3)])
+  assert.deepEqual([names(10).length, names(10).at(-1)], [8, { ...part('3 more', 0, 93 + 92, 9, 10, 1), isRest: true }])
 })
 
 test('what a process is for is read from its command line, and nothing else of it shows', () => {
