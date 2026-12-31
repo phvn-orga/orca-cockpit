@@ -114,7 +114,10 @@ export function drawMenu() {
   if (!menu) return
   const from = menu.anchor()
   if (!from?.isConnected) return closeMenu()
+  const focused = document.activeElement
   morph(menu.el, menu.html())
+  // One moved by the drawing lost the focus.
+  if (focused !== document.activeElement && focused instanceof HTMLElement && menu.el.contains(focused)) focused.focus({ preventScroll: true })
   void place(from, menu.el, 'bottom-end')
 }
 
