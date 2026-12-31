@@ -11,7 +11,7 @@ import type { IconName } from '../icons'
 import type { AgentState, Attention, Live, Place, SessionChoice, SessionView, Todo, Work, WorkItem } from '../model'
 import { wholePath } from '../paths'
 import { isDirty } from '../pulls'
-import { answerTo, isAnswered, isAsking, isAwaiting, isFieldOpen, isOnlyAsk, keptAnswers, ownAnswer, replyKey, takesAnswers, untold } from '../replies'
+import { answerTo, asReply, isAnswered, isAsking, isAwaiting, isFieldOpen, isOnlyAsk, keptAnswers, ownAnswer, replyKey, takesAnswers, untold } from '../replies'
 import type { Replies, SentReply } from '../replies'
 import { spark } from '../spark'
 import { chevron, choice, count, dot, empty, fold, group, meter, opens, spinner, tag, tip, whenAsked } from '../ui'
@@ -493,14 +493,16 @@ function question(a: SessionTopic['asks'][number], t: SessionTopic, v: SessionVi
   const field = isOpen
     ? `<div class="rpl"><textarea data-answer="${esc(key)}" data-step="${esc(a.step)}" data-f="an-${name}" rows="1" placeholder="Your answer" aria-label="Answer: ${words}">${esc(draft)}</textarea><button class="ib${isDirect ? '' : ' ok'}" data-a="keep" ${at} data-f="ok-${name}" aria-label="${isDirect ? 'Send the answer' : 'Keep the answer and go to the next question'}"${draft.trim() ? '' : ' disabled'}>${icon(isDirect ? 'arrow-right' : 'check', 15)}</button></div>`
     : ''
-  return `<div class="aq${said ? ' has' : ''}"><div class="tx">${a.question ? `<small>${esc(a.step)}</small>` : ''}<b>${words}</b></div>${button}${said}${field}</div>`
+  return `<div class="aq${said ? ' has' : ''}" data-f="aq-${name}"><div class="tx">${a.question ? `<small>${esc(a.step)}</small>` : ''}<b>${words}</b></div>${button}${said}${field}</div>`
 }
 
 /** What names the field and the buttons of a question. */
 export const answerName = (key: string, step: string) => `${key}:${step}`
 
 function reply(t: SessionTopic, v: SessionView, ui: SessionUi) {
-  const answered = isAnswered(t) ? (t.replies ?? []).map(s => `<div class="sent">${icon('check', 13, 2.2)}<span><b>Answered</b>${esc(s.text)}</span></div>`).join('') : ''
+  // An answer shows on its question, or here once the agent took the question away before reading it.
+  const stray = (t.answers ?? []).filter(a => !t.asks.some(x => x.step === a.step)).map(a => asReply(a.step, a.text))
+  const answered = t.state === 'done' ? '' : [...(t.replies ?? []).map(s => s.text), ...stray].map(text => `<div class="sent">${icon('check', 13, 2.2)}<span><b>Answered</b>${esc(text)}</span></div>`).join('')
   if (v.isEnded) return answered
   const key = replyKey(v.sessionId, t.label)
   const failed = ui.failed[key]

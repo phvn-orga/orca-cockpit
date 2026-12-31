@@ -244,3 +244,20 @@ test('what is typed for a question outlives an update of the topic, and goes to 
   settleReplies(r, 's1', [asking({ asks: [ASKS[2]!], updatedAt: 7 })])
   assert.deepEqual([r.drafts[KEY], r.answering, r.replying, r.own[KEY]?.size], ['Label: In 3 parts\n\nFees: Hide', null, KEY, 0])
 })
+
+test('a refusal heard late leaves alone the questions answered since', () => {
+  const r = noReplies()
+  const said = refusal(20, { text: 'Answer to…', answers: [told('Label', 'Old'), told('Fees', 'Hide it')] })
+  refuse(r, 's1', said, [asking({ answers: [told('Label', 'New', { at: 30 })] })], undefined)
+  assert.deepEqual(kept(r), [['Fees', 'Hide it']])
+  assert.equal(refuse(noReplies(), 's1', { ...said, answers: [told('Label', 'Old')] }, [asking({ answers: [told('Label', 'New', { at: 30 })] })], undefined), null)
+})
+
+test('answers not sent when the agent closes the topic are told, with their text', () => {
+  const r = noReplies()
+  keep(r, 'Label', 'In 3 parts')
+  assert.deepEqual(settleReplies(r, 's1', [asking()]), [])
+  assert.deepEqual(settleReplies(r, 's1', [asking({ state: 'done', asks: [] })]), ['One'])
+  assert.deepEqual([r.drafts[KEY], r.failed[KEY]], ['Label: In 3 parts', { text: 'Label: In 3 parts', reason: 'The agent closed the topic', isBack: true }])
+  assert.deepEqual(settleReplies(r, 's1', [asking({ state: 'done', asks: [] })]), [])
+})

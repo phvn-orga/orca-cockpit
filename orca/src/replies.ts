@@ -159,7 +159,7 @@ export function takeBack(r: Replies, key: string, replies: readonly SentReply[],
 }
 
 /** An answer as it reads apart from its question. */
-const asReply = (step: string, text: string) => `${step}: ${text}`
+export const asReply = (step: string, text: string) => `${step}: ${text}`
 
 /**
  * Takes back what the session refused, and returns its text; null when the
@@ -177,7 +177,9 @@ export function refuseReply(r: Replies, sessionId: string, refusal: SessionRefus
   const isNews = heardAt === undefined ? topic !== undefined && !isAnswered(topic) && topic.updatedAt <= refusal.at : refusal.at > heardAt
   if (!refused.length && isNews) {
     const base = { at: refusal.at, isSending: false }
-    if (refusal.answers) refused.push(...refusal.answers.map(({ step, question, text }) => ({ ...base, text, ask: { step, question } })))
+    // Heard late, one may be about a question answered since.
+    const answers = refusal.answers?.filter(a => heardAt !== undefined || !topic || !answerTo(topic, a.step))
+    if (answers) refused.push(...answers.map(({ step, question, text }) => ({ ...base, text, ask: { step, question } })))
     else if (refusal.text !== undefined) refused.push({ ...base, text: refusal.text })
   }
   if (!refused.length) return null
@@ -190,17 +192,25 @@ export function refuseReply(r: Replies, sessionId: string, refusal: SessionRefus
  * took into account: it read them, or moved the topic since. One gone
  * otherwise was refused: it shows as sent again until its refusal is heard.
  * What was typed for a question the agent took away goes to the field of the
- * whole topic. After `refuseReply`, which takes back the ones refused.
+ * whole topic; returns the topics closed on some, which show them as not sent.
+ * After `refuseReply`, which takes back the ones refused.
  */
-export function settleReplies(r: Replies, sessionId: string, topics: readonly SessionTopic[]): void {
+export function settleReplies(r: Replies, sessionId: string, topics: readonly SessionTopic[]): string[] {
+  const closed: string[] = []
   for (const t of topics) {
     const key = replyKey(sessionId, t.label)
     settleSent(r, key, t)
-    if (r.own[key]) moveOrphans(r, key, r.own[key], t)
+    if (r.own[key] && moveOrphans(r, key, r.own[key], t) && t.state === 'done') {
+      r.failed[key] = { text: r.drafts[key]!, reason: CLOSED, isBack: true }
+      closed.push(t.label)
+    }
     // Opened, nothing typed.
     if (r.answering?.key === key && !t.asks.some(a => a.step === r.answering!.step)) r.answering = null
   }
+  return closed
 }
+
+export const CLOSED = 'The agent closed the topic'
 
 function settleSent(r: Replies, key: string, t: SessionTopic): void {
   const sent = r.sent[key]
@@ -213,7 +223,9 @@ function settleSent(r: Replies, key: string, t: SessionTopic): void {
   }
 }
 
-function moveOrphans(r: Replies, key: string, own: Map<string, OwnAnswer>, t: SessionTopic): void {
+/** Whether any text moved. */
+function moveOrphans(r: Replies, key: string, own: Map<string, OwnAnswer>, t: SessionTopic): boolean {
+  let isMoved = false
   for (const [step, { draft, kept }] of own) {
     if (t.asks.some(a => a.step === step)) continue
     own.delete(step)
@@ -221,7 +233,9 @@ function moveOrphans(r: Replies, key: string, own: Map<string, OwnAnswer>, t: Se
     if (!text) continue
     r.drafts[key] = [r.drafts[key]?.trim(), asReply(step, text)].filter(Boolean).join('\n\n')
     if (isAnswering(r, key, step)) r.replying = key
+    isMoved = true
   }
+  return isMoved
 }
 
 /** The person puts the reply away. */

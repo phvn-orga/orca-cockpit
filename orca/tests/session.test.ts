@@ -203,6 +203,11 @@ test('gives each question its own answer, what is not sent and what is, and send
   assert.ok(drawTopic({ asks: asks.slice(0, 1), answers: [] }, 'awaiting', one).includes('aria-label="Send the answer"'))
 })
 
+test('an answer whose question the agent took away before reading it still shows', () => {
+  const html = drawTopic({ asks: [], answers: [{ step: 'Choose', question: 'Which one?', text: 'The first', at: now, readAt: null }] }, 'active')
+  assert.ok(html.includes('Answered</em>') && html.includes('<b>Answered</b>Choose: The first'))
+})
+
 test('a reply to the whole topic closes its questions, and an ended session takes no answer', () => {
   const over = { asks: [{ step: 'Choose', question: 'Which one?' }], answers: [] }
   const html = drawTopic({ ...over, replies: [{ text: 'You choose', at: now, readAt: null }] }, 'awaiting')

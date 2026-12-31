@@ -17,7 +17,7 @@ import { closeMenu, checkTip, drawMenu, hideTip, isInMenu, isMenuOpen, openMenu,
 import { ago } from './format'
 import { EMPTY_LIVE, EMPTY_TODO } from './model'
 import type { Attention, ForgeStatus, Live, PullDetails, PullLog, SessionPull, SessionView, Todo } from './model'
-import { dropAnswer, dropReply, isOnlyAsk, keepAnswer, nextAsk, noReplies, openAnswer, refuseReply, replyKey, setDraft, settleReplies, startAnswers, startReply, takeBack, takesAnswers } from './replies'
+import { CLOSED, dropAnswer, dropReply, isOnlyAsk, keepAnswer, nextAsk, noReplies, openAnswer, refuseReply, replyKey, setDraft, settleReplies, startAnswers, startReply, takeBack, takesAnswers } from './replies'
 import type { Curve } from './spark'
 import { STYLE } from './styles'
 import { createTasksPanel } from './tasks-panel'
@@ -87,10 +87,22 @@ let needs: Need[] = []
 
 // ---- Drawing ----
 
+/** The pointer is down: a field that closes then, or a list that grows, would move the button under it before its click. */
+let isPressing = false
+let isHeld = false
+function onPress(e: Event) {
+  isPressing = e.type === 'pointerdown'
+  if (isPressing || !isHeld) return
+  isHeld = false
+  // The click comes next.
+  setTimeout(draw)
+}
+
 let isAsked = false
-/** Draws soon, once, however many ask. */
+/** Draws soon, once, however many ask; once the pointer is up when it is down. */
 function draw() {
-  if (isAsked) return
+  if (isPressing) isHeld = true
+  if (isAsked || isPressing) return
   isAsked = true
   queueMicrotask(() => {
     isAsked = false
@@ -525,7 +537,7 @@ async function sendReply(key: string) {
 }
 
 /** A reply came back: its topic unfolds, and a word stays until the person acts, whatever tab they are on. */
-function showRefused(v: SessionView, { topic = '', reason }: SessionRefusal, text: string) {
+function showRefused(v: SessionView, { topic = '', reason }: Pick<SessionRefusal, 'topic' | 'reason'>, text: string) {
   const found = v.state?.topics.find(t => t.label === topic)
   folds['g-topics'] = true
   folds[topicKey(v.sessionId, topic)] = true
@@ -681,7 +693,7 @@ function onLeave(e: Event) {
   }
   const to = (e as FocusEvent).relatedTarget
   const { answer, step = '' } = (e.target as HTMLElement).dataset
-  if (answer !== undefined && sessionUi.answering?.key === answer && sessionUi.answering.step === step && !(e.target as HTMLTextAreaElement).value.trim() && !(to instanceof Element && to.closest('.rpl')) && document.hasFocus()) {
+  if (answer !== undefined && sessionUi.answering?.key === answer && sessionUi.answering.step === step && !(e.target as HTMLTextAreaElement).value.trim() && !(to instanceof Element && to.closest('.rpl') === (e.target as Element).closest('.rpl')) && document.hasFocus()) {
     keepAnswer(sessionUi, answer, step)
     return draw()
   }
@@ -750,7 +762,8 @@ function receive(next: Live) {
     else if (refusal.action !== 'approval' && refusal.at > (heard.get(v.sessionId) ?? refusal.at)) toast(refusal.reason, undefined, 'bad')
   }
   const typing = sessionUi.answering
-  if (v) settleReplies(sessionUi, v.sessionId, v.state?.topics ?? [])
+  const closed = v ? settleReplies(sessionUi, v.sessionId, v.state?.topics ?? []) : []
+  for (const topic of closed) showRefused(v!, { topic, reason: CLOSED }, '')
   // The question was taken away under the keyboard: it follows the text to the field of the topic.
   const isMoved = typing !== null && sessionUi.replying === typing.key && document.activeElement === byName(`an-${answerName(typing.key, typing.step)}`)
   if (v?.state) heard.set(v.sessionId, Math.max(heard.get(v.sessionId) ?? 0, refusal?.at ?? 0))
@@ -794,6 +807,9 @@ function start() {
   document.body.innerHTML = FRAME
   const panel = $('#panel')!
   startFloat(panel)
+  for (const type of ['pointerdown', 'pointerup', 'pointercancel']) window.addEventListener(type, onPress, true)
+  // The pointer may come up elsewhere. Not in capture: the blur of a field is none of this.
+  window.addEventListener('blur', onPress)
   for (const type of EVENTS) panel.addEventListener(type, onEvent, type === 'scroll')
   panel.addEventListener('pointermove', e => {
     const host = (e.target as Element).closest<HTMLElement>('[data-chart]')
