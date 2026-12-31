@@ -18,7 +18,7 @@ import './protocol'
 import { actionFrom, addressPath } from './api'
 import type { SessionState } from './api'
 import { isPage } from './approvals'
-import { createAsk, systemOf } from './ask'
+import { createAsk, holds, systemOf } from './ask'
 import { attentionOf } from './attention'
 import { copyInto, fileOf, isIn, isReadable, isShown, realOf, textCopy, textPage, workspaceOf } from './files'
 import type { Workspace } from './files'
@@ -45,7 +45,7 @@ import { startProcesses } from './sources/processes'
 import type { ProcessReading, Program } from './sources/processes'
 import { createWork } from './sources/work'
 import { startStatus } from './status'
-import { programOf } from './subject'
+import { programOf, subjectKey } from './subject'
 import { oneAtATime } from './sync'
 import { startTasks } from './tasks'
 import { pressingOf } from './today'
@@ -153,6 +153,8 @@ export default function activate(orca: OrcaWorkerApi, sources: typeof SOURCES = 
   let entries: Entries = new Map()
   let roster: Roster = new Map()
   let workspaces: readonly Workspace[] = []
+  /** The workspaces whose agents could not be read last. */
+  const unread = new Set<string>()
   /** The focused workspace, as `workspace.list` names it; empty when none is. */
   let focused = ''
   /** How many times Orca said the focus moved. */
@@ -166,7 +168,7 @@ export default function activate(orca: OrcaWorkerApi, sources: typeof SOURCES = 
   let machine: Machine | null = null
   let series = EMPTY_LIVE.series
   let processes: ProcessReading | null = null
-  /** The programs seen lately, each as it was last read. */
+  /** The programs seen lately and their parts, by subject, each as it was last read. */
   let seen = new Map<string, { program: Program; at: number }>()
   let quotas = NO_QUOTAS
   let reads: SessionState['reads'] = null
@@ -248,7 +250,7 @@ export default function activate(orca: OrcaWorkerApi, sources: typeof SOURCES = 
       sources.startProcesses(p => {
         processes = p
         const now = Date.now()
-        seen = new Map([...[...seen].filter(([, s]) => now - s.at < GONE_MS), ...p.rows.map(program => [programOf(program), { program, at: now }] as const)])
+        seen = new Map([...[...seen].filter(([, s]) => now - s.at < GONE_MS), ...p.rows.flatMap(program => [undefined, ...program.parts.map(x => x.name)].map(part => [subjectKey({ program: programOf(program), part }), { program, at: now }] as const))])
         show()
       }),
     )
@@ -273,7 +275,7 @@ export default function activate(orca: OrcaWorkerApi, sources: typeof SOURCES = 
     read(subject) {
       if (!machine) return null
       const now = Date.now()
-      const last = 'program' in subject && !processes?.rows.some(p => programOf(p) === subject.program) ? seen.get(subject.program) : undefined
+      const last = 'program' in subject && !processes?.rows.some(p => holds(p, subject)) ? seen.get(subjectKey(subject)) : undefined
       return {
         now,
         system: systemOf(process.platform, release(), version(), arch()),
@@ -284,6 +286,7 @@ export default function activate(orca: OrcaWorkerApi, sources: typeof SOURCES = 
       }
     },
     onChange: publish,
+    onUnsent: (subject, question) => panels.post('unsent', { subject, question }),
   })
 
   /** The folder of a workspace of this machine. */
@@ -367,12 +370,16 @@ export default function activate(orca: OrcaWorkerApi, sources: typeof SOURCES = 
     attention = attentionOf(sessions, entries, around.place, id => worked.get(id) ?? [], isCopied)
     count()
     send.resolve(sessions)
-    ask.follow(roster, sessionId => entries.get(sessionId)?.state)
+    ask.follow(roster, unread.size === 0, sessionId => entries.get(sessionId)?.state)
     publish()
   }
 
   // ---- Orca's workspaces and agents ----
-  const agentsOf = (workspaceId: string) => host.call('agents.list', { workspaceId }).then(r => r.agents, () => roster.get(workspaceId)?.agents ?? [])
+  const agentsOf = (workspaceId: string) =>
+    host.call('agents.list', { workspaceId }).then(
+      r => (unread.delete(workspaceId), r.agents),
+      () => (unread.add(workspaceId), roster.get(workspaceId)?.agents ?? []),
+    )
   /** Reads every workspace that runs a terminal. */
   const readAll = oneAtATime(async () => {
     const before = moves
@@ -383,6 +390,7 @@ export default function activate(orca: OrcaWorkerApi, sources: typeof SOURCES = 
       workspaces = list.workspaces
       const open = list.workspaces.filter(w => w.id === focused || w.status?.terminalCount !== 0)
       roster = new Map(await Promise.all(open.map(async w => [w.id, { name: w.name, project: w.project ?? null, agents: await agentsOf(w.id) }] as const)))
+      for (const id of unread) if (!roster.has(id)) unread.delete(id)
       for (const id of shown.keys()) if (!list.workspaces.some(w => w.id === id)) shown.delete(id)
       fronts = new Map([...fronts].filter(([id]) => list.workspaces.some(w => w.id === id)))
     }

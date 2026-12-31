@@ -326,19 +326,17 @@ onWorker('a question about a program goes with its processes, even once it left 
   w.emits.processes({ rows: [], byTerminal: {} })
   assert.deepEqual(await ask(), { ok: true, reason: null })
   const [listed, gone] = w.host.callsOf('terminal.sendText').map(c => (c as { text: string }).text)
-  assert.ok(listed!.startsWith('Why so much?\n\n') && listed!.includes('process ids 41, 42') && listed!.includes('This is a side question'))
-  assert.ok(gone!.includes('process ids 41, 42') && gone!.includes('no longer among the first programs'))
-  // Its agent works, answers, then closes.
+  // Several lines: one paste, or each would be a prompt.
+  assert.ok(listed!.startsWith('\x1b[200~Why so much?\n\n') && listed!.endsWith('\x1b[201~') && listed!.includes('process ids 41, 42') && listed!.includes('This is a side question'))
+  assert.ok(gone!.includes('process ids 41, 42') && gone!.includes('no longer tells it apart'))
+  // Its agent works, then answers.
   const state = async () => (await w.live()).inquiries.map(q => q.state)
   await w.worker.request('session.sync')
   assert.deepEqual(await state(), ['working'])
   assert.deepEqual([await w.worker.request('machine.showAgent', { subject }), w.host.callsOf('terminal.focus')], [{ ok: true }, [{ terminalId: 'term-a' }]])
   w.agents.w1 = [agent('a', { state: 'done' })]
   await w.worker.request('session.sync')
-  assert.deepEqual(await state(), ['answered'])
-  w.agents.w1 = []
-  await w.worker.request('session.sync')
-  assert.deepEqual(await state(), [])
+  assert.deepEqual(await state(), ['working'], 'its turn has just ended')
 })
 
 onWorker('a session picked in another workspace shows, its terminal in front when asked', async w => {

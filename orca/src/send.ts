@@ -33,6 +33,12 @@ export const nameFor = (content: string): string => {
   return text.length <= NAME_MAX ? text : text.slice(0, NAME_MAX + 1).replace(/\s+\S*$/, '').slice(0, NAME_MAX)
 }
 
+/** A text of several lines goes to a terminal as one paste: typed as it is, an agent would take each line for a prompt. A control character could end the paste. */
+export const pasted = (text: string) => {
+  const plain = text.replace(/\r\n?/g, '\n').replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, '')
+  return plain.includes('\n') ? `\x1b[200~${plain}\x1b[201~` : plain
+}
+
 /** Whether a prompt can be typed into an agent: one that asks something would take it as its answer. */
 export const takesPrompt = (state: AgentState) => state === 'working' || state === 'done'
 
@@ -80,7 +86,7 @@ export type Landing = { title: string; workspaceId: string; terminalId: string |
 export type Sender = {
   targets(): Promise<SendTargets>
   /** Sends a prompt, and answers before the panel gives up; `what` names it in the notice of a refusal that comes later. */
-  send(to: SendTo, message: Message, what: string, onSent: (landing: Landing) => void, onRefused?: () => void): Promise<{ ok: boolean; reason: string | null }>
+  send(to: SendTo, message: Message, what: string, onSent: (landing: Landing) => void, onRefused?: (isLate: boolean) => void): Promise<{ ok: boolean; reason: string | null }>
 }
 
 const AWAY = 'It would run on another machine than the one shown here'
@@ -113,7 +119,7 @@ export function createSender({ host, run, cli, about, isHere, notice, answerMs =
     if (!agent) throw new Error('This agent is gone')
     const { title, isAsking } = aboutOf(agent.sessionId)
     if (!takesPrompt(agent.state) || isAsking) throw new Error('This agent asks something: answer it first')
-    const { accepted } = await host.call('terminal.sendText', { terminalId: to.terminalId, text: prompt, enter: true })
+    const { accepted } = await host.call('terminal.sendText', { terminalId: to.terminalId, text: pasted(prompt), enter: true })
     if (!accepted) throw new Error('The terminal did not take the prompt')
     return { title: title ?? agent.title ?? 'Agent', workspaceId, terminalId: to.terminalId, sessionId: agent.sessionId ?? null }
   }
@@ -143,7 +149,7 @@ export function createSender({ host, run, cli, about, isHere, notice, answerMs =
           return { ok: true, reason: null }
         },
         e => {
-          onRefused?.()
+          onRefused?.(isAnswered)
           if (isAnswered) notice(`${what} was not sent: ${reasonOf(e)}`)
           return { ok: false, reason: reasonOf(e) }
         },

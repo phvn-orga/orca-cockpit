@@ -1,7 +1,7 @@
 import { assert, hostError, test } from 'orca/testing'
 
 import type { SentTask } from '../src/model'
-import { createSend, createSender, nameFor, promptFor, typesFrom } from '../src/send'
+import { createSend, createSender, nameFor, pasted, promptFor, typesFrom } from '../src/send'
 import type { SendOptions, SenderOptions } from '../src/send'
 import { sessionsOf } from '../src/sessions'
 import { agent, roster, state, wait } from './worker-fixtures'
@@ -99,6 +99,11 @@ test('to an open agent: the prompt is typed in its terminal, and where it went i
   const [sent] = send.view()
   assert.deepEqual({ ...sent, at: 0 }, { taskId: 't1', at: 0, title: 'Its own title', workspaceId: 'w1', terminalId: 'term-c', sessionId: 'c' })
   assert.deepEqual([stored.sent, changes()], [[sent], 1])
+})
+
+test('a text of several lines is one paste that nothing in it can end', () => {
+  assert.equal(pasted('One line'), 'One line')
+  assert.equal(pasted('Two\r\nlines\x1b[201~\r'), '\x1b[200~Two\nlines[201~\n\x1b[201~')
 })
 
 test('an agent that asks something, or is gone, is not sent the task', async () => {

@@ -176,8 +176,13 @@ test('a question that could not leave, or was left, is there when its target ope
   assert.deepEqual(u.toasts.map(t => [t[0], t[2]]), [['This agent is gone', 'bad']])
   await u.open(SWAP)
   assert.equal(u.typed(), 'Whole question')
+  u.leave()
+  // Refused after the panel said it had left.
+  u.asks.giveBack(BROWSER, 'Long question')
+  await u.open(BROWSER)
+  assert.equal(u.typed(), 'Long question')
   // A press on the same button closes it.
-  await u.open(SWAP)
+  await u.open(BROWSER)
   assert.equal(u.html(), null)
 })
 

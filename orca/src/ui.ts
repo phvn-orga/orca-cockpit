@@ -44,8 +44,8 @@ export type PanelContext = {
   choose(key: AskedKey, value: string, action: Action): void
   /** What the session shown is still to do of it. */
   asked(): Asked
-  /** Opens a menu next to an element; `html` is asked again at each draw; the returned function closes it. */
-  float(anchor: () => Element | null, html: () => string, onClose?: () => void): () => void
+  /** Opens a menu next to an element; `html` is asked again at each draw; the returned function closes it. With `isFollowing` it stays when the page scrolls. */
+  float(anchor: () => Element | null, html: () => string, onClose?: () => void, isFollowing?: boolean): () => void
   /** Shows a tab, and scrolls to an element inside it. */
   show(tab: TabId, selector?: string): void
 }

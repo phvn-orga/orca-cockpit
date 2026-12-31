@@ -74,7 +74,7 @@ export function showPoint(host: Element, curve: Curve, clientX: number) {
 
 // ---- Menu ----
 
-type Menu = { el: HTMLElement; anchor: () => Element | null; html: () => string; onClose?: () => void }
+type Menu = { el: HTMLElement; anchor: () => Element | null; html: () => string; onClose?: () => void; isFollowing: boolean }
 let menu: Menu | null = null
 
 export const isMenuOpen = () => menu !== null
@@ -93,15 +93,15 @@ export function closeMenu(isFocused = false) {
   onClose?.()
 }
 
-/** Opens a menu next to `anchor`, in place of the one open. */
-export function openMenu(anchor: Menu['anchor'], html: Menu['html'], onClose?: () => void) {
+/** Opens a menu next to `anchor`, in place of the one open. It closes when the page scrolls, or goes along with `isFollowing`. */
+export function openMenu(anchor: Menu['anchor'], html: Menu['html'], onClose?: () => void, isFollowing = false) {
   closeMenu()
   hideTip()
   const el = document.createElement('div')
   el.className = 'pop'
   el.tabIndex = -1
   panel.append(el)
-  const mine: Menu = { el, anchor, html, onClose }
+  const mine: Menu = { el, anchor, html, onClose, isFollowing }
   menu = mine
   drawMenu()
   // The focus enters the menu, on its field or on what is chosen, unless the person is typing in what it completes.
@@ -171,7 +171,7 @@ export function startFloat(root: HTMLElement) {
     leaveToast()
     if (menu && !isInMenu(e.target) && !menu.anchor()?.contains(e.target as Node)) closeMenu()
   })
-  // The page moved under them. A menu where a text is being written follows what it is about.
-  $('#scroll')!.addEventListener('scroll', () => (hideTip(), document.activeElement instanceof HTMLTextAreaElement && isInMenu(document.activeElement) ? drawMenu() : closeMenu()), { passive: true })
+  // The page moved under them.
+  $('#scroll')!.addEventListener('scroll', () => (hideTip(), menu?.isFollowing ? drawMenu() : closeMenu()), { passive: true })
   addEventListener('resize', () => (hideTip(), drawMenu()))
 }

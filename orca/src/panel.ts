@@ -828,6 +828,7 @@ function start() {
 
   orca.plugin.on('state', receive)
   orca.plugin.on('todoist', receiveTodo)
+  orca.plugin.on('unsent', q => asks.giveBack(q.subject, q.question))
   orca.plugin.on('notice', n => toast(n.text, undefined, 'bad'))
   void read()
 

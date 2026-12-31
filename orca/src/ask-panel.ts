@@ -44,6 +44,8 @@ export type AskPanel = {
   program(): string | null
   /** Opens the question of a subject, by its key. */
   open(key: string): void
+  /** Gives back a question that could not leave after all. */
+  giveBack(subject: Subject, question: string): void
   /** Events under the question; true when handled. */
   onEvent(e: Event): boolean
 }
@@ -175,7 +177,7 @@ export function createAskPanel(ctx: PanelContext, look: (subject: Subject) => Ta
         if (asking !== mine) return
         asking = closeFloat = null
         ctx.draw()
-      })
+      }, true)
       field()?.select()
       void coming.then(targets => {
         mine.targets = targets
@@ -184,6 +186,11 @@ export function createAskPanel(ctx: PanelContext, look: (subject: Subject) => Ta
         ctx.draw()
       })
       ctx.draw()
+    },
+
+    giveBack(subject, question) {
+      const key = subjectKey(subject)
+      if (!drafts.has(key)) drafts.set(key, question)
     },
 
     onEvent(e) {

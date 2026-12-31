@@ -61,8 +61,8 @@ export const askBox = ({ target, text, targets, to, asked }: AskBox) => {
     : ''
   return (
     `<div class="akh">${icon(target.icon, 14)}<b class="el">${esc(target.name)}</b><span>${esc(target.value)}</span></div>${last}` +
-    `<div class="akq"><textarea data-in="question" data-f="ak-question" rows="2" placeholder="${asked ? 'Ask something else' : 'Ask a question'}" aria-label="Your question about ${esc(target.name)}">${esc(text)}</textarea></div>` +
-    `<div class="akf"><button class="chip" data-a="where" data-f="ak-where" aria-label="Send to: ${esc(where)}. Change">${icon(to?.kind === 'newWorkspace' ? 'git-branch' : 'bot', 13)}<span class="el">${esc(where)}</span>${icon('chevron-down', 12)}</button>` +
+    `<div class="akq" data-f="ak-field"><textarea data-in="question" data-f="ak-question" rows="2" placeholder="${asked ? 'Ask something else' : 'Ask a question'}" aria-label="Your question about ${esc(target.name)}">${esc(text)}</textarea></div>` +
+    `<div class="akf" data-f="ak-foot"><button class="chip" data-a="where" data-f="ak-where" aria-label="Send to: ${esc(where)}. Change">${icon(to?.kind === 'newWorkspace' ? 'git-branch' : 'bot', 13)}<span class="el">${esc(where)}</span>${icon('chevron-down', 12)}</button>` +
     `<button class="b pri" data-a="start" data-f="ak-start"${text.trim() && (to || !targets) ? '' : ' disabled'}>Ask</button></div>`
   )
 }

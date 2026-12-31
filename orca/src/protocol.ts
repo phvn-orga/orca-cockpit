@@ -73,5 +73,7 @@ declare module 'orca' {
     todoist: Todo
     /** Something the person should know that no request of theirs answers. */
     notice: { text: string }
+    /** A question about the machine that could not leave, after the panel was told that it had: the person gets it back. */
+    unsent: { subject: Subject; question: string }
   }
 }
