@@ -57,7 +57,7 @@ const topics = (now: number): SessionTopic[] => [
     history: ['Drafted two labels'],
     updatedAt: now - 6 * MIN,
   }),
-  topic('Address form crash', 'waiting', { model: 'sonnet', next: ['Merge once the checks pass'], history: ['Reproduced the crash', 'Fixed the empty postcode'], waitingOn: 'the checks of #131', wait: { kind: 'ci', repo: 'shop/storefront', pr: 131 } }),
+  topic('Address form crash', 'waiting', { model: 'sonnet', asks: [{ step: 'Say what an empty postcode does', question: 'Block the order, or let it through with a warning?' }], next: ['Merge once the checks pass'], history: ['Reproduced the crash', 'Fixed the empty postcode'], waitingOn: 'the checks of #131', wait: { kind: 'ci', repo: 'shop/storefront', pr: 131 } }),
   topic('Refund wording in the emails', 'waiting', { next: ['Merge once it is approved'], history: ['Opened the pull request'], waitingOn: 'a review of #125', wait: { kind: 'review', repo: 'shop/emails', pr: 125 } }),
   topic('Price audit of the catalogue', 'waiting', { model: 'sonnet', effort: 'medium', next: ['Fix what they report'], history: ['Started the subagents'], waitingOn: 'the three subagents to finish', wait: { kind: 'agents' } }),
   topic('Nightly load test', 'waiting', { next: ['Read the report'], history: ['Started the run'], waitingOn: 'the load test running in the cloud', wait: { kind: 'run', url: 'https://example.com/runs/7' } }),
@@ -325,6 +325,7 @@ const attention = (now: number): Attention[] => [
   { id: 'checks:shop/storefront:pay-in-three-parts', kind: 'checks', sessionId: 's1', title: 'End-to-end and 1 more failed on #128', detail: 'pay-in-three-parts', at: now - 3 * MIN, topic: null, pull: 'shop/storefront@pay-in-three-parts', url: 'https://github.com/shop/storefront/actions/runs/3' },
   { id: 'checks:s2', kind: 'checks', sessionId: 's2', title: 'Lint failed on #66', detail: 'search-index', at: now - 2 * MIN, topic: null, pull: null, url: 'https://github.com/shop/search-index/actions/runs/3' },
   { id: 'topic:s1:wording', kind: 'topic', sessionId: 's1', title: 'Wording of the payment step', detail: '2 answers awaited · storefront', at: now - 6 * MIN, topic: 'Wording of the payment step', url: null, pull: null },
+  { id: 'topic:s1:address', kind: 'topic', sessionId: 's1', title: 'Address form crash', detail: '1 answer awaited · storefront', at: now - 5 * MIN, topic: 'Address form crash', url: null, pull: null },
 ]
 
 const article = (id: string, title: string, section: string, isFirst = false, isRead = false) => ({ id, title, section, isFirst, isRead })
@@ -435,7 +436,7 @@ export const scene = (name: string, now = Date.now()): { live: Live; todo: Todo;
   if (name !== 'quiet') return { live, todo, answers }
   const state = posted(now, {
     turn: { isRunning: false, startedAt: null, tool: null },
-    topics: topics(now).filter(t => t.state !== 'awaiting'),
+    topics: topics(now).filter(t => !t.asks.length),
     autoModel: autoModel(now, { agents: [], pick: { model: 'haiku', effort: 'low', reason: 'Moving pages is mechanical.', size: 'small' }, held: { wanted: 'haiku', reason: '208k tokens in context, over the 40k a switch allows', tokens: 208_000, limit: 40_000 } }),
     cache: { isKeptWarm: false, limitMs: null, stopsAt: null, expiresAt: now + 5 * MIN, ttl: '1h' },
   })

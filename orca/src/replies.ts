@@ -25,6 +25,12 @@ export const replyKey = (sessionId: string, topic: string) => `${sessionId}:${to
 /** Whether the person replied to an open topic and the agent has yet to take it into account. */
 export const isAnswered = (t: SessionTopic) => t.state !== 'done' && !!t.replies?.length
 
+/** Whether an open topic asks the person something, answered or not: a question is enough, whatever state the agent gave. */
+export const isAsking = (t: SessionTopic) => t.state !== 'done' && (t.state === 'awaiting' || t.asks.length > 0)
+
+/** Whether the topic waits for the person: the one rule of Needs you, of the topic's row and of the session picker. */
+export const isAwaiting = (t: SessionTopic) => isAsking(t) && !isAnswered(t)
+
 const isOn = (t: SessionTopic | undefined, text: string) => !!t?.replies?.some(s => s.text === text)
 
 /** Those the session does not tell of. An older topics mod never does: the agent moves the topic once it has read them. */

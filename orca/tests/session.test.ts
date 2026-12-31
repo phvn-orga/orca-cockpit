@@ -180,6 +180,20 @@ test('puts the questions of a topic in one block with one reply', () => {
   assert.ok(html.includes('<b>Decide the fees</b>'))
 })
 
+test('a topic with a question reads as awaiting the person and unfolds, whatever its state, and still says what it waits on', () => {
+  const asks = [{ step: 'Choose', question: 'Which one?' }]
+  const drawn = (state: SessionTopic['state'], over: Partial<SessionTopic>) => draw(withState({ topics: [topic('One', state, { waitingOn: 'the checks', ...over })] }), ui(), { attention: [] })
+  for (const state of ['active', 'awaiting', 'waiting'] as const) {
+    const html = drawn(state, { asks })
+    assert.ok(html.includes('<em class="awaiting">Awaiting you</em>') && html.includes('1 awaiting you') && html.includes('Which one?'), state)
+    assert.equal(html.includes('<small>Waiting for</small><b>The checks</b>'), state === 'waiting')
+  }
+  const without = drawn('waiting', {})
+  assert.ok(without.includes('<em class="waiting">Waiting</em>') && !without.includes('awaiting you') && !without.includes('<small>Waiting for</small>'))
+  // Its reply on screen, one answered stays unfolded.
+  assert.ok(drawn('waiting', { asks, replies: [{ text: 'The first', at: now, readAt: null }] }).includes('<b>Answered</b>The first'))
+})
+
 test('always shows the words of a waiting topic, and what its kind allows', () => {
   const waiting = (wait: SessionTopic['wait']) => drawTopic({ waitingOn: 'the words', wait })
   const ci = waiting({ kind: 'ci', repo: 'shop/storefront', pr: 131 })
