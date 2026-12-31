@@ -273,6 +273,19 @@ test('leaves out what is not known', () => {
   assert.ok(sessionTab({ ...live, session: null, sessions: [] }, EMPTY_TODO, ui(), now).includes('No session yet'))
 })
 
+test('lists the live sessions when none is in front, those that need the person first', () => {
+  const sessions = [choiceOf(now, { sessionId: 'idle', agentState: 'done' }), choiceOf(now, { sessionId: 'works' }), choiceOf(now, { sessionId: 'asks', agentState: 'blocked' })]
+  const html = sessionTab({ ...live, session: null, sessions, attention: [] }, EMPTY_TODO, ui(), now)
+  assert.deepEqual([...html.matchAll(/data-a="session" data-v="([^"]+)"/g)].map(m => m[1]), ['asks', 'works', 'idle'])
+  assert.ok(!html.includes('No session yet'))
+})
+
+test('lists the other sessions under one that ended, without a menu to open', () => {
+  const html = draw(view(now, { isEnded: true }), ui(), { sessions: [choiceOf(now, { sessionId: 's2' })] })
+  assert.match(html, /data-a="session" data-v="s2"/)
+  assert.ok(!html.includes('aria-haspopup="listbox"'))
+})
+
 test('asks nothing of a session that ended', () => {
   const html = draw(view(now, { isEnded: true }), ui({}, { 's1:model': true, 's1:cache': true }))
   assert.ok(!html.includes('data-a="reply"'))
