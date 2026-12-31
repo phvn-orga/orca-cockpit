@@ -102,22 +102,29 @@ const agentRow = (c: SessionChoice, a: Activity, waits: readonly Attention[], no
 
 const ORDER: Record<AgentState, number> = { blocked: 0, waiting: 0, working: 1, done: 2 }
 
-/** The session shown, and the menu of the others: those that need the person, those that work, the idle ones. */
-function picker(v: SessionView, { sessions, attention }: Live, isOpen: boolean, now: number) {
-  const waitsIn = (s: SessionChoice) => attention.filter(a => a.sessionId === s.sessionId || a.sharedWith?.includes(s.sessionId))
-  const others = sessions
-    .filter(s => s.sessionId !== v.sessionId)
-    .map(s => ({ s, waits: waitsIn(s) }))
+/** The sessions as the picker orders them, each with what waits there: those that need the person, those that work, the idle ones. */
+function ranked(sessions: readonly SessionChoice[], attention: readonly Attention[]) {
+  return sessions
+    .map(s => ({ s, waits: attention.filter(a => a.sessionId === s.sessionId || a.sharedWith?.includes(s.sessionId)) }))
     .sort((a, b) => ORDER[shownState(a.s.agentState, a.waits)] - ORDER[shownState(b.s.agentState, b.waits)] || Number(b.waits.length > 0) - Number(a.waits.length > 0))
-  const mine = agentRow(v, activityOf(v), waitsIn(v), now, others.length ? chevron : '')
+}
+
+/** A session to bring in front: a row of the picker, or of the list that stands when no session is shown. */
+const sessionButton = ({ s, waits }: ReturnType<typeof ranked>[number], now: number, attrs = '') => {
+  const row = agentRow(s, { state: s.agentState, doing: '', since: s.stateStartedAt }, waits, now, '<span></span>')
+  return `<button class="ag"${attrs} ${row.style} data-a="session" data-v="${esc(s.sessionId)}" data-f="ag-${esc(s.sessionId)}">${row.html}</button>`
+}
+
+/** The session shown, and the menu of the others; once it has ended, they are listed under it. */
+function picker(v: SessionView, { sessions, attention }: Live, isOpen: boolean, now: number) {
+  const others = ranked(sessions.filter(s => s.sessionId !== v.sessionId), attention)
+  const mine = agentRow(v, activityOf(v), attention.filter(a => a.sessionId === v.sessionId || a.sharedWith?.includes(v.sessionId)), now, others.length && !v.isEnded ? chevron : '')
   if (!others.length) return `<div class="sel"><div class="selc"><div class="ag" ${mine.style}>${mine.html}</div></div></div>`
-  const option = ({ s, waits }: (typeof others)[number]) => {
-    const row = agentRow(s, { state: s.agentState, doing: '', since: s.stateStartedAt }, waits, now, '<span></span>')
-    return `<button class="ag" role="option" aria-selected="false" ${row.style} data-a="session" data-v="${esc(s.sessionId)}" data-f="ag-${esc(s.sessionId)}">${row.html}</button>`
-  }
+  if (v.isEnded) return `<div class="sel"><div class="selc"><div class="ag" ${mine.style}>${mine.html}</div>${others.map(o => sessionButton(o, now)).join('')}</div></div>`
+  const options = others.map(o => sessionButton(o, now, ' role="option" aria-selected="false"')).join('')
   return (
     `<div class="sel"><div class="selc${isOpen ? ' o' : ''}">` +
-    fold(isOpen, 'picker', mine.html, `<div role="listbox" aria-label="Other sessions">${others.map(option).join('')}</div>`, 'ag', `aria-haspopup="listbox" ${mine.style}`) +
+    fold(isOpen, 'picker', mine.html, `<div role="listbox" aria-label="Other sessions">${options}</div>`, 'ag', `aria-haspopup="listbox" ${mine.style}`) +
     '</div></div>'
   )
 }
@@ -595,7 +602,11 @@ function costs(v: SessionView, ui: SessionUi, now: number) {
 
 export const sessionTab = (live: Live, todo: Todo, ui: SessionUi, now: number) => {
   const v = live.session
-  if (!v) return empty('No session yet', 'Start <code>claude</code> in a terminal of Orca and it shows here.')
+  if (!v && !live.sessions.length) return empty('No session yet', 'Start <code>claude</code> in a terminal of Orca and it shows here.')
+  if (!v) {
+    const rows = ranked(live.sessions, live.attention).map(o => sessionButton(o, now)).join('')
+    return `${empty('No session in front', 'Press one to bring it in front.')}<div class="sel"><div class="selc">${rows}</div></div>`
+  }
   const pull = ui.pull === null ? undefined : v.pulls.find(p => p.key === ui.pull)
   if (pull) return pullView(pull, ui, now)
   const card = (live.work ? work(live.work, ui.isOpen('epic')) : '') + sentTasks(v, live, todo) + model(v, ui, now) + context(v, ui, now)
