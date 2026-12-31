@@ -19,14 +19,16 @@ export const statOf = (text: string): Stat => {
   return { pid: Number(text.slice(0, open)), comm: text.slice(open + 1, close), parent: Number(f[1]), ticks: Number(f[11]) + Number(f[12]), started: f[19]!, pages: Number(f[21]) }
 }
 
-/** The program's name, from its command line. Some rewrite theirs (`postgres: writer`, a browser's `chrome --type=renderer`), kernel threads have none, and a file named by its version (`tool/versions/1.2.3`) takes its folder's name. */
+/** The program's name, from its command line. Some rewrite theirs (`postgres: writer`, a browser's `chrome --type=renderer`), kernel threads have none, and a file named by its version (`tool/versions/1.2.3`) takes its folder's name. One written over with something else after a space, which can hold a secret, gives way to the name the system has. */
 export const nameOf = (cmdline: string, comm: string): string => {
   const program = cmdline.split('\0')[0]!.split(/ -|: /)[0]!.replace(/^-|:$/g, '').trim()
   const name = program
     .split('/')
     .reverse()
     .find(part => /[a-z]/i.test(part) && part !== 'versions')
-  return name ?? comm.split('/')[0]!
+  // The system cuts its own at 15 characters.
+  const isComm = name === comm || (comm.length === 15 && name?.startsWith(comm))
+  return name && (!program.includes(' ') || isComm) ? name : comm.split('/')[0]!
 }
 
 const programOf = (cmdline: string, comm: string) => {

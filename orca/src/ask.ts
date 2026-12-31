@@ -13,13 +13,12 @@ import type { Domain } from './assess'
 import { clock, plural, size, spent } from './format'
 import type { Metric } from './metrics'
 import type { Inquiry, Series, Subject } from './model'
-import { oneLine } from './send'
 import type { Sender } from './send'
 import { agentStateOf } from './sessions'
 import type { AgentRow, Roster } from './sessions'
 import type { Program } from './sources/processes'
 import { createStored } from './stored'
-import { amountOf, amountText, programOf, subjectKey } from './subject'
+import { amountOf, amountText, plainName, programOf, subjectKey } from './subject'
 import type { SortBy } from './subject'
 
 // ---- The prompt ----
@@ -52,8 +51,6 @@ const POINTS = 15
 /** How many programs are named around the one asked about, and how many processes of one. */
 const PROGRAMS = 6
 const PIDS = 40
-/** The longest name the prompt holds. */
-const NAME_MAX = 80
 
 const curveText = (domain: Domain, series: Series): string[] => {
   const [key, name] = CURVES[domain]
@@ -68,18 +65,16 @@ const curveText = (domain: Domain, series: Series): string[] => {
   return [`${name}, over the last ${spent(series.at.at(-1)! - series.at[0]!)}, oldest first: ${points.join(', ')}. Lowest ${Math.round(Math.min(...known))}, highest ${Math.round(Math.max(...known))}.`]
 }
 
-/** A name as the prompt has it. Anything can bear one, a program, a session or the label of a disk: it stays a name, on one line and in its quotes. */
-const plain = (name: string) => oneLine(name).replace(/"/g, "'").slice(0, NAME_MAX)
-const quoted = (name: string) => `"${plain(name)}"`
+const quoted = (name: string) => `"${plainName(name)}"`
 
-const barText = (b: { name: string; text: string; percent: number }) => `${plain(b.name)} ${b.text} (${Math.round(b.percent)}%)`
+const barText = (b: { name: string; text: string; percent: number }) => `${quoted(b.name)} ${b.text} (${Math.round(b.percent)}%)`
 /** All the tab says of a domain, but for its measure `except`. */
 const metricText = (m: Metric, except?: string) =>
   [
     `${m.name}: ${[`${m.value}${m.unit === '%' ? '' : ' '}${m.unit}`.trim(), m.sub].filter(Boolean).join(', ')}`,
-    ...m.alerts.map(a => `Alert: ${oneLine(a)}`),
+    ...m.alerts.map(a => `Alert: ${quoted(a)}`),
     ...(m.bars ?? []).filter(b => b.text !== m.sub && b.name !== except).map(barText),
-    ...m.facts.map(([name, value]) => `${name} ${value}`),
+    ...m.facts.map(([name, value]) => `${name} ${plainName(value)}`),
   ].join('. ') + '.'
 
 const usageText = (p: { cpu: number; memoryMib: number; count: number }) => `${size(p.memoryMib)} of memory, ${p.cpu.toFixed(1)}% of the CPU, ${plural(p.count, 'process', 'processes')}`
@@ -102,7 +97,7 @@ const aboutOf = (subject: Subject, r: Reading): { what: string; lines: string[];
     const m = r.metrics.find(m => m.id === subject.domain)
     const bar = m?.bars?.find(b => b.name === subject.measure)
     if (!m || (subject.measure !== undefined && !bar)) return null
-    return { what: bar ? `${m.name} > ${plain(bar.name)}` : m.name, lines: [...(bar ? [`${barText(bar)}.`] : []), metricText(m, bar?.name), ...curveText(m.id, r.series)], domain: m.id }
+    return { what: bar ? `${m.name} > ${quoted(bar.name)}` : m.name, lines: [...(bar ? [`${barText(bar)}.`] : []), metricText(m, bar?.name), ...curveText(m.id, r.series)], domain: m.id }
   }
   const { part } = subject
   const isTold = (p: Program) => holds(p, subject)

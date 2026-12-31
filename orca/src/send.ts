@@ -21,7 +21,7 @@ const NAME_MAX = 50
 /** When the panel is answered at the latest (ms): it gives up on a request after 30 s, and a workspace's setup can take minutes. */
 const ANSWER_MS = 25_000
 
-export const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim()
+const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim()
 
 /** The agent reads the task itself: it names it by its link and says what to read first. */
 export const promptFor = (id: string, content: string) =>

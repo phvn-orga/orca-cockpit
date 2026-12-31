@@ -4,11 +4,11 @@ const ASK={runs:{},to:null,text:null,step:0,type:AGENTS[0]};
 const amount=(p,j)=>j==2?p.toFixed(1)+'%':p>=1000?(p/1024).toFixed(1)+' GiB':p+' MiB';
 /* What a key names (a domain, `mem.Swap`, `prog.<name>`, `part.<name>|<part>`): its title, its value now, the question made for it. */
 function target(key){const[a,...r]=key.split('.'),b=r.join('.'),j=S.by=='cpu'?2:3,use=j==2?'CPU':'memory';
- if(a=='prog'||a=='part'){const[n,q]=b.split('|'),p=PROC.find(p=>p[0]==n);if(!p)return null;const x=q&&p[4].find(x=>x[0]==q),name=p[0]==cur()?.[1].title?'This session':n,it=p[1]=='agent'?`the agent “${n}”`:n;
+ if(a=='prog'||a=='part'){const[n,q]=b.split('|'),p=PROC.find(p=>p[0]==n);if(!p)return null;const x=q&&p[4].find(x=>x[0]==q),name=p[0]==cur()?.[1].title?'This session':n,it=p[1]=='agent'?`the agent “${n}”`:`“${n}”`;
   return x?{i:'app-window',n:`${q}, ${name}`,v:amount(x[j-1],j),q:`What does “${q}” do in ${it}, and why does it use this much ${use}?`}:{i:p[1]=='agent'?'bot':'app-window',n:name,v:amount(p[j],j),q:`Why does ${it} use so much ${use}, and what can I do about it?`}}
  const m=METS().find(m=>m.k==a),x=b&&m?.b?.find(x=>x[0]==b);if(!m||b&&!x)return null;
  const own={cpu:'What keeps the CPU busy, and is it normal?',mem:'What fills the memory, and what can be freed?',gpu:'What uses the GPU, and is it normal?',net:'Is the network healthy, and what limits it?',disk:'What fills the disk, and what can go?'};
- if(x)return{i:m.i,n:b,v:x[1],q:{Used:own.mem,Swap:'Why is the swap full, and can it be emptied?','Video memory':'What fills the video memory, and can some be freed?','Shared memory':'What uses the shared memory, and can some be freed?'}[b]||`What fills ${b}, and what can go?`};
+ if(x)return{i:m.i,n:b,v:x[1],q:{Used:own.mem,Swap:'Why is the swap full, and can it be emptied?','Video memory':'What fills the video memory, and can some be freed?','Shared memory':'What uses the shared memory, and can some be freed?'}[b]||`What fills “${b}”, and what can go?`};
  return{i:m.i,n:m.n,v:`${m.v}${m.u=='%'?'':' '}${m.u}`,q:own[a]}}
 const RUN={working:['Working','<i class="sp"></i>'],blocked:['Needs you',ic('user',13,2.2)],answered:['Answered',ic('check',13,2.2)]};
 const akb=(key,cls)=>{const t=target(key),r=ASK.runs[key],f='ak-'+key;

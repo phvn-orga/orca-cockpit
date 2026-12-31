@@ -22,10 +22,10 @@ test('each target has its name, its value and a question made ready', () => {
   const said = (s: Subject, by?: 'cpu') => Object.values(look(s, by)!).slice(1)
   assert.deepEqual(said(SWAP), ['Swap', '920 MiB of 8 GiB', 'Why is the swap full, and can it be emptied?'])
   assert.deepEqual(said({ domain: 'net' }), ['Network', '14 ms', 'Is the network healthy, and what limits it?'])
-  assert.deepEqual(said({ domain: 'disk', measure: '/data' }), ['/data', '1.1 of 3.6 TiB', 'What fills /data, and what can go?'])
+  assert.deepEqual(said({ domain: 'disk', measure: '/data' }), ['/data', '1.1 of 3.6 TiB', 'What fills “/data”, and what can go?'])
   // The question follows what the programs are sorted by.
-  assert.deepEqual(said(BROWSER), ['Browser', '6.1 GiB', 'Why does Browser use so much memory, and what can I do about it?'])
-  assert.deepEqual(said({ ...BROWSER, part: 'Renderer' }, 'cpu'), ['Renderer, Browser', '3.9%', 'What does “Renderer” do in Browser, and why does it use this much CPU?'])
+  assert.deepEqual(said(BROWSER), ['Browser', '6.1 GiB', 'Why does “Browser” use so much memory, and what can I do about it?'])
+  assert.deepEqual(said({ ...BROWSER, part: 'Renderer' }, 'cpu'), ['Renderer, Browser', '3.9%', 'What does “Renderer” do in “Browser”, and why does it use this much CPU?'])
   // “This session” would be another one for the agent that reads it.
   assert.deepEqual(said({ program: 'agent:t1' }), ['This session', '434 MiB', 'Why does the agent “Pay in three parts” use so much memory, and what can I do about it?'])
   assert.deepEqual([look({ program: 'app:Gone' }), look({ ...BROWSER, part: 'Gone' }), look({ domain: 'mem', measure: 'Gone' })], [null, null, null])
@@ -168,7 +168,7 @@ test('a question that could not leave, or was left, is there when its target ope
   await u.type('Half a ques')
   u.leave()
   await u.open(BROWSER)
-  assert.match(u.typed()!, /^Why does Browser/)
+  assert.match(u.typed()!, /^Why does “Browser”/)
   await u.open(SWAP)
   assert.equal(u.typed(), 'Half a ques')
   await u.type('Whole question')

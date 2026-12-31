@@ -136,6 +136,10 @@ test('linux: programs are named as people know them', () => {
   assert.equal(nameOf('-bash\0', 'bash'), 'bash')
   assert.equal(nameOf('/opt/My App/My App\0', 'My App'), 'My App')
   assert.equal(nameOf('', 'kworker/3:1-events'), 'kworker')
+  assert.equal(nameOf('/opt/A Long App Name/A Long App Name\0', 'A Long App Name'), 'A Long App Name')
+  // A title written over the command line can hold a secret.
+  assert.equal(nameOf('worker token=hunter2', 'node'), 'node')
+  assert.equal(nameOf('mytool postgres://me:hunter2@db', 'mytool'), 'mytool')
 })
 
 test('windows: the idle time is left out and names lose their extension', () => {
