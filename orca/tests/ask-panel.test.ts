@@ -4,7 +4,7 @@ import { createAskPanel } from '../src/ask-panel'
 import { metricsOf } from '../src/metrics'
 import type { Live, SendTargets, Subject } from '../src/model'
 import { subjectKey, targetOf } from '../src/subject'
-import { askBox, askButton } from '../src/view/ask'
+import { askButton, askMenu } from '../src/view/ask'
 import { destinationOf, sendMenu } from '../src/view/send'
 import { scene } from './sample'
 import { wait } from './worker-fixtures'
@@ -39,23 +39,17 @@ test('the button of a target stays once an agent was asked, and says where it st
   assert.match(button('answered'), /aria-label="Answered: /)
 })
 
-test('a question chooses where it goes, on this machine only', () => {
-  const menu = (targets: SendTargets, type: string | null = null) => sendMenu(targets, type, NOW, { to: { kind: 'agent', terminalId: 't1' } })
-  const options = (html: string) => [...html.matchAll(/data-a="([^"]*)"(?: data-v="([^"]*)")?([^>]*)>/g)].map(m => [m[1], m[2] ?? '', /aria-current="true"/.test(m[3]!), /disabled/.test(m[3]!)])
-  assert.deepEqual(options(menu(TARGETS)).slice(0, 3), [['question', '', false, false], ['send-agent', 't1', true, false], ['send-agent', 't2', false, false]])
+test('the menu is that of a task, on this machine only, with an empty field at its end', () => {
+  const menu = (targets: SendTargets | null, agentType: string | null = null) => askMenu({ target: look(SWAP)!, text: '', targets, agentType, asked: undefined, now: NOW })
+  const options = (html: string) => [...html.matchAll(/data-a="([^"]*)" data-v="([^"]*)"([^>]*)>/g)].map(m => [m[1], m[2], /disabled/.test(m[3]!)])
+  assert.deepEqual(options(menu(TARGETS)), [['send-agent', 't1', false], ['send-agent', 't2', false], ['send-agent', 't3', false], ['send-new', 'claude', false], ['workspace', 'claude', false]])
+  assert.match(menu(TARGETS), /placeholder="Or ask something else"[^>]*><\/textarea><\/div>$/)
   // A workspace elsewhere: its agents would look at their own machine.
-  assert.deepEqual(options(menu({ ...TARGETS, isHere: false })).filter(o => o[3]).map(o => o[1]), ['t1', 't2', 't3', 'claude'])
-  assert.deepEqual(options(menu(TARGETS, 'claude')).slice(-2), [['send-workspace', 'p1', false, false], ['send-workspace', 'p2', false, true]])
+  assert.deepEqual(options(menu({ ...TARGETS, isHere: false })).filter(o => o[2]).map(o => o[1]), ['t1', 't2', 't3', 'claude'])
+  assert.deepEqual(options(menu(TARGETS, 'claude')).slice(-2), [['send-workspace', 'p1', false], ['send-workspace', 'p2', true]])
   assert.match(menu(TARGETS, 'claude'), /docs-site<small>On another machine/)
+  assert.match(menu(null), /Reading the open agents/)
   assert.deepEqual([destinationOf('send-workspace', 'p1', null), destinationOf('where', '', 'claude')], [null, null])
-})
-
-test('the question can be sent once it has words and a destination', () => {
-  const box = (over: object) => askBox({ target: look(SWAP)!, text: 'Why?', targets: TARGETS, to: { kind: 'newAgent', type: 'claude' }, asked: undefined, ...over })
-  const isOff = (html: string) => /data-a="start"[^>]*disabled/.test(html)
-  assert.deepEqual([box({}), box({ text: ' ' }), box({ to: null }), box({ to: null, targets: null })].map(isOff), [false, true, true, false])
-  assert.ok(box({}).includes('New Claude agent') && box({ to: null }).includes('Choose an agent'))
-  assert.ok(box({ to: { kind: 'newWorkspace', type: 'claude', projectId: 'p1' } }).includes('New workspace of storefront'))
 })
 
 // What the panel reads of the page: an element and its data.
@@ -123,12 +117,11 @@ const used = (over: { live?: Partial<Live>; targets?: SendTargets; answer?: () =
   }
 }
 
-test('one press then Enter asks a new agent the question made ready', async () => {
+test('a press on a destination sends the question of the target', async () => {
   const u = used()
   await u.open(SWAP)
-  assert.equal(u.typed(), 'Why is the swap full, and can it be emptied?')
-  assert.equal(await u.enter({ shiftKey: true }), false)
-  await u.enter()
+  assert.equal(u.typed(), '')
+  await u.press('send-new', 'claude')
   assert.deepEqual(u.asked(), [{ subject: SWAP, question: 'Why is the swap full, and can it be emptied?', to: { kind: 'newAgent', type: 'claude' } }])
   assert.equal(u.html(), null)
   const [[said, act, tone, label]] = u.toasts as [(typeof u.toasts)[number]]
@@ -138,46 +131,52 @@ test('one press then Enter asks a new agent the question made ready', async () =
   assert.deepEqual([u.requests.at(-1), u.shown], [['machine.showAgent', { subject: SWAP }], ['session']])
 })
 
-test('Enter before the destinations are read still goes to a new agent', async () => {
-  const u = used()
-  u.asks.open(subjectKey(SWAP))
-  await u.enter()
-  assert.deepEqual(u.asked().map(a => a.to), [{ kind: 'newAgent', type: 'claude' }])
-})
-
-test('choosing a destination comes back to the question, its text kept', async () => {
+test('what is typed takes its place, whatever the destination', async () => {
   const u = used()
   await u.open(BROWSER)
-  await u.type('Is it normal?')
-  await u.press('where')
-  assert.ok(u.html()!.includes('Back to the question'))
-  await u.press('send-agent', 't3')
-  assert.equal(u.typed(), 'Is it normal?')
-  await u.press('where')
+  await u.type(' Is it normal? ')
   await u.press('workspace', 'claude')
   await u.press('send-workspace', 'p1')
-  assert.ok(u.html()!.includes('New workspace of storefront'))
-  await u.press('start')
   assert.deepEqual(u.asked(), [{ subject: BROWSER, question: 'Is it normal?', to: { kind: 'newWorkspace', type: 'claude', projectId: 'p1' } }])
   assert.equal(u.toasts[0]![0], 'New workspace of storefront started')
 })
 
-test('a question that could not leave, or was left, is there when its target opens again', async () => {
+test('Enter sends what is typed to a new agent, even before the destinations are read', async () => {
+  const u = used()
+  u.asks.open(subjectKey(SWAP))
+  assert.equal(await u.enter({ shiftKey: true }), false)
+  await u.enter()
+  assert.deepEqual(u.asked(), [], 'nothing was typed')
+  await u.type('Why?')
+  await u.enter()
+  assert.deepEqual(u.asked().map(a => [a.question, a.to]), [['Why?', { kind: 'newAgent', type: 'claude' }]])
+  const away = used({ targets: { ...TARGETS, isHere: false } })
+  await away.open(SWAP)
+  await away.type('Why?')
+  await away.enter()
+  assert.deepEqual([away.asked(), away.typed(), away.toasts[0]![0]], [[], 'Why?', 'No agent can start here: choose where it goes'])
+})
+
+test('what was typed and could not leave, or was left, is there when its target opens again', async () => {
   const u = used({ answer: () => ({ ok: false, reason: 'This agent is gone' }) })
   await u.open(SWAP)
   await u.type('Half a ques')
   u.leave()
   await u.open(BROWSER)
-  assert.match(u.typed()!, /^Why does “Browser”/)
+  assert.equal(u.typed(), '')
   await u.open(SWAP)
   assert.equal(u.typed(), 'Half a ques')
   await u.type('Whole question')
-  await u.enter()
+  await u.press('send-agent', 't3')
   assert.deepEqual(u.toasts.map(t => [t[0], t[2]]), [['This agent is gone', 'bad']])
   await u.open(SWAP)
   assert.equal(u.typed(), 'Whole question')
   u.leave()
-  // Refused after the panel said it had left.
+  // Refused after the panel said it had left: only what the person typed comes back.
+  u.asks.giveBack(BROWSER, look(BROWSER)!.question)
+  await u.open(BROWSER)
+  assert.equal(u.typed(), '')
+  u.leave()
   u.asks.giveBack(BROWSER, 'Long question')
   await u.open(BROWSER)
   assert.equal(u.typed(), 'Long question')
@@ -186,20 +185,7 @@ test('a question that could not leave, or was left, is there when its target ope
   assert.equal(u.html(), null)
 })
 
-test('where no agent can start, the question waits for a destination', async () => {
-  const u = used({ targets: { ...TARGETS, isHere: false } })
-  await u.open(SWAP)
-  assert.ok(u.html()!.includes('Choose an agent'))
-  await u.enter()
-  assert.deepEqual([u.asked(), u.typed()], [[], 'Why is the swap full, and can it be emptied?'])
-  u.leave()
-  // Typed faster than the destinations were read.
-  u.asks.open(subjectKey(SWAP))
-  await u.enter()
-  assert.deepEqual([u.asked(), u.toasts[0]![0]], [[], 'No agent can start here: choose where the question goes'])
-})
-
-test('a target already asked about leads to its agent, and takes another question', async () => {
+test('a target already asked about leads to its agent, and takes another one', async () => {
   const u = used({ live: { inquiries: [{ subject: SWAP, question: 'Why?', state: 'answered' }] } })
   await u.open(SWAP)
   assert.deepEqual([u.typed(), /Why\?<small>Answered · show its terminal/.test(u.html()!)], ['', true])
@@ -208,7 +194,7 @@ test('a target already asked about leads to its agent, and takes another questio
   assert.deepEqual([u.requests.at(-1), u.html(), u.shown], [['machine.showAgent', { subject: SWAP }], null, ['session']])
 })
 
-test('a program that leaves the list stays while its question is open', async () => {
+test('a program that leaves the list stays while its menu is open', async () => {
   const u = used()
   await u.open(BROWSER)
   const others = LIVE.processes!.filter(p => p.name !== 'Browser')

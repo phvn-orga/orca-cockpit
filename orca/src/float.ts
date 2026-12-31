@@ -104,8 +104,8 @@ export function openMenu(anchor: Menu['anchor'], html: Menu['html'], onClose?: (
   const mine: Menu = { el, anchor, html, onClose, isFollowing }
   menu = mine
   drawMenu()
-  // The focus enters the menu, on its field or on what is chosen, unless the person is typing in what it completes.
-  if (!isTextField(document.activeElement)) ($('input, textarea, [aria-current=true]', el) ?? $('button:enabled', el) ?? el).focus({ preventScroll: true })
+  // The focus enters the menu, on its search or on what is chosen, unless the person is typing in what it completes.
+  if (!isTextField(document.activeElement)) ($('input, [aria-current=true]', el) ?? $('button:enabled', el) ?? el).focus({ preventScroll: true })
   return () => void (menu === mine && closeMenu())
 }
 

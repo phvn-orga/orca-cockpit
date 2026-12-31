@@ -36,37 +36,25 @@ const option = (o: Option) =>
 
 const AWAY = 'On another machine'
 
-/**
- * `targets` is null until the worker answered; `type` is the agent a new
- * workspace starts with, null outside that step. With `choosing`, what is sent
- * is a question typed before: the menu comes back to it, marks the destination
- * it has, and leaves out of reach the machines the question is not about.
- */
-export const sendMenu = (targets: SendTargets | null, type: string | null, now: number, choosing: { to: SendTo | null } | null = null) => {
+/** `targets` is null until the worker answered; `type` is the agent a new workspace starts with, null outside that step. With `isLocal`, other machines are out of reach. */
+export const sendMenu = (targets: SendTargets | null, type: string | null, now: number, isLocal = false) => {
   if (!targets) return '<div class="empty" style="padding:6px 8px">Reading the open agents.</div>'
   const { agents, types, projects } = targets
-  const to = choosing?.to
-  const choice = (isChosen: boolean, isHere: boolean) => (choosing ? { isChosen, isOff: !isHere } : {})
+  const away = (isHere: boolean) => (isLocal && !isHere ? { detail: AWAY, isOff: true } : {})
   if (type !== null)
     return (
       `<button class="op" data-a="workspace" data-v="">${icon('chevron-left', 14)}<span>New workspace</span></button><hr><h5>Agent</h5>` +
       types.map(t => option({ attributes: `data-a="workspace" data-v="${esc(t.id)}"`, icon: 'bot', name: t.name, isChosen: t.id === type })).join('') +
-      `<hr><h5>Create in</h5><div class="ac" style="max-height:240px">${projects
-        .map(p => option({ attributes: `data-a="send-workspace" data-v="${esc(p.id)}"`, icon: 'folder', name: p.name, ...(choosing && !p.isHere ? { detail: AWAY } : {}), ...choice(to?.kind === 'newWorkspace' && to.projectId === p.id, p.isHere) }))
-        .join('')}</div>`
+      `<hr><h5>Create in</h5><div class="ac" style="max-height:240px">${projects.map(p => option({ attributes: `data-a="send-workspace" data-v="${esc(p.id)}"`, icon: 'folder', name: p.name, ...away(p.isHere) })).join('')}</div>`
     )
-  const isAway = choosing !== null && !targets.isHere
   const open = agents.map(a => {
     const [color, label] = STATE[a.state]
-    const detail = isAway ? AWAY : `${label} · ${spent(now - a.stateStartedAt)}`
-    return option({ attributes: `data-a="send-agent" data-v="${esc(a.terminalId)}"`, icon: 'bot', name: a.title, detail, mark: dot(color), ...choice(to?.kind === 'agent' && to.terminalId === a.terminalId, !isAway) })
+    return option({ attributes: `data-a="send-agent" data-v="${esc(a.terminalId)}"`, icon: 'bot', name: a.title, detail: `${label} · ${spent(now - a.stateStartedAt)}`, mark: dot(color), ...away(targets.isHere) })
   })
-  const fresh = types.map(t => option({ attributes: `data-a="send-new" data-v="${esc(t.id)}"`, icon: 'bot', name: t.name, ...(isAway ? { detail: AWAY } : {}), ...choice(to?.kind === 'newAgent' && to.type === t.id, !isAway) }))
   const parts = [
-    choosing ? `<button class="op" data-a="question">${icon('chevron-left', 14)}<span>Back to the question</span></button>` : '',
     open.length ? `<h5>Send to</h5>${open.join('')}` : '',
-    fresh.length ? `<h5>New agent</h5>${fresh.join('')}` : '',
-    types.length && projects.length ? `<button class="op" data-a="workspace" data-v="${esc(to?.kind === 'newWorkspace' ? to.type : types[0]!.id)}">${icon('git-branch', 14)}<span>New workspace</span>${icon('chevron-right', 14)}</button>` : '',
+    types.length ? `<h5>New agent</h5>${types.map(t => option({ attributes: `data-a="send-new" data-v="${esc(t.id)}"`, icon: 'bot', name: t.name, ...away(targets.isHere) })).join('')}` : '',
+    types.length && projects.length ? `<button class="op" data-a="workspace" data-v="${esc(types[0]!.id)}">${icon('git-branch', 14)}<span>New workspace</span>${icon('chevron-right', 14)}</button>` : '',
   ].filter(Boolean)
-  return agents.length || types.length ? parts.join('<hr>') : `${parts.join('<hr>')}<div class="empty" style="padding:6px 8px">No agent to send it to.</div>`
+  return parts.join('<hr>') || '<div class="empty" style="padding:6px 8px">No agent to send it to.</div>'
 }

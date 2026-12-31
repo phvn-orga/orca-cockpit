@@ -1,17 +1,16 @@
 // Asking an agent about what the Machine tab shows: the button each target
-// has, and what it opens. HTML text only, so the tests cover it.
+// has, and the menu it opens. HTML text only, so the tests cover it.
 
 import { esc } from '../format'
 import { icon } from '../icons'
 import type { Inquiry, SendTargets, Subject } from '../model'
-import type { SendTo } from '../protocol'
 import { subjectKey } from '../subject'
 import type { Target } from '../subject'
 import { spinner, tip } from '../ui'
-import { nameIn } from './send'
+import { sendMenu } from './send'
 
 export type AskUi = {
-  /** The subject whose question is open, by its key. */
+  /** The subject whose menu is open, by its key. */
   open: string | null
   /** The questions asked, by the key of their subject. */
   asked: ReadonlyMap<string, Inquiry>
@@ -37,32 +36,24 @@ export const askButton = (subject: Subject, name: string, ui: AskUi, cls: string
   )
 }
 
-/** A destination in the words of its chip. */
-const destination = (targets: SendTargets | null, to: SendTo | null) => {
-  if (!to) return targets ? 'Choose an agent' : 'New agent'
-  const name = nameIn(targets, to)
-  return to.kind === 'agent' ? name : to.kind === 'newAgent' ? `New ${name} agent` : `New workspace of ${name}`
-}
-
-export type AskBox = {
+export type AskMenu = {
   target: Target
-  /** The question being typed. */
+  /** What the person typed, empty for the question the target comes with. */
   text: string
-  /** Null until the worker answered. */
   targets: SendTargets | null
-  to: SendTo | null
+  /** As `sendMenu` has it. */
+  agentType: string | null
   asked: Inquiry | undefined
+  now: number
 }
 
-export const askBox = ({ target, text, targets, to, asked }: AskBox) => {
-  const where = destination(targets, to)
+/** The menu a task has: a press on a destination sends. The field at its end is for who wants to ask something else. */
+export const askMenu = ({ target, text, targets, agentType, asked, now }: AskMenu) => {
+  const head = `<div class="akh">${icon(target.icon, 14)}<b class="el">${esc(target.name)}</b><span>${esc(target.value)}</span></div>`
+  const ways = `<div data-f="ak-ways">${sendMenu(targets, agentType, now, true)}</div>`
+  if (agentType !== null) return head + ways
   const last = asked
     ? `<button class="op" data-a="agent"><span class="akm ${asked.state}">${STATE[asked.state][0]}</span><span class="akl">${esc(asked.question)}<small>${STATE[asked.state][1]} · show its terminal</small></span>${icon('terminal', 14)}</button><hr>`
     : ''
-  return (
-    `<div class="akh">${icon(target.icon, 14)}<b class="el">${esc(target.name)}</b><span>${esc(target.value)}</span></div>${last}` +
-    `<div class="akq" data-f="ak-field"><textarea data-in="question" data-f="ak-question" rows="2" placeholder="${asked ? 'Ask something else' : 'Ask a question'}" aria-label="Your question about ${esc(target.name)}">${esc(text)}</textarea></div>` +
-    `<div class="akf" data-f="ak-foot"><button class="chip" data-a="where" data-f="ak-where" aria-label="Send to: ${esc(where)}. Change">${icon(to?.kind === 'newWorkspace' ? 'git-branch' : 'bot', 13)}<span class="el">${esc(where)}</span>${icon('chevron-down', 12)}</button>` +
-    `<button class="b pri" data-a="start" data-f="ak-start"${text.trim() && (to || !targets) ? '' : ' disabled'}>Ask</button></div>`
-  )
+  return `${head}${last}${ways}<div class="akq" data-f="ak-field"><textarea data-f="ak-question" rows="1" placeholder="Or ask something else" aria-label="Ask something else about ${esc(target.name)}. Enter sends it to a new agent">${esc(text)}</textarea></div>`
 }

@@ -1,6 +1,6 @@
-// Asking an agent from the Machine tab: the question open next to what it is
-// about, and where it goes. What it draws is in view/ask, what the agent gets
-// is the worker's.
+// Asking an agent from the Machine tab: the menu open next to what it is about,
+// where a press on a destination sends. What it draws is in view/ask, what the
+// agent gets is the worker's.
 
 import './protocol'
 import { $, byName } from './dom'
@@ -10,50 +10,45 @@ import type { SendTo } from './protocol'
 import { programOf, subjectKey } from './subject'
 import type { Target } from './subject'
 import type { PanelContext } from './ui'
-import { askBox, askName } from './view/ask'
+import { askMenu, askName } from './view/ask'
 import type { AskUi } from './view/ask'
-import { destinationOf, nameIn, sendMenu } from './view/send'
+import { destinationOf, nameIn } from './view/send'
 
-/** The question being typed. */
+/** What is being asked about. */
 type Asking = {
   subject: Subject
   key: string
   /** The subject as it was last shown. */
   target: Target
-  /** The question made ready, empty when one was asked already. */
-  ready: string
+  /** What the person typed in the place of the target's own question. */
   text: string
-  /** The program it is about, as it was when the question opened. */
+  /** The program it is about, as it was when the menu opened. */
   program: ProcessRow | null
   targets: SendTargets | null
   /** `targets`, once the worker answered. */
   coming: Promise<SendTargets>
-  /** Null until known, or when no agent can start in the focused workspace. */
-  to: SendTo | null
-  /** The destinations take the place of the question. */
-  isChoosing: boolean
   /** The agent a new workspace starts with, null outside that step. */
   agentType: string | null
 }
 
 export type AskPanel = {
   ui(): AskUi
-  /** The programs, with the one asked about when it left them: its question would close with its row. */
+  /** The programs, with the one asked about when it left them: its menu would close with its row. */
   withAsked(rows: ProcessRow[] | null): ProcessRow[] | null
   /** The key of the program asked about: it keeps its place. */
   program(): string | null
-  /** Opens the question of a subject, by its key. */
+  /** Opens the menu of a subject, by its key. */
   open(key: string): void
   /** Gives back a question that could not leave after all. */
   giveBack(subject: Subject, question: string): void
-  /** Events under the question; true when handled. */
+  /** Events under the menu; true when handled. */
   onEvent(e: Event): boolean
 }
 
 export function createAskPanel(ctx: PanelContext, look: (subject: Subject) => Target | null): AskPanel {
   let asking: Asking | null = null
   let closeFloat: (() => void) | null = null
-  /** What was typed and not sent, by subject: a press beside the question closes it. */
+  /** What was typed and not sent, by subject: a press beside the menu closes it. */
   const drafts = new Map<string, string>()
 
   const askedOf = (key: string) => ctx.live().inquiries.find(q => subjectKey(q.subject) === key)
@@ -62,23 +57,14 @@ export function createAskPanel(ctx: PanelContext, look: (subject: Subject) => Ta
   const html = () => {
     const a = asking
     if (!a) return ''
-    if (a.isChoosing) return sendMenu(a.targets, a.agentType, ctx.now(), { to: a.to })
     a.target = look(a.subject) ?? a.target
-    return askBox({ ...a, asked: askedOf(a.key) })
+    return askMenu({ ...a, asked: askedOf(a.key), now: ctx.now() })
   }
 
-  const field = () => $<HTMLTextAreaElement>('.pop textarea')
-  /** Back to the question, the caret after what is typed. */
-  const enterField = () => {
-    ctx.drawNow()
-    const el = field()
-    el?.focus({ preventScroll: true })
-    el?.setSelectionRange(el.value.length, el.value.length)
-  }
-  /** To the destinations, on the one it has. */
+  /** To the choices, unless the person is typing. */
   const enterChoice = () => {
     ctx.drawNow()
-    ;($('.pop [aria-current=true]') ?? $('.pop .op:enabled'))?.focus({ preventScroll: true })
+    if (!(document.activeElement instanceof HTMLTextAreaElement)) ($('.pop [aria-current=true]') ?? $('.pop .op:enabled'))?.focus({ preventScroll: true })
   }
 
   const close = () => {
@@ -93,26 +79,30 @@ export function createAskPanel(ctx: PanelContext, look: (subject: Subject) => Ta
     else refused(reason, 'Orca could not show its terminal')
   }
 
-  const start = async () => {
-    const a = asking
-    const question = a?.text.trim()
-    if (!a || !question || (a.targets && !a.to)) return
-    const { subject, key } = a
+  const send = async (a: Asking, to: SendTo) => {
+    const { subject, key, targets } = a
+    const typed = a.text.trim()
     close()
     drafts.delete(key)
     ctx.drawNow()
     byName(askName(subject))?.focus({ preventScroll: true })
-    // It may leave before the destinations are read: they give the agent it goes to.
-    const targets = await a.coming
-    const { ok, reason } = a.to
-      ? await orca.plugin.request('machine.ask', { subject, question, to: a.to }).catch(() => ({ ok: false, reason: null }))
-      : { ok: false, reason: 'No agent can start here: choose where the question goes' }
-    if (!ok || !a.to) {
-      drafts.set(key, question)
-      return refused(reason, 'The question was not sent')
+    const { ok, reason } = await orca.plugin.request('machine.ask', { subject, question: typed || a.target.question, to }).catch(() => ({ ok: false, reason: null }))
+    if (!ok) {
+      if (typed) drafts.set(key, typed)
+      return refused(reason, 'It was not sent')
     }
-    const name = nameIn(targets, a.to)
-    ctx.toast(a.to.kind === 'agent' ? `Sent to ${name}` : a.to.kind === 'newAgent' ? `New ${name} agent started` : `New workspace of ${name} started`, () => void show(subject), 'good', false, 'Show')
+    const name = nameIn(targets, to)
+    ctx.toast(to.kind === 'agent' ? `Sent to ${name}` : to.kind === 'newAgent' ? `New ${name} agent started` : `New workspace of ${name} started`, () => void show(subject), 'good', false, 'Show')
+  }
+
+  /** Enter in the field: what is typed goes to a new agent, the person's default one. */
+  const sendTyped = async (a: Asking) => {
+    // It may be typed before the destinations are read.
+    const targets = await a.coming
+    const [type] = targets.types
+    if (asking !== a || !a.text.trim()) return
+    if (type && targets.isHere) await send(a, { kind: 'newAgent', type: type.id })
+    else refused(null, 'No agent can start here: choose where it goes')
   }
 
   const onClick = (target: Element): boolean => {
@@ -121,22 +111,14 @@ export function createAskPanel(ctx: PanelContext, look: (subject: Subject) => Ta
     if (!a || !el) return false
     const { a: action = '', v: value = '' } = el.dataset
     const to = destinationOf(action, value, a.agentType)
-    if (to || action === 'question') {
-      Object.assign(a, { to: to ?? a.to, isChoosing: false, agentType: null })
-      enterField()
+    if (to) {
+      void send(a, to)
       return true
     }
     switch (action) {
-      case 'where':
-        a.isChoosing = true
-        enterChoice()
-        return true
       case 'workspace':
         a.agentType = value || null
         enterChoice()
-        return true
-      case 'start':
-        void start()
         return true
       case 'agent':
         close()
@@ -164,33 +146,30 @@ export function createAskPanel(ctx: PanelContext, look: (subject: Subject) => Ta
       const subject = JSON.parse(key) as Subject
       const target = look(subject)
       if (!target) return
-      const ready = askedOf(key) ? '' : target.question
       const coming = orca.plugin.request('task.targets').catch(() => NO_TARGETS)
       const program = 'program' in subject ? (ctx.live().processes?.find(p => programOf(p) === subject.program) ?? null) : null
-      const mine: Asking = { subject, key, target, ready, text: drafts.get(key) ?? ready, program, targets: null, coming, to: null, isChoosing: false, agentType: null }
+      const mine: Asking = { subject, key, target, text: drafts.get(key) ?? '', program, targets: null, coming, agentType: null }
       asking = mine
       // Its row, once a part is no longer told apart.
       const anchor = () => byName(askName(subject)) ?? ('program' in subject ? byName(askName({ program: subject.program })) : null)
       closeFloat = ctx.float(anchor, html, () => {
-        if (mine.text.trim() && mine.text !== ready) drafts.set(key, mine.text)
+        if (mine.text.trim()) drafts.set(key, mine.text)
         else drafts.delete(key)
         if (asking !== mine) return
         asking = closeFloat = null
         ctx.draw()
       }, true)
-      field()?.select()
       void coming.then(targets => {
         mine.targets = targets
-        const [type] = targets.types
-        if (type && targets.isHere) mine.to ??= { kind: 'newAgent', type: type.id }
-        ctx.draw()
+        if (asking === mine) enterChoice()
       })
       ctx.draw()
     },
 
     giveBack(subject, question) {
       const key = subjectKey(subject)
-      if (!drafts.has(key)) drafts.set(key, question)
+      // The target's own question comes with it.
+      if (!drafts.has(key) && question !== look(subject)?.question) drafts.set(key, question)
     },
 
     onEvent(e) {
@@ -206,7 +185,7 @@ export function createAskPanel(ctx: PanelContext, look: (subject: Subject) => Ta
       const key = e as KeyboardEvent
       if (e.type !== 'keydown' || key.key !== 'Enter' || key.shiftKey || key.isComposing) return false
       e.preventDefault()
-      void start()
+      void sendTyped(asking)
       return true
     },
   }

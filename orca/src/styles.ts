@@ -621,11 +621,9 @@ button.pr:hover { background: var(--hov); }
 .akh span { flex: none; margin-left: auto; }
 .op > .akm { flex: none; display: flex; }
 .op > .akl { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow-wrap: anywhere; }
-.akq { margin: 2px 4px 8px; padding: 6px 9px; border: 1px solid var(--line2); border-radius: var(--r); background: var(--bg); transition: border-color var(--mo); }
+.akq { margin: 4px; padding: 5px 9px; border: 1px solid var(--line2); border-radius: var(--r); background: var(--bg); transition: border-color var(--mo); }
 .akq:focus-within { border-color: var(--foc); }
 .akq textarea { display: block; width: 100%; max-height: 120px; padding: 0; border: 0; resize: none; field-sizing: content; background: none; line-height: 20px; outline: 0; }
-.akf { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 4px 4px; }
-.akf .b { flex: none; }
 
 /* Large charts: lines in a stretched drawing, words around it */
 .cht { position: relative; height: 104px; padding: 5px 4px 18px 28px; font-size: 11px; line-height: 14px; color: var(--mut); }
