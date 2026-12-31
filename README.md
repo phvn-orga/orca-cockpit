@@ -14,8 +14,8 @@ It comes as two parts that work together:
 
 | Part | Content |
 |---|---|
-| **Needs you** | Requests for approval, with their links and answers, questions, failed checks, topics awaiting an answer (a topic you replied to leaves until the agent updates it), tasks that block or are late. A status bar item counts them when the panel is closed. |
-| **Session** | Every session, with what waits for you in each (questions, approvals, failed checks, topics), those that need you first. Then the session in front: its issue or epic, model, context and its compactions (when, who asked, the size before and after, what the summary was told to keep), topics (with a reply field), subagents, cost and prompt cache. Its pull requests come first, each with a view of its own: why a check failed, description, files and commits. Then its local changes: the folders with work in no pull request, and the temporary files. |
+| **Needs you** | Requests for approval, with their links and answers, questions, failed checks, topics awaiting an answer (one leaves once you have answered all its questions or replied to it, until the agent updates it), tasks that block or are late. A status bar item counts them when the panel is closed. |
+| **Session** | Every session, with what waits for you in each (questions, approvals, failed checks, topics), those that need you first. Then the session in front: its issue or epic, model, context and its compactions (when, who asked, the size before and after, what the summary was told to keep), topics (with an answer to each question, sent together, and a reply to the whole topic), subagents, cost and prompt cache. Its pull requests come first, each with a view of its own: why a check failed, description, files and commits. Then its local changes: the folders with work in no pull request, and the temporary files. |
 | **Tasks** | Your Todoist tasks of the day, what comes next and the backlog. Add one in a line, make it repeat, send one to an agent, set what the coach blocks on. |
 | **Machine** | CPU, memory, GPU and network, and which programs use them. |
 | **Reads** | Weekly reading reports from your claude.ai artifacts. |

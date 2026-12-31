@@ -8,7 +8,7 @@ import type { EngineInterface, Timer } from 'claude-code'
 
 import { run } from './actions'
 import { POLL_TIMEOUT_MS, actionsFrom, actionsPath, addressFrom, addressPath, baseUrl, headersFor, helloPath, proofOf, sessionPath } from './api'
-import type { Action, Address, SessionRefusal } from './api'
+import type { Action, Address, SessionRefusal, TopicAnswer } from './api'
 import { homeOf } from './session'
 import { gather } from './state'
 
@@ -187,13 +187,13 @@ async function listen($: $, a: Address, id: string, stopped: AbortController): P
 
 async function act($: $, action: Action): Promise<void> {
   const reason = await run($, action)
-  refusal = reason === null ? null : { at: await $.clock.now(), action: action.type, reason, ...(action.type === 'reply' ? { topic: action.topic, text: action.text } : {}), ...(action.type === 'approval' ? { request: action.id } : {}) }
+  refusal = reason === null ? null : { at: await $.clock.now(), action: action.type, reason, ...(action.type === 'reply' ? { topic: action.topic, ...('answers' in action ? { answers: action.answers } : { text: action.text }) } : {}), ...(action.type === 'approval' ? { request: action.id } : {}) }
   await post($)
 }
 
-type RefusedReply = { at: number; topic: string; text: string; reason: string }
+type RefusedReply = { at: number; topic: string; text: string; answers?: TopicAnswer[]; reason: string }
 
-const refusalOf = ({ at, topic, text, reason }: RefusedReply): SessionRefusal => ({ at, action: 'reply', topic, text, reason })
+const refusalOf = ({ at, topic, text, answers, reason }: RefusedReply): SessionRefusal => ({ at, action: 'reply', topic, text, ...(answers ? { answers } : {}), reason })
 
 /** The topics mod says that a reply it had taken was refused once the turn ended. */
 export function replyRefused($: $, refused: RefusedReply): void {

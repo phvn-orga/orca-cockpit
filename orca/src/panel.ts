@@ -17,7 +17,7 @@ import { closeMenu, checkTip, drawMenu, hideTip, isInMenu, isMenuOpen, openMenu,
 import { ago } from './format'
 import { EMPTY_LIVE, EMPTY_TODO } from './model'
 import type { Attention, ForgeStatus, Live, PullDetails, PullLog, SessionPull, SessionView, Todo } from './model'
-import { dropReply, noReplies, refuseReply, replyKey, settleReplies, startReply, takeBack } from './replies'
+import { CLOSED, dropAnswer, dropReply, isOnlyAsk, keepAnswer, nextAsk, noReplies, openAnswer, refuseReply, replyKey, setDraft, settleReplies, startAnswers, startReply, takeBack, takesAnswers } from './replies'
 import type { Curve } from './spark'
 import { STYLE } from './styles'
 import { createTasksPanel } from './tasks-panel'
@@ -28,7 +28,7 @@ import { needsYou } from './view/needs'
 import { CHECKS_SECTION, isJobOpen, jobKey, pullKey, viewKey } from './view/pulls'
 import { quotasFoot, quotasOf } from './view/quotas'
 import { readsBadge, readsTab } from './view/reads'
-import { sessionTab, topicKey } from './view/session'
+import { answerName, sessionTab, topicKey } from './view/session'
 import type { SessionUi } from './view/session'
 import { FRAME, badge, isTab, nextTab, sessionMark, tabBar } from './view/shell'
 import { dot } from './ui'
@@ -87,10 +87,22 @@ let needs: Need[] = []
 
 // ---- Drawing ----
 
+/** The pointer is down: a field that closes then, or a list that grows, would move the button under it before its click. */
+let isPressing = false
+let isHeld = false
+function onPress(e: Event) {
+  isPressing = e.type === 'pointerdown'
+  if (isPressing || !isHeld) return
+  isHeld = false
+  // The click comes next.
+  setTimeout(draw)
+}
+
 let isAsked = false
-/** Draws soon, once, however many ask. */
+/** Draws soon, once, however many ask; once the pointer is up when it is down. */
 function draw() {
-  if (isAsked) return
+  if (isPressing) isHeld = true
+  if (isAsked || isPressing) return
   isAsked = true
   queueMicrotask(() => {
     isAsked = false
@@ -401,8 +413,11 @@ function needOf(a: Attention, now: number): Need {
   }
   const { topic } = a
   if (topic === null) return { ...need, icon: 'user', tone: 'warn', button: 'Answer', run: () => (pick(a.sessionId), showSession()) }
+  const kept = [...(sessionUi.own[replyKey(a.sessionId, topic)]?.values() ?? [])].filter(o => o.kept !== null).length
   return {
     ...need,
+    // After the count of those awaited, which leads the detail.
+    detail: kept ? need.detail.replace(' · ', `, ${kept} not sent · `) : need.detail,
     icon: 'user',
     tone: 'warn',
     button: 'Answer',
@@ -411,7 +426,7 @@ function needOf(a: Attention, now: number): Need {
       // The session's terminal comes in front and takes the keyboard: the reply field takes it back.
       void orca.plugin
         .request('session.pick', { sessionId: a.sessionId, isFocused: true })
-        .then(() => byName(`rp-${replyKey(a.sessionId, topic)}`)?.focus({ preventScroll: true }))
+        .then(() => focusOn(replyKey(a.sessionId, topic)))
         .catch(() => {})
       showSession()
       answerTopic()
@@ -419,7 +434,7 @@ function needOf(a: Attention, now: number): Need {
   }
 }
 
-/** Opens the reply of the topic Needs you asked for, once its session is the one shown. */
+/** Opens the field of the topic Needs you asked for, on its first question without an answer, once its session is the one shown. */
 function answerTopic() {
   if (!answering || live.session?.sessionId !== answering.sessionId) return
   const { sessionId, topic } = answering
@@ -430,13 +445,72 @@ function answerTopic() {
   folds[key] = true
   drawNow()
   reveal(`[data-f="${CSS.escape(`x-${key}`)}"]`)
-  openReply(replyKey(sessionId, topic))
+  const typed = replyKey(sessionId, topic)
+  const t = topicOf(typed)
+  if (!t || !takesAnswers(t)) return openReply(typed)
+  const step = nextAsk(sessionUi, typed, t)
+  if (step !== null) openAnswer(sessionUi, typed, step)
+  drawNow()
+  focusOn(typed)
 }
 
 // ---- Replies ----
 
+/** The topic a reply is for, while its session is the one shown. */
+const topicOf = (key: string) => {
+  const v = live.session
+  return v?.state?.topics.find(t => replyKey(v.sessionId, t.label) === key)
+}
+
+/** Puts the keyboard where the person goes on with a topic: the field open, else what sends the answers kept. */
+function focusOn(key: string) {
+  const { answering } = sessionUi
+  const field = answering?.key === key ? byName(`an-${answerName(key, answering.step)}`) : byName(`rp-${key}`)
+  const el = field ?? byName(`sa-${key}`)
+  if (!el || el === document.activeElement) return
+  el.focus({ preventScroll: true })
+  if (el instanceof HTMLTextAreaElement) el.setSelectionRange(el.value.length, el.value.length)
+}
+
+function openQuestion(key: string, step: string) {
+  openAnswer(sessionUi, key, step)
+  drawNow()
+  focusOn(key)
+}
+
+function closeQuestion(key: string, step: string) {
+  dropAnswer(sessionUi, key, step)
+  drawNow()
+  byName(`ab-${answerName(key, step)}`)?.focus({ preventScroll: true })
+}
+
+/** Keeps the answer typed and goes to the next question; an only one is sent at once. */
+function keepQuestion(key: string, step: string) {
+  const t = topicOf(key)
+  if (!t) return
+  const isDirect = isOnlyAsk(sessionUi, key, t, step)
+  if (!keepAnswer(sessionUi, key, step)) return closeQuestion(key, step)
+  if (isDirect) return void sendAnswers(key)
+  const next = nextAsk(sessionUi, key, t, step)
+  if (next !== null) return openQuestion(key, next)
+  drawNow()
+  focusOn(key)
+}
+
+async function sendAnswers(key: string) {
+  const t = topicOf(key)
+  const sent = t ? startAnswers(sessionUi, key, t, Date.now()) : []
+  if (!t || !sent.length) return
+  draw()
+  const isTaken = await ask({ type: 'reply', topic: t.label, answers: sent.map(({ text, ask }) => ({ ...ask!, text })) })
+  for (const s of sent) s.isSending = false
+  if (!isTaken) takeBack(sessionUi, key, sent, 'The session does not answer')
+  draw()
+}
+
 function openReply(key: string) {
   sessionUi.replying = key
+  sessionUi.answering = null
   drawNow()
   byName(`rp-${key}`)?.focus({ preventScroll: true })
 }
@@ -463,7 +537,7 @@ async function sendReply(key: string) {
 }
 
 /** A reply came back: its topic unfolds, and a word stays until the person acts, whatever tab they are on. */
-function showRefused(v: SessionView, { topic = '', reason }: SessionRefusal, text: string) {
+function showRefused(v: SessionView, { topic = '', reason }: Pick<SessionRefusal, 'topic' | 'reason'>, text: string) {
   const found = v.state?.topics.find(t => t.label === topic)
   folds['g-topics'] = true
   folds[topicKey(v.sessionId, topic)] = true
@@ -526,6 +600,9 @@ const ACTIONS: Record<string, (value: string, el: HTMLElement) => void> = {
   review: v => void askPull('pull.review', { key: v }),
   fullLog: (v, el) => void askPull('pull.openLog', { key: v, job: el.dataset.job }),
   pullFile: (v, el) => void askPull('pull.openFile', { key: v, path: el.dataset.path, line: Number(el.dataset.line) || null }),
+  answer: (v, el) => openQuestion(v, el.dataset.step ?? ''),
+  keep: (v, el) => keepQuestion(v, el.dataset.step ?? ''),
+  sendAnswers: v => void sendAnswers(v),
   reply: openReply,
   send: v => void sendReply(v),
   by: v => {
@@ -566,6 +643,14 @@ function onKey(e: KeyboardEvent) {
     }
     if (e.key === 'Escape') return closeReply(reply)
   }
+  const { answer, step = '' } = target.dataset
+  if (answer !== undefined && !e.isComposing) {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault()
+      return keepQuestion(answer, step)
+    }
+    if (e.key === 'Escape') return closeQuestion(answer, step)
+  }
   const corrected = target.dataset.correct
   if (corrected !== undefined && !e.isComposing) {
     if (e.key === 'Enter' && !e.shiftKey) {
@@ -590,20 +675,29 @@ function onInput(e: Event) {
     answers.drafts[field.dataset.correct] = field.value
     return draw()
   }
+  if (field.dataset.answer !== undefined) {
+    setDraft(sessionUi, field.dataset.answer, field.dataset.step ?? '', field.value)
+    return draw()
+  }
   if (field.dataset.reply === undefined) return
   sessionUi.drafts[field.dataset.reply] = field.value
   draw()
 }
 
-/** An empty reply or correction closes when the person goes elsewhere. */
+/** An empty reply, answer or correction closes when the person goes elsewhere; an answer kept before, then emptied, goes with it. */
 function onLeave(e: Event) {
   const { correct } = (e.target as HTMLElement).dataset
   if (correct !== undefined && answers.writing === correct && !answers.drafts[correct]?.trim() && document.hasFocus()) {
     answers.writing = null
     return draw()
   }
-  const key = (e.target as HTMLElement).dataset.reply
   const to = (e as FocusEvent).relatedTarget
+  const { answer, step = '' } = (e.target as HTMLElement).dataset
+  if (answer !== undefined && sessionUi.answering?.key === answer && sessionUi.answering.step === step && !(e.target as HTMLTextAreaElement).value.trim() && !(to instanceof Element && to.closest('.rpl') === (e.target as Element).closest('.rpl')) && document.hasFocus()) {
+    keepAnswer(sessionUi, answer, step)
+    return draw()
+  }
+  const key = (e.target as HTMLElement).dataset.reply
   if (key === undefined || sessionUi.replying !== key || sessionUi.drafts[key]?.trim() || (to instanceof Element && to.closest('.rpl')) || !document.hasFocus()) return
   dropReply(sessionUi, key)
   draw()
@@ -667,9 +761,17 @@ function receive(next: Live) {
     // A refused answer says so on its request.
     else if (refusal.action !== 'approval' && refusal.at > (heard.get(v.sessionId) ?? refusal.at)) toast(refusal.reason, undefined, 'bad')
   }
-  if (v) settleReplies(sessionUi, v.sessionId, v.state?.topics ?? [])
+  const typing = sessionUi.answering
+  const closed = v ? settleReplies(sessionUi, v.sessionId, v.state?.topics ?? []) : []
+  for (const topic of closed) showRefused(v!, { topic, reason: CLOSED }, '')
+  // The question was taken away under the keyboard: it follows the text to the field of the topic.
+  const isMoved = typing !== null && sessionUi.replying === typing.key && document.activeElement === byName(`an-${answerName(typing.key, typing.step)}`)
   if (v?.state) heard.set(v.sessionId, Math.max(heard.get(v.sessionId) ?? 0, refusal?.at ?? 0))
   if (v && sessionUi.asked[v.sessionId]) sessionUi.asked[v.sessionId] = stillAsked(sessionUi.asked[v.sessionId]!, v, Date.now())
+  if (isMoved) {
+    drawNow()
+    focusOn(typing.key)
+  }
   draw()
   answerTopic()
   seePull()
@@ -705,6 +807,9 @@ function start() {
   document.body.innerHTML = FRAME
   const panel = $('#panel')!
   startFloat(panel)
+  for (const type of ['pointerdown', 'pointerup', 'pointercancel']) window.addEventListener(type, onPress, true)
+  // The pointer may come up elsewhere. Not in capture: the blur of a field is none of this.
+  window.addEventListener('blur', onPress)
   for (const type of EVENTS) panel.addEventListener(type, onEvent, type === 'scroll')
   panel.addEventListener('pointermove', e => {
     const host = (e.target as Element).closest<HTMLElement>('[data-chart]')

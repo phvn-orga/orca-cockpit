@@ -29,6 +29,8 @@ export const topicsFrom = (register: Topics | undefined): SessionTopic[] =>
     waitingOn: t.waitingOn ?? null,
     wait: t.wait ?? null,
     ...(t.replies?.length ? { replies: t.replies } : {}),
+    // Its presence says that the mod takes an answer to one question.
+    ...(t.answers ? { answers: t.answers } : {}),
     updatedAt: t.updatedAt,
   }))
 

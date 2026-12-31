@@ -25,6 +25,8 @@ test("a topic's absent parts are filled", () => {
   expect(topicsFrom([topic])).toEqual([{ ...topic, asks: [], waitingOn: null, wait: null }])
   const replies = [{ text: 'go on', at: 2, readAt: null }]
   expect(topicsFrom([{ ...topic, replies }])[0]?.replies).toEqual(replies)
+  // Empty, it still says that the mod takes answers.
+  expect(topicsFrom([{ ...topic, answers: [] } as never])[0]?.answers).toEqual([])
   expect(topicsFrom(undefined)).toEqual([])
 })
 

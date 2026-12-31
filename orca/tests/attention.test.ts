@@ -45,6 +45,13 @@ test('a topic the person replied to waits for them no more, until the agent took
   assert.deepEqual([kinds({ replies }), kinds({ state: 'active', replies }), kinds({})], [[], [], ['topic']])
 })
 
+test('a topic waits until its last question is answered, and says how many are left', () => {
+  const asks = ['One', 'Two', 'Three'].map(step => ({ step, question: `${step}?` }))
+  const answers = asks.map(a => ({ ...a, text: 'Yes', at: 8, readAt: null }))
+  const details = (n: number) => of(new Map([['a', entry({ topics: [topic({ state: 'awaiting', asks, answers: answers.slice(0, n) })] })]])).map(a => a.detail)
+  assert.deepEqual([0, 1, 2, 3].map(details), [['3 answers awaited · Name of w1'], ['2 answers awaited · Name of w1'], ['1 answer awaited · Name of w1'], []])
+})
+
 test('failed checks wait on a branch the session works on, not on one it read or already merged', () => {
   const look = (over: Partial<Place>) => (p: SessionPlace): Place => ({ ...unread(p), checks: FAILED, status: 'ok', ...over })
   const at = (p: Partial<SessionPlace>, over: Partial<Place> = {}) => of(new Map([['a', entry({ places: [place(p)] })]]), look(over)).map(a => [a.kind, a.title, a.detail, a.at, a.url])

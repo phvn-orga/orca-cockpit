@@ -218,7 +218,7 @@ export const topics: Plugin = {
   name: 'topics',
   register(on) {
     on('engine.create', async (_, e, next) => ({ ...(await next(e)), topics: { reply: async () => false } }))
-    on('topics.reply', async (_, e) => ({ value: e.topic === 'Fix the parser' }))
+    on('topics.reply', async (_, e) => ({ value: e.topic === 'Fix the parser' && ('answers' in e ? e.answers.length > 0 : e.text !== '') }))
     on('command.run', { command: 'topics-says' }, async ($, e) => {
       await $.state.set({ plugin: 'topics', key: 'register' }, JSON.parse(e.args))
       return {}

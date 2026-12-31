@@ -11,7 +11,7 @@ import type { IconName } from '../icons'
 import type { AgentState, Attention, Live, Place, SessionChoice, SessionView, Todo, Work, WorkItem } from '../model'
 import { wholePath } from '../paths'
 import { isDirty } from '../pulls'
-import { isAnswered, isAsking, isAwaiting, replyKey, untold } from '../replies'
+import { answerTo, asReply, isAnswered, isAsking, isAwaiting, isFieldOpen, isOnlyAsk, keptAnswers, ownAnswer, replyKey, takesAnswers, untold } from '../replies'
 import type { Replies, SentReply } from '../replies'
 import { spark } from '../spark'
 import { chevron, choice, count, dot, empty, fold, group, meter, opens, spinner, tag, tip, whenAsked } from '../ui'
@@ -471,8 +471,38 @@ function waitBox(t: SessionTopic, v: SessionView, now: number) {
   return box(icon(pr ? prOf(pr)[2] : 'clock', 14), state && `<small>${state}</small>`, pr?.url ?? null, 'Open the pull request')
 }
 
+/** A question of a topic, with its own answer: what the person has not sent, what was sent, what the session tells of. */
+function question(a: SessionTopic['asks'][number], t: SessionTopic, v: SessionView, ui: SessionUi) {
+  const key = replyKey(v.sessionId, t.label)
+  const answered = answerTo(t, a.step)
+  const sent = untold(ui, key, t.updatedAt, a.step)
+  const { draft, kept } = ownAnswer(ui, key, a.step)
+  const isOpen = !v.isEnded && isFieldOpen(ui, key, a.step)
+  const says = (mark: string, title: string, text: string, look = '') => `<div class="sent${look}">${mark}<span><small>${title}</small>${esc(text)}</span></div>`
+  const said =
+    (answered ? says(icon('check', 13, 2.2), 'Answered', answered.text) : '') +
+    sent.map(s => (s.isSending ? says(spinner(), 'Sending', s.text) : says(icon('check', 13, 2.2), 'Sent to the session', s.text))).join('') +
+    (kept !== null && !isOpen ? says(icon('pencil', 13, 2), 'Not sent yet', kept, ' rdy') : '')
+  const words = esc(a.question || a.step)
+  const at = `data-v="${esc(key)}" data-step="${esc(a.step)}"`
+  const name = esc(answerName(key, a.step))
+  // Closed once answered, for itself or with the whole topic.
+  const isClosed = kept === null && (!!answered || !!sent.length || !!t.replies?.length)
+  const button = v.isEnded || isOpen || isClosed ? '' : `<button class="ib" data-a="answer" ${at} data-f="ab-${name}" ${tip(kept === null ? 'Answer' : 'Edit')} aria-label="${kept === null ? 'Answer' : 'Edit the answer'}: ${words}">${icon(kept === null ? 'reply' : 'pencil', 15)}</button>`
+  const isDirect = isOnlyAsk(ui, key, t, a.step)
+  const field = isOpen
+    ? `<div class="rpl"><textarea data-answer="${esc(key)}" data-step="${esc(a.step)}" data-f="an-${name}" rows="1" placeholder="Your answer" aria-label="Answer: ${words}">${esc(draft)}</textarea><button class="ib${isDirect ? '' : ' ok'}" data-a="keep" ${at} data-f="ok-${name}" aria-label="${isDirect ? 'Send the answer' : 'Keep the answer and go to the next question'}"${draft.trim() ? '' : ' disabled'}>${icon(isDirect ? 'arrow-right' : 'check', 15)}</button></div>`
+    : ''
+  return `<div class="aq${said ? ' has' : ''}" data-f="aq-${name}"><div class="tx">${a.question ? `<small>${esc(a.step)}</small>` : ''}<b>${words}</b></div>${button}${said}${field}</div>`
+}
+
+/** What names the field and the buttons of a question. */
+export const answerName = (key: string, step: string) => `${key}:${step}`
+
 function reply(t: SessionTopic, v: SessionView, ui: SessionUi) {
-  const answered = isAnswered(t) ? t.replies!.map(s => `<div class="sent">${icon('check', 13, 2.2)}<span><b>Answered</b>${esc(s.text)}</span></div>`).join('') : ''
+  // An answer shows on its question, or here once the agent took the question away before reading it.
+  const stray = (t.answers ?? []).filter(a => !t.asks.some(x => x.step === a.step)).map(a => asReply(a.step, a.text))
+  const answered = t.state === 'done' ? '' : [...(t.replies ?? []).map(s => s.text), ...stray].map(text => `<div class="sent">${icon('check', 13, 2.2)}<span><b>Answered</b>${esc(text)}</span></div>`).join('')
   if (v.isEnded) return answered
   const key = replyKey(v.sessionId, t.label)
   const failed = ui.failed[key]
@@ -482,13 +512,21 @@ function reply(t: SessionTopic, v: SessionView, ui: SessionUi) {
   const k = esc(key)
   const said = (s: SentReply) => `<div class="sent">${s.isSending ? spinner() : icon('check', 13, 2.2)}<span><b>${s.isSending ? 'Sending' : 'Sent to the session'}</b>${esc(s.text)}</span></div>`
   const refused = failed ? `<div class="sent bad" role="alert">${icon('circle-alert', 13, 2.2)}<span><b>Not sent</b>${esc(failed.reason)}${failed.isBack ? '' : `<q>${esc(failed.text)}</q>`}</span></div>` : ''
+  const isEach = takesAnswers(t)
+  const ready = isEach ? keptAnswers(ui, key, t).length : 0
+  const isTyping = ui.replying === key || !!draft
+  const sendAll = ready ? `<button class="b pri" data-a="sendAnswers" data-v="${k}" data-f="sa-${k}">Send ${plural(ready, 'answer')}</button>` : ''
+  const buttons = isEach && (sendAll || !isTyping) ? `<div class="ft2">${sendAll}${isTyping ? '' : `<button class="b q" data-a="reply" data-v="${k}" data-f="rb-${k}">${icon('reply', 14)}Reply to the topic</button>`}</div>` : ''
   return (
     answered +
     untold(ui, key, t.updatedAt).map(said).join('') +
     refused +
-    (ui.replying === key || draft
+    buttons +
+    (isTyping
       ? `<div class="rpl"><textarea data-reply="${k}" data-f="rp-${k}" rows="1" placeholder="Reply to this topic" aria-label="Reply to the topic ${esc(t.label)}">${esc(draft)}</textarea><button class="ib" data-a="send" data-v="${k}" data-f="snd-${k}" aria-label="Send the reply"${draft.trim() ? '' : ' disabled'}>${icon('arrow-right', 15)}</button></div>`
-      : `<button class="rbt" data-a="reply" data-v="${k}" data-f="rb-${k}">${icon('reply', 14)}Reply</button>`)
+      : isEach
+        ? ''
+        : `<button class="rbt" data-a="reply" data-v="${k}" data-f="rb-${k}">${icon('reply', 14)}Reply</button>`)
   )
 }
 
@@ -502,7 +540,7 @@ function topic(t: SessionTopic, v: SessionView, ui: SessionUi, now: number) {
   const answer = reply(t, v, ui)
   const body =
     `<div class="det">${t.state === 'waiting' ? waitBox(t, v, now) : ''}` +
-    (t.asks.length ? `<div class="ask">${t.asks.map(a => `<div class="q">${a.question ? `<small>${esc(a.step)}</small>` : ''}<b>${esc(a.question || a.step)}</b></div>`).join('')}${answer}</div>` : '') +
+    (t.asks.length ? `<div class="ask">${t.asks.map(a => takesAnswers(t) ? question(a, t, v, ui) : `<div class="q">${a.question ? `<small>${esc(a.step)}</small>` : ''}<b>${esc(a.question || a.step)}</b></div>`).join('')}${answer}</div>` : '') +
     (t.next.length ? `<ol class="st">${t.next.map((n, i) => `<li><span class="num">${i + 1}</span><span>${esc(n)}</span></li>`).join('')}</ol>` : '') +
     (t.asks.length ? '' : answer) +
     (t.state === 'done' ? '' : `<div class="kv">Suggested for the rest<b>${modelName(t.model)} · ${t.effort}</b></div>`) +

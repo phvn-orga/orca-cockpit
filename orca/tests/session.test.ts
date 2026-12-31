@@ -3,7 +3,7 @@ import { assert, test } from 'orca/testing'
 import type { SessionState, SessionTopic } from '../src/api'
 import { EMPTY_TODO } from '../src/model'
 import type { Attention, Live, Place, SessionView } from '../src/model'
-import { noReplies } from '../src/replies'
+import { keepAnswer, noReplies, openAnswer, setDraft, startAnswers } from '../src/replies'
 import { activityOf, contextRows, modelOf, sessionTab, topicKey } from '../src/view/session'
 import type { SessionUi } from '../src/view/session'
 import { autoModel, choiceOf, compaction, details, log, place, posted, pr, pull, pulls, scene, topic, view } from './sample'
@@ -178,6 +178,41 @@ test('puts the questions of a topic in one block with one reply', () => {
   assert.equal(html.match(/data-a="reply"/g)?.length, 1)
   assert.ok(html.includes('<small>Pick a label</small><b>This or that?</b>'))
   assert.ok(html.includes('<b>Decide the fees</b>'))
+})
+
+test('gives each question its own answer, what is not sent and what is, and sends them together', () => {
+  const asks = ['Label', 'Fees', 'Button', 'Amount'].map(step => ({ step, question: `${step}?` }))
+  const over = { asks, answers: [{ ...asks[0]!, text: 'In <3 parts', at: now, readAt: null }], updatedAt: now - 1 }
+  const r = noReplies()
+  setDraft(r, 's1:One', 'Button', 'Pay now')
+  keepAnswer(r, 's1:One', 'Button')
+  startAnswers(r, 's1:One', topic('One', 'awaiting', over), now)
+  setDraft(r, 's1:One', 'Fees', 'Hide it')
+  keepAnswer(r, 's1:One', 'Fees')
+  const html = drawTopic(over, 'awaiting', r)
+  const of = (step: string) => html.split('<div class="aq').find(q => q.includes(`<small>${step}</small>`))!
+  assert.ok(of('Label').includes('<small>Answered</small>In &#60;3 parts') && !of('Label').includes('data-a="answer"'))
+  assert.ok(of('Button').includes('<small>Sending</small>Pay now') && !of('Button').includes('data-a="answer"'))
+  assert.ok(of('Fees').includes('<small>Not sent yet</small>Hide it') && of('Fees').includes('aria-label="Edit the answer: Fees?"'))
+  assert.ok(of('Amount').includes('aria-label="Answer: Amount?"'))
+  assert.ok(html.includes('>Send 1 answer</button>') && html.includes('Reply to the topic') && html.includes('Awaiting you'))
+  // The next one waits with those kept; the only one goes at once.
+  openAnswer(r, 's1:One', 'Amount')
+  assert.ok(drawTopic(over, 'awaiting', r).includes('Keep the answer and go to the next question'))
+  const one = { ...noReplies(), answering: { key: 's1:One', step: 'Label' } }
+  assert.ok(drawTopic({ asks: asks.slice(0, 1), answers: [] }, 'awaiting', one).includes('aria-label="Send the answer"'))
+})
+
+test('an answer whose question the agent took away before reading it still shows', () => {
+  const html = drawTopic({ asks: [], answers: [{ step: 'Choose', question: 'Which one?', text: 'The first', at: now, readAt: null }] }, 'active')
+  assert.ok(html.includes('Answered</em>') && html.includes('<b>Answered</b>Choose: The first'))
+})
+
+test('a reply to the whole topic closes its questions, and an ended session takes no answer', () => {
+  const over = { asks: [{ step: 'Choose', question: 'Which one?' }], answers: [] }
+  const html = drawTopic({ ...over, replies: [{ text: 'You choose', at: now, readAt: null }] }, 'awaiting')
+  assert.ok(html.includes('<b>Answered</b>You choose') && !html.includes('data-a="answer"') && html.includes('data-a="reply"'))
+  assert.ok(!/data-a="(answer|reply|sendAnswers)"/.test(drawTopic(over, 'awaiting', {}, { isEnded: true })))
 })
 
 test('a topic with a question reads as awaiting the person and unfolds, whatever its state, and still says what it waits on', () => {
