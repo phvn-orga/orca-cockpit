@@ -11,7 +11,7 @@ import type { IconName } from '../icons'
 import type { AgentState, Attention, Live, Place, SessionChoice, SessionView, Todo, Work, WorkItem } from '../model'
 import { wholePath } from '../paths'
 import { isDirty } from '../pulls'
-import { isAnswered, replyKey, untold } from '../replies'
+import { isAnswered, isAsking, isAwaiting, replyKey, untold } from '../replies'
 import type { Replies, SentReply } from '../replies'
 import { spark } from '../spark'
 import { chevron, choice, count, dot, empty, fold, group, meter, opens, spinner, tag, tip, whenAsked } from '../ui'
@@ -432,7 +432,7 @@ function localChanges(v: SessionView, ui: SessionUi, now: number) {
 
 // ---- Its topics ----
 
-const TOPIC: Record<SessionTopic['state'], [label: string, ic: IconName]> = { active: ['Active', 'play'], awaiting: ['Awaiting you', 'user'], waiting: ['Waiting', 'clock'], done: ['Done', 'circle-check'] }
+const TOPIC: Record<SessionTopic['state'] | 'answered', [label: string, ic: IconName]> = { active: ['Active', 'play'], awaiting: ['Awaiting you', 'user'], answered: ['Answered', 'reply'], waiting: ['Waiting', 'clock'], done: ['Done', 'circle-check'] }
 
 /** The pull request a topic waits on, on GitHub: from the place on its branch, else read on its own. */
 const awaitedOf = (v: SessionView, repo: string, pr: number) =>
@@ -496,7 +496,8 @@ function reply(t: SessionTopic, v: SessionView, ui: SessionUi) {
 export const topicKey = (sessionId: string, topic: string) => `${sessionId}:topic:${topic}`
 
 function topic(t: SessionTopic, v: SessionView, ui: SessionUi, now: number) {
-  const [label, ic]: [string, IconName] = isAnswered(t) ? ['Answered', 'reply'] : TOPIC[t.state]
+  const state = isAnswered(t) ? 'answered' : isAwaiting(t) ? 'awaiting' : t.state
+  const [label, ic] = TOPIC[state]
   const key = topicKey(v.sessionId, t.label)
   const answer = reply(t, v, ui)
   const body =
@@ -509,7 +510,9 @@ function topic(t: SessionTopic, v: SessionView, ui: SessionUi, now: number) {
       ? fold(ui.isOpen(`${key}:done`, t.state === 'done'), `${key}:done`, `Done${count(t.history.length)}${chevron}`, `<ul class="st mu">${t.history.map(h => `<li>${JOB.passed[0]}<span>${esc(h)}</span></li>`).join('')}</ul>`, 'fin')
       : '') +
     '</div>'
-  return fold(ui.isOpen(key, t.state === 'awaiting'), key, `${icon(ic, 15)}<span class="l1"><b>${esc(t.label)}</b><em class="${isAnswered(t) ? 'answered' : t.state}">${label}</em></span>${chevron}`, body, 'tp')
+  const typed = replyKey(v.sessionId, t.label)
+  // One answered stays unfolded, its reply on screen, as does one a reply is being typed for.
+  return fold(ui.isOpen(key, isAsking(t) || ui.replying === typed || !!ui.drafts[typed]), key, `${icon(ic, 15)}<span class="l1"><b>${esc(t.label)}</b><em class="${state}">${label}</em></span>${chevron}`, body, 'tp')
 }
 
 function topics(v: SessionView, ui: SessionUi, now: number) {
@@ -517,7 +520,7 @@ function topics(v: SessionView, ui: SessionUi, now: number) {
   if (!all.length) return ''
   const open = all.filter(t => t.state !== 'done')
   const done = all.filter(t => t.state === 'done')
-  const awaiting = all.filter(t => t.state === 'awaiting' && !isAnswered(t)).length
+  const awaiting = all.filter(isAwaiting).length
   const draw = (list: SessionTopic[]) => list.map(t => topic(t, v, ui, now)).join('')
   return group(
     ui.isOpen('g-topics', true),
