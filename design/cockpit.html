@@ -244,7 +244,7 @@ button.row:hover{background:var(--hov)}
 .tls{display:grid;grid-template-columns:1fr 1fr;gap:1px;border:1px solid var(--line2);border-radius:var(--orca-radius);overflow:hidden;background:var(--line)}
 .tl{display:grid;gap:3px;padding:8px 10px;background:var(--bg);transition:background-color var(--mo),color var(--mo)}
 .tl:hover{background:color-mix(in srgb,var(--orca-accent) 45%,var(--bg))}.tl[aria-expanded=true]{background:color-mix(in srgb,var(--ac) 11%,var(--bg))}
-.tl.w{grid-column:1/-1}
+.tlw{position:relative;display:grid;background:var(--bg)}.tlw.w{grid-column:1/-1}
 .tl:focus-visible{outline-offset:-3px}
 .t1{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--mut);height:22px}.t1 svg{color:var(--c)}
 .t1 b{margin-left:auto;font-size:17px;font-weight:620;color:var(--vc,var(--fg))}.t1 i{font-style:normal;font-weight:450;font-size:12px;color:var(--mut);margin-left:2px}
@@ -252,15 +252,15 @@ button.row:hover{background:var(--hov)}
 .md-d{grid-column:1/-1;background:var(--bg);padding:10px;font-size:12px}
 .cht{position:relative;height:104px}.cht svg{display:block;width:100%;height:100%}
 .cht text{font-size:11px;fill:var(--mut);font-family:inherit}
-.brs{display:grid;gap:7px;margin-top:10px}.brs div>span{display:flex;justify-content:space-between;color:var(--mut);margin-bottom:4px}.brs b{color:var(--fg);font-weight:600}
+.brs{display:grid;gap:7px;margin-top:10px}.bar>span{display:flex;align-items:center;gap:6px;height:22px;color:var(--mut);margin-bottom:2px}.bar b{margin-left:auto;color:var(--fg);font-weight:600}
 .crs{display:flex;gap:2px;height:26px;align-items:flex-end;margin-top:10px}.crs i{flex:1;background:linear-gradient(to top,var(--c) var(--h),var(--fill) var(--h));height:100%;border-radius:2px}
 .md-d .fa{margin-top:10px}
 .pr{display:grid;grid-template-columns:14px minmax(0,1fr) 72px 56px;gap:9px;align-items:center;width:100%;padding:3px 10px;border-radius:var(--r);min-height:30px}
 .pr>svg{color:var(--mut)}
 button.pr:hover{background:var(--hov)}
-.pr>:last-child{text-align:right;font-weight:600}
-.pr.sub{font-size:12px;color:var(--mut);min-height:26px}.pr.sub>:last-child{font-weight:450}
-.empty b.nm{display:inline}.prts{--mut:var(--mut2);border:solid var(--line2);border-width:1px 0;padding:3px 0;background:var(--body)}.prts:last-child{border-bottom:0}
+.pr>:nth-child(4){text-align:right;font-weight:600}
+.pr.sub{font-size:12px;color:var(--mut);min-height:26px}.pr.sub>:nth-child(4){font-weight:450}
+.empty b.nm{display:inline}.prts{--mut:var(--mut2);border:solid var(--line2);border-width:1px 0;padding:3px 0;background:var(--body)}.akw:last-child>.prts{border-bottom:0}
 .pr.mine{background:var(--sel)}.pr.mine>svg{color:var(--ac)}.pr.mine>.el{font-weight:650}
 .rk{margin:6px 10px 4px;padding-top:6px;border-top:1px dashed var(--line2);font-size:12px;color:var(--mut)}
 
@@ -339,7 +339,7 @@ button.pr:hover{background:var(--hov)}
 .gb>*,.gb .tp,.gb .row,.gb .tsk,.gb .pr{border-radius:0}
 .gb .tp,.gb .row,.gb .tsk,.gb .pr,.gb .fin{padding-left:var(--px);padding-right:var(--px)}
 .gb .tp,.gb .tsk{padding-top:9px;padding-bottom:9px}.gb .row{min-height:36px}
-.gb>*+.tp,.gb>*+.row,.gb>*+.tsk,.gb>*+.fin,.more>*+:not(.pr,.prts){border-top:1px solid var(--line)}
+.gb>*+.tp,.gb>*+.row,.gb>*+.tsk,.gb>*+.fin,.more>*+:not(.akw){border-top:1px solid var(--line)}
 .gb .fin{height:34px}
 .gb>*+.tsk>.acts,.tsk>.acts{top:-14px}
 .det,.pd{--mut:var(--mut2)}
@@ -531,6 +531,31 @@ button.jb{transition:background-color var(--mo)}button.jb:hover{background:var(-
 .vsb .log{white-space:pre;overflow-x:auto}
 /* The way back stays in reach on a long pull request. */
 .sec:has(.vph) .bk{position:sticky;top:41px;z-index:3;background:var(--bg)}.sec:has(.vph) .bk:hover{background:var(--head)}
+/* Asking an agent: a button on each target, then the question in what floats. It takes the place of the small meter, never of a figure. */
+.akw{position:relative}
+.akb{position:absolute;z-index:1;display:grid;place-items:center;width:26px;height:24px;border-radius:var(--rs);border:1px solid var(--line2);background:var(--pop);color:var(--mut2);opacity:0;transition:opacity .15s,background-color var(--mo),color var(--mo)}
+.akb:is(:hover,[aria-expanded=true]){color:var(--fg);background:color-mix(in srgb,var(--fg) 8%,var(--pop))}
+.akb.in-tl{right:8px;bottom:5px}
+.akb.in-pr{top:3px;right:calc(56px + 9px + var(--px) + 2px)}
+.pr.sub>.akb.in-pr{top:1px}
+.akb.in-bar{position:static;height:22px}
+:is(.akb,.akm):is(.working,.answered){color:var(--good)}
+:is(.akb,.akm).blocked{color:var(--warni)}
+:is(.tlw,.bar):is(:hover,:focus-within) .akb,.akw:has(>.pr:is(:hover,:focus-visible))>.akb,.pr.sub:hover>.akb,.akb:is(:hover,:focus-visible,.on,[aria-expanded=true]){opacity:1}
+.akw:is(:has(>.pr:is(:hover,:focus-visible)),:has(>.akb:is(:hover,:focus-visible,.on,[aria-expanded=true])))>.pr>.mtr{visibility:hidden}
+@media (hover:none){.akb{opacity:1}.akw>.pr>.mtr{visibility:hidden}}
+.pop:has(>.akh){width:296px}
+.akh{display:flex;align-items:center;gap:8px;padding:6px 8px 7px;font-size:12px;color:var(--mut)}
+.akh b{color:var(--fg);font-size:13px;font-weight:600}
+.akh span{flex:none;margin-left:auto}
+.op>.akm{flex:none;display:flex}
+.op>.akl{overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow-wrap:anywhere}
+.akq{margin:2px 4px 8px;padding:6px 9px;border:1px solid var(--line2);border-radius:var(--r);background:var(--bg);transition:border-color var(--mo)}
+.akq:focus-within{border-color:var(--foc)}
+.akq textarea{display:block;width:100%;max-height:120px;padding:0;border:0;resize:none;field-sizing:content;background:none;line-height:20px;outline:0!important}
+.op:disabled{opacity:.5;cursor:default}
+.akf{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 4px 4px}
+.akf .b{flex:none}
 </style>
 </head>
 <body>
@@ -893,11 +918,11 @@ tasks(){if(S.scn=='first')return`<div class="empty"><b>Connect Todoist</b>Put yo
  return S.tab=='back'?`<button class="bk" data-tab="today" data-f="bkl">${ic('chevron-right',14)}Today</button><div class="bkh">Backlog<span class="n">${bl.length}</span><small>Tasks with no date</small></div>${add()}${back}`:`${coach}<div class="addr">${add()}${bl.length&&!S.nt?`<button class="tobl" data-tab="back" data-f="bkl">Backlog<span class="n">${bl.length}</span>${ic('chevron-right',14)}</button>`:''}</div>${today}`},
 machine(){const M=METS();
  const lv=m=>m.lv?`--vc:color-mix(in srgb,var(--${m.lv}) 80%,var(--fg))`:'';
- const tile=(m,w)=>`<button class="tl${w?' w':''}" data-tile="${m.k}" data-f="tl-${m.k}" aria-expanded="${S.tile==m.k}" style="--c:var(${m.c});${lv(m)}"><span class="t1">${ic(m.i,14)}${m.n}<b>${m.v}<i>${m.u}</i></b></span><span class="t2"><small>${m.sub}</small>${S.tile==m.k?'<span></span>':spark(m.lv?wave(m.v,.4,4):HIST[m.k],m.lv?'var(--warni)':`var(${m.c})`)}</span></button>`;
- const det=m=>`<div class="md-d" data-body="${m.k}" style="--c:var(${m.c})"><div class="cht" data-ch="${m.k}" role="img" aria-label="${m.n} over the last ten minutes"></div>${m.cores?`<div class="crs" role="img" aria-label="Load of each core">${m.cores.map((c,i)=>`<i style="--h:${c}%" ${tip(`Core ${i+1}: ${c}%`)}></i>`).join('')}</div>`:''}${m.b?`<div class="brs">${m.b.map(([n,t,p])=>`<div><span>${n}<b>${t}</b></span><div class="mtr"${p>90?' style="--c:var(--warni)"':''}><i style="width:${p}%"></i></div></div>`).join('')}</div>`:''}${m.f.length?`<div class="fa">${m.f.map(x=>`<div>${x[0]}<b>${x[1]}</b></div>`).join('')}</div>`:''}</div>`;
+ const tile=(m,w)=>`<div class="tlw${w?' w':''}" data-f="tlw-${m.k}"><button class="tl" data-tile="${m.k}" data-f="tl-${m.k}" aria-expanded="${S.tile==m.k}" style="--c:var(${m.c});${lv(m)}"><span class="t1">${ic(m.i,14)}${m.n}<b>${m.v}<i>${m.u}</i></b></span><span class="t2"><small>${m.sub}</small>${S.tile==m.k?'<span></span>':spark(m.lv?wave(m.v,.4,4):HIST[m.k],m.lv?'var(--warni)':`var(${m.c})`)}</span></button>${akb(m.k,'in-tl')}</div>`;
+ const det=m=>`<div class="md-d" data-body="${m.k}" style="--c:var(${m.c})"><div class="cht" data-ch="${m.k}" role="img" aria-label="${m.n} over the last ten minutes"></div>${m.cores?`<div class="crs" role="img" aria-label="Load of each core">${m.cores.map((c,i)=>`<i style="--h:${c}%" ${tip(`Core ${i+1}: ${c}%`)}></i>`).join('')}</div>`:''}${m.b?`<div class="brs">${m.b.map(([n,t,p])=>`<div class="bar"><span>${n}${akb(`${m.k}.${n}`,'in-bar')}<b>${t}</b></span><div class="mtr"${p>90?' style="--c:var(--warni)"':''}><i style="width:${p}%"></i></div></div>`).join('')}</div>`:''}${m.f.length?`<div class="fa">${m.f.map(x=>`<div>${x[0]}<b>${x[1]}</b></div>`).join('')}</div>`:''}</div>`;
  let g='';for(let i=0;i<M.length;i+=2){const r=M.slice(i,i+2);g+=r.map(m=>tile(m,r.length==1)).join('');const o=r.find(m=>m.k==S.tile);if(o)g+=det(o)}
  const j=S.by=='cpu'?2:3,l=(S.scn=='first'?PROC.filter(p=>p[1]=='app'):[...PROC]).sort((a,b)=>b[j]-a[j]),mx=l[0][j],val=p=>S.by=='cpu'?p.toFixed(1)+'%':p>=1000?(p/1024).toFixed(1)+' GiB':p+' MiB';
- const mine=cur()?.[1].title,line=p=>X('p-'+p[0],`${ic(p[1]=='agent'?'bot':'app-window',14)}<span class="el">${p[0]==mine?'This session':p[0]}</span><span class="mtr" style="--c:var(${S.by=='cpu'?'--s1':'--s2'})"><i style="width:${p[j]/mx*100}%"></i></span><span>${val(p[j])}</span>`,`<div class="prts">${p[4].map(q=>`<div class="pr sub"><span></span><span class="el">${q[0]}</span><span></span><span>${val(q[j-1])}</span></div>`).join('')}</div>`,p[0]==mine?'pr mine':'pr');
+ const mine=cur()?.[1].title,line=p=>`<div class="akw" data-f="w-${esc(p[0])}">${X('p-'+p[0],`${ic(p[1]=='agent'?'bot':'app-window',14)}<span class="el">${p[0]==mine?'This session':p[0]}</span><span class="mtr" style="--c:var(${S.by=='cpu'?'--s1':'--s2'})"><i style="width:${p[j]/mx*100}%"></i></span><span>${val(p[j])}</span>`,`<div class="prts">${p[4].map(q=>`<div class="pr sub akw"><span></span><span class="el">${q[0]}</span><span></span><span>${val(q[j-1])}</span>${/\d more$/.test(q[0])?'':akb(`part.${p[0]}|${q[0]}`,'in-pr')}</div>`).join('')}</div>`,p[0]==mine?'pr mine':'pr')}${akb('prog.'+p[0],'in-pr')}</div>`;
  const at=l.findIndex(p=>p[0]==mine),TOP=l.length-4-(at>=4?1:0)>1?4:l.length,rest=l.length-TOP-(at>=TOP?1:0);
  const pr=l.slice(0,TOP).map(line).join('')+(rest>0?X('procs-more',`${rest} more${chev}`,`<div class="more">${l.slice(TOP).map((p,i)=>i+TOP==at?'':line(p)).join('')}</div>`,'fin'):'')+(at>=TOP?`<div class="rk">${at+1}${['','st','nd','rd'][at+1]||'th'} of ${l.length}</div>${line(l[at])}`:'');
  return`<div class="tls">${g}</div>${G('procs','What uses it',null,S.x['g-procs']?'':`${l[0][0]==mine?'This session':l[0][0]} ${val(l[0][j])}`,`<div class="srt">${seg([['cpu','CPU'],['mem','Memory']],S.by,'by','Sort by')}</div>${pr}`)}`},
@@ -942,7 +967,7 @@ agent(){if(S.pop.ws)return newWs();const op=(val,i,n,s,c='')=>`<button class="op
 /* A workspace of its own, as the plugin API creates it: a project, a new branch and worktree, one agent started there. */
 const AGENTS=['Claude','Claude Agent Teams'];
 const newWs=()=>`<button class="op bk2" data-set="w:">${ic('chevron-left',14)}<span>New workspace</span></button><hr><h5>Agent</h5>${AGENTS.map(n=>`<button class="op" data-set="w:${n}" aria-current="${S.pop.ws==n}">${ic('bot',14)}<span>${n}</span>${S.pop.ws==n?ic('check',14,2.2):''}</button>`).join('')}<hr><h5>Create in</h5>${['storefront','price-library','search-index','docs-site'].map(p=>`<button class="op" data-set="s:a new workspace of ${p}">${ic('folder',14)}<span>${p}</span></button>`).join('')}`;
-const popTask=()=>{const t=S.pop.to;return t=='new'?S.nt&&parsed():t=='ed'?S.ed&&parsed(S.ed):S.tasks.find(x=>x.id==t)};
+const popTask=()=>{const t=S.pop.to;if(S.pop.k=='ask')return target(t)&&S.pop;return t=='new'?S.nt&&parsed():t=='ed'?S.ed&&parsed(S.ed):S.tasks.find(x=>x.id==t)};
 /* ---------- the pull requests of a session: invented data, its rows, and the view of one ---------- */
 P['git-commit']='<circle cx="12" cy="12" r="3"/><path d="M3 12h6"/><path d="M15 12h6"/>';
 const E2E=[['m','Running 48 tests using 4 workers'],['','  46 passed, 1 skipped'],['e','  1) tests/e2e/payment.spec.ts:48 › shows the three parts of the total'],['',''],['e','    Error: expect(locator).toHaveCount(expected)'],['','    Locator:  getByTestId("payment-part")'],['','    Expected: 3'],['','    Received: 2'],['',''],['','      47 |   await page.getByLabel("Pay in 3 parts").check()'],['e','    > 48 |   await expect(page.getByTestId("payment-part")).toHaveCount(3)'],['','      49 |   await expect(page.getByTestId("total")).toHaveText("€90.00")'],['',''],['e','  1 failed'],['e','Error: Process completed with exit code 1.']];
@@ -1006,6 +1031,41 @@ function vPull(){const id=S.pr,p=pull(id),[c,i]=PRS[p.st],K='P'+id;
  return`<button class="bk" data-a="pback" data-f="pback" aria-label="Back to the session">${ic('chevron-right',14)}All pull requests</button><header class="vph"><h1>${p.t}</h1><div class="mt">${tag(ic(i,12)+p.st,c)}<span>${p.r} ${p.n}</span><span>${p.up||p.age}</span></div><div class="mt"><span>${ic('git-branch',13)}<span class="el">${p.br} into main</span></span></div><div class="bts">${p.ws?`<button class="b pri" data-a="file" data-say="${revu(p)}" data-f="Prv">Review changes</button>`:''}<button class="b" data-a="ext" data-f="Pweb">${ic('external-link',13)}Open on ${p.h}</button></div></header>${p.ck=='bad'?ck+rest:rest+ck}<div class="end"></div>`}
 const vList=V.session;V.session=()=>S.pr?vPull():vList();
 
+/* ---------- asking an agent about what the Machine tab shows ----------
+   A button on each target, under the pointer or the focus; a question made ready; the target keeps the agent as a mark. */
+const ASK={runs:{},to:null,text:null,step:0,type:AGENTS[0]};
+const amount=(p,j)=>j==2?p.toFixed(1)+'%':p>=1000?(p/1024).toFixed(1)+' GiB':p+' MiB';
+/* What a key names (a domain, `mem.Swap`, `prog.<name>`, `part.<name>|<part>`): its title, its value now, the question made for it. */
+function target(key){const[a,...r]=key.split('.'),b=r.join('.'),j=S.by=='cpu'?2:3,use=j==2?'CPU':'memory';
+ if(a=='prog'||a=='part'){const[n,q]=b.split('|'),p=PROC.find(p=>p[0]==n);if(!p)return null;const x=q&&p[4].find(x=>x[0]==q),name=p[0]==cur()?.[1].title?'This session':n,it=p[1]=='agent'?`the agent “${n}”`:n;
+  return x?{i:'app-window',n:`${q}, ${name}`,v:amount(x[j-1],j),q:`What does “${q}” do in ${it}, and why does it use this much ${use}?`}:{i:p[1]=='agent'?'bot':'app-window',n:name,v:amount(p[j],j),q:`Why does ${it} use so much ${use}, and what can I do about it?`}}
+ const m=METS().find(m=>m.k==a),x=b&&m?.b?.find(x=>x[0]==b);if(!m||b&&!x)return null;
+ const own={cpu:'What keeps the CPU busy, and is it normal?',mem:'What fills the memory, and what can be freed?',gpu:'What uses the GPU, and is it normal?',net:'Is the network healthy, and what limits it?',disk:'What fills the disk, and what can go?'};
+ if(x)return{i:m.i,n:b,v:x[1],q:{Used:own.mem,Swap:'Why is the swap full, and can it be emptied?','Video memory':'What fills the video memory, and can some be freed?','Shared memory':'What uses the shared memory, and can some be freed?'}[b]||`What fills ${b}, and what can go?`};
+ return{i:m.i,n:m.n,v:`${m.v}${m.u=='%'?'':' '}${m.u}`,q:own[a]}}
+const RUN={working:['Working','<i class="sp"></i>'],blocked:['Needs you',ic('user',13,2.2)],answered:['Answered',ic('check',13,2.2)]};
+const akb=(key,cls)=>{const t=target(key),r=ASK.runs[key],f='ak-'+key;
+ return`<button class="akb ${cls}${r?` on ${r.st}`:''}" data-pop="ask:${esc(key)}" data-f="${esc(f)}" aria-expanded="${S.pop?.a==f}" aria-label="${esc(r?`${RUN[r.st][0]}: agent asked about ${t.n}`:`Ask an agent about ${t.n}`)}" ${tip(r?`${RUN[r.st][0]}: ${r.q}`:'Ask an agent')}>${r?RUN[r.st][1]:ic('bot',14)}</button>`};
+/* Where the question goes: the choices a task has, in the same order, on this machine only. */
+const dest=()=>ASK.to.k=='ses'?AG[ASK.to.v].title:ASK.to.k=='ws'?`New workspace of ${ASK.to.v}`:`New ${ASK.to.v} agent`;
+const way=(k,v,i,small='',dot='')=>{const on=ASK.to.k==k&&ASK.to.v==v;return`<button class="op" data-do="to" data-k="${k}" data-v="${esc(v)}" aria-current="${on}">${dot?`<i class="dot" style="--c:${dot}"></i>`:''}${ic(i,14)}<span class="el">${esc(k=='ses'?AG[v].title:v)}${small?`<small>${small}</small>`:''}</span>${on?ic('check',14,2.2):''}</button>`};
+const ways=()=>ASK.step=='ws'
+ ?`<button class="op" data-do="where">${ic('chevron-left',14)}<span>New workspace</span></button><hr><h5>Agent</h5>${AGENTS.map(n=>`<button class="op" data-do="type" data-v="${n}" aria-current="${ASK.type==n}">${ic('bot',14)}<span>${n}</span>${ASK.type==n?ic('check',14,2.2):''}</button>`).join('')}<hr><h5>Create in</h5>${['storefront','price-library','search-index'].map(p=>way('ws',p,'folder')).join('')}<button class="op" disabled>${ic('folder',14)}<span class="el">docs-site<small>On another machine</small></span></button>`
+ :`<button class="op" data-do="back">${ic('chevron-left',14)}<span>Back to the question</span></button><hr><h5>Send to</h5>${agents().filter(([,a])=>a.ws==cur()?.[1].ws).map(([k,a])=>way('ses',k,'bot',`${ST[a.state][1]} · ${a.since}`,ST[a.state][0])).join('')}<hr><h5>New agent</h5>${AGENTS.map(n=>way('new',n,'bot')).join('')}<hr><button class="op" data-do="ws">${ic('git-branch',14)}<span>New workspace</span>${ic('chevron-right',14)}</button>`;
+POP.ask=p=>{if(ASK.step)return ways();const t=target(p.to),r=ASK.runs[p.to],text=ASK.text??(r?'':t.q);
+ return`<div class="akh">${ic(t.i,14)}<b class="el">${esc(t.n)}</b><span>${t.v}</span></div>${r?`<button class="op" data-do="show"><span class="akm ${r.st}">${RUN[r.st][1]}</span><span class="akl">${esc(r.q)}<small>${RUN[r.st][0]} · show its terminal</small></span>${ic('terminal',14)}</button><hr>`:''}<div class="akq"><textarea data-askq rows="2" placeholder="${r?'Ask something else':'Ask a question'}" aria-label="Your question about ${esc(t.n)}">${esc(text)}</textarea></div><div class="akf"><button class="chip" data-do="where" aria-label="Send to: ${esc(dest())}. Change">${ic(ASK.to.k=='ws'?'git-branch':'bot',13)}<span class="el">${esc(dest())}</span>${ic('chevron-down',12)}</button><button class="b pri" data-do="start"${text.trim()?'':' disabled'}>Ask</button></div>`};
+const askBox=()=>qs('#pop [data-askq]');
+function ask(key,q){const{to}=ASK,run=ASK.runs[key]={st:'working',q,id:to.k=='ses'?to.v:null};S.pop=null;ASK.text=null;
+ toast(to.k=='ses'?`Sent to ${dest()}`:`${dest()} started`,showAgent,'Show');draw();qs(`#orca [data-f="${CSS.escape('ak-'+key)}"]`)?.focus({preventScroll:true});
+ setTimeout(()=>{if(ASK.runs[key]==run){run.st='answered';draw()}},9000)}
+const showAgent=()=>{S.pop=null;S.tp='session';toast('Orca shows its terminal')};
+$('orca').addEventListener('click',e=>{const b=e.target.closest('[data-do]');
+ if(!b){if(e.target.closest('[data-pop^="ask:"]')){Object.assign(ASK,{text:null,step:0,to:{k:'new',v:AGENTS[0]}});setTimeout(()=>askBox()?.select())}return}
+ e.stopImmediatePropagation();const{do:d,k,v}=b.dataset,redraw=o=>{Object.assign(ASK,o);document.activeElement?.blur();drawPop()};
+ if(d=='start')ask(S.pop.to,askBox().value);else if(d=='show'){showAgent();draw()}
+ else redraw({where:{step:1},ws:{step:'ws'},type:{type:v},back:{step:0},to:{step:0,to:{k,v}}}[d])},true);
+$('orca').addEventListener('input',e=>{if('askq'in e.target.dataset){ASK.text=e.target.value;qs('#pop [data-do=start]').disabled=!ASK.text.trim()}},true);
+$('orca').addEventListener('keydown',e=>{if('askq'in(e.target.dataset||{})&&e.key=='Enter'&&!e.shiftKey){e.preventDefault();e.stopImmediatePropagation();if(e.target.value.trim())ask(S.pop.to,e.target.value)}},true);
 /* ---------- review page: every part of the panel, one click away ---------- */
 const PARTS=[
  ['Requests for approval','What to read first, then approve, correct or refuse.','rq'],
@@ -1022,6 +1082,7 @@ const PARTS=[
  ['Adding a task','The sentence is read while it is typed.','compose'],
  ['Machine','Tiles and curves.','machine'],
  ['What uses the machine','With the session on screen, wherever it ranks.','procs'],
+ ['Asking an agent','From a tile, a measure or a program. The question is ready; the target keeps the agent.','ask'],
  ['Weekly reads','The report of each week, then its articles.','reads'],
  ['Quotas','Both curves, larger.','quotas'],
  ['Coach settings','Each rule is tried on the tasks at hand.','coach'],
@@ -1061,11 +1122,11 @@ function draw(){const ae=document.activeElement,f=ae?.dataset?.f,ss=ae?.selectio
  // The settings cover the panel: what is under them leaves the tab order, and the focus follows.
  const set=!!S.set,had=$('scroll').inert;$('scroll').inert=$('foot').inert=set;if(set!=had)qs(set?'.set [data-f=back]':'#orca [data-f=set]')?.focus({preventScroll:true});
  hideTip();shell();charts();drawPop()}
-const drawToast=()=>{$('toast').innerHTML=S.toast?`<div class="toast" role="status">${ic('check',14,2.2)}<span class="el">${esc(S.toast.t)}</span>${S.toast.u?'<button class="b q" data-a="undo" data-f="undo">Undo</button>':''}</div>`:''};
+const drawToast=()=>{$('toast').innerHTML=S.toast?`<div class="toast" role="status">${ic('check',14,2.2)}<span class="el">${esc(S.toast.t)}</span>${S.toast.u?'<button class="b q" data-a="undo" data-f="undo">'+S.toast.l+'</button>':''}</div>`:''};
 function shell(){const n=needs().length+(S.scn=='busy'?S.rq.length:0),o=$('orca');applyTheme();o.style.setProperty('--w',S.w+'px');$('panel').hidden=!S.open;$('other').hidden=!!S.open;
  $('otabs').innerHTML=`<button data-o="0" aria-pressed="${!S.open}" aria-label="Files panel">${ic('folder',16)}</button><button data-o="1" aria-pressed="${!!S.open}" aria-label="Cockpit panel">${ic('gauge',16)}</button><em>${S.open?'Cockpit':'Files'}</em>`;
  $('sb').innerHTML=`<span style="display:flex;gap:5px;align-items:center">${ic('git-branch',12)}main</span><button data-o="1" data-s="status" class="${n?'w':''}" aria-label="Open the cockpit">${ic(n?'user':'gauge',13)}${n?`${n} need${n>1?'':'s'} you`:'Nothing waits'}</button>`}
-let tm;function toast(t,u){S.toast={t,u};clearTimeout(tm);tm=setTimeout(()=>{S.toast=null;drawToast()},5000)}
+let tm;function toast(t,u,l='Undo'){S.toast={t,u,l};clearTimeout(tm);tm=setTimeout(()=>{S.toast=null;drawToast()},5000)}
 
 /* ---------- what floats: placed inside the panel, turned over when it lacks room ---------- */
 function put(el,r,gap=6,end){const p=$('panel').getBoundingClientRect(),w=el.offsetWidth,h=el.offsetHeight;let x=(end?r.left+r.width-w:r.left+r.width/2-w/2)-p.left,y=(end?r.bottom+gap:r.top-gap-h)-p.top;
@@ -1073,10 +1134,10 @@ function put(el,r,gap=6,end){const p=$('panel').getBoundingClientRect(),w=el.off
 function showTip(r,t){const e=$('tip');e.textContent=t;e.hidden=false;put(e,r,6)}
 function hideTip(){$('tip').hidden=true}
 function drawPop(){const e=$('pop');if(!S.pop){e.hidden=true;return}const a=qs(`#orca [data-f="${CSS.escape(S.pop.a)}"]`),t=popTask();if(!a||!t){S.pop=null;e.hidden=true;return}
- const was=e.hidden,at=e.contains(document.activeElement)?document.activeElement.dataset.set:null;e.hidden=false;const keep=document.activeElement?.matches?.('[data-q2],[data-at],[data-every]');if(!keep)e.innerHTML=POP[S.pop.k](t);else if(S.pop.k=='project')$('pl2').innerHTML=POP.project(t).split('<div id="pl2">')[1].slice(0,-6);
+ const was=e.hidden,at=e.contains(document.activeElement)?document.activeElement.dataset.set:null;e.hidden=false;const keep=document.activeElement?.matches?.('[data-askq],[data-q2],[data-at],[data-every]');if(!keep)e.innerHTML=POP[S.pop.k](t);else if(S.pop.k=='project')$('pl2').innerHTML=POP.project(t).split('<div id="pl2">')[1].slice(0,-6);
  if(was)e.style.animation='none',e.offsetWidth,e.style.animation='';put(e,a.getBoundingClientRect(),6,true);
  // The focus enters the menu with it, and stays on the same option when the menu is drawn again.
- if(!keep&&(was||at!=null))(at&&e.querySelector(`[data-set="${CSS.escape(at)}"]:enabled`)||e.querySelector('[data-q2],[aria-current=true]')||e.querySelector('.op')).focus({preventScroll:true})}
+ if(!keep&&(was||at!=null))(at&&e.querySelector(`[data-set="${CSS.escape(at)}"]:enabled`)||e.querySelector('[data-askq],[data-q2],[aria-current=true]')||e.querySelector('.op')).focus({preventScroll:true})}
 function setPop(d){const i=d.indexOf(':'),k=d.slice(0,i),v=d.slice(i+1),to=S.pop.to,t=to=='new'?S.nt:to=='ed'?S.ed:S.tasks.find(x=>x.id==to);
  if(k=='m'){S.pop.m=+v;return drawPop()}
  if(k=='w'){S.pop.ws=v;return drawPop()}
@@ -1090,7 +1151,7 @@ function setPop(d){const i=d.indexOf(':'),k=d.slice(0,i),v=d.slice(i+1),to=S.pop
 const finish=id=>{const t=S.tasks.find(t=>t.id==id);if(!t||t.done)return;t.done=1;const i=S.tasks.indexOf(t);toast(`Done: ${t.t}`,()=>{t.done=0;if(!S.tasks.includes(t))S.tasks.splice(i,0,t)});setTimeout(()=>{if(t.done){S.tasks=S.tasks.filter(x=>x!=t);draw()}},900)};
 const A={edit(d){S.ed={...S.tasks.find(x=>x.id==d.k)};S.nt=null},unedit(){S.ed=null},tsave(){const x=S.tasks.find(x=>x.id==S.ed.id),{typed,...n}=parsed(S.ed);if(!n.t.trim())return;Object.assign(x,n);S.ed=null},del(d){const i=S.tasks.findIndex(x=>x.id==d.k),[x]=S.tasks.splice(i,1);S.ed=null;toast('Deleted: '+x.t,()=>S.tasks.splice(i,0,x))},
  bf(d){S.bf=d.k},pg(d){S.x['bg-'+d.k]=!S.x['bg-'+d.k]},unadd(){S.nt=null},addq(){const o=parsed();if(!o.t)return;const{typed,...n}=o,t={...n,id:Date.now()};S.tasks.push(t);S.tab=t.d==null?'back':'today';S.nt=null;toast(`Added: ${t.t}`,()=>{S.tasks=S.tasks.filter(x=>x!=t)})},
- unpin(d){delete S.pin[d.k]},again(){toast('The classifier decides again at the next prompt')},ext(){toast('Opens in the browser')},file(d){toast(d.say)},all(d){S.x[d.k]=1},grp(d){S.x[d.k]=!S.x[d.k]},unf(){toast('This session no longer follows it')},pause(){S.paused=!S.paused},set(){S.set=JSON.parse(JSON.stringify(S.rules))},back(){S.set=null},save(){S.rules=kept(S.set);S.set=null;toast('Saved. Applies at the next prompt')},undo(){S.toast?.u?.();S.toast=null}};
+ unpin(d){delete S.pin[d.k]},again(){toast('The classifier decides again at the next prompt')},ext(){toast('Opens in the browser')},file(d){toast(d.say)},all(d){S.x[d.k]=1},grp(d){S.x[d.k]=!S.x[d.k]},unf(){toast('This session no longer follows it')},pause(){S.paused=!S.paused},set(){S.set=JSON.parse(JSON.stringify(S.rules))},back(){S.set=null},save(){S.rules=kept(S.set);S.set=null;toast('Saved. Applies at the next prompt')},undo(){const u=S.toast?.u;S.toast=null;u?.()}};
 // The focus enters the card of a task with it, and goes back to its Edit button.
 const edits=f=>{const was=S.ed?.id;f();draw();const id=S.ed?.id;if(id==was)return;const e=qs(id?'#orca [data-f=edt]':`#orca [data-f="edit-${was}"]`);e?.focus({preventScroll:true});if(id)e?.setSelectionRange(e.value.length,e.value.length)};
 // Folds slide: what follows the button grows from nothing, or shrinks before it goes.
@@ -1169,8 +1230,8 @@ $('parts').innerHTML=PARTS.map(([t,p,k])=>`<li><div><b>${t}</b><p>${p}</p></div>
 qs('.notes').addEventListener('click',e=>{const k=e.target.closest('[data-go]')?.dataset.go;if(!k)return;
  S.set=S.pop=S.nt=S.ed=S.pr=null;if(k=='first')reset('first');else if(S.scn!='busy')reset('busy');if(k=='need')S.solved={};if(k=='rq'){S.rq=RQ0();S.x['rq-r2']=1}S.open=k=='status'?0:1;
  const op=(...g)=>g.forEach(x=>S.x['g-'+x]=1),ses=(...g)=>{S.sel='pay';S.tp='session';op(...g)};
- const F={ctx(){ses();S.x['pay:ctx']=S.x['pay:cp-0']=1},engine(){ses();S.sel='idx';S.x['idx:mod']=1;S.x['idx:pk-0']=1},prs(){ses('prs');S.x['pay:pr128']=S.x['pay:pr128-j0']=S.x['pay:old']=1},pull(){see(128)},left(){ses('left');S.x['pay:lf0']=S.x['pay:tmp']=1},topics(){ses('topics')},subs(){ses('subs');S.x['pay:sb-0']=1},meld(){ses('meld');S.x['pay:cache']=1},tasks(){S.tp='tasks';S.tab='today';op('t-later');S.pop={k:'date',to:'3',a:'date-3'}},compose(){S.tp='tasks';S.nt={t:'Call the garage tomorrow 9:00 #Home p1',p:0,l:[],j:'Inbox',d:null}},machine(){S.tp='machine';S.tile='cpu'},procs(){S.tp='machine';op('procs')},reads(){S.tp='reads'},quotas(){S.x.q=1},coach(){S.tp='tasks';A.set()}};
- F[k]?.();const sk={compose:'tasks',ctx:'engine'}[k]??k,pop=S.pop;S.pop=null;ctl();draw();if(k=='rq'){show('need');return}if(k=='pull')return;if(k=='first')$('scroll').scrollTop=0;else if(k!='coach')show(sk,k=='tasks'?'[data-f="date-3"]':'');
+ const F={ctx(){ses();S.x['pay:ctx']=S.x['pay:cp-0']=1},engine(){ses();S.sel='idx';S.x['idx:mod']=1;S.x['idx:pk-0']=1},prs(){ses('prs');S.x['pay:pr128']=S.x['pay:pr128-j0']=S.x['pay:old']=1},pull(){see(128)},left(){ses('left');S.x['pay:lf0']=S.x['pay:tmp']=1},topics(){ses('topics')},subs(){ses('subs');S.x['pay:sb-0']=1},meld(){ses('meld');S.x['pay:cache']=1},tasks(){S.tp='tasks';S.tab='today';op('t-later');S.pop={k:'date',to:'3',a:'date-3'}},compose(){S.tp='tasks';S.nt={t:'Call the garage tomorrow 9:00 #Home p1',p:0,l:[],j:'Inbox',d:null}},machine(){S.tp='machine';S.tile='cpu'},procs(){S.tp='machine';op('procs')},ask(){S.tp='machine';S.tile='mem';ASK.runs={'prog.Browser':{st:'answered',q:'Why does Browser use so much memory, and what can I do about it?'}};Object.assign(ASK,{text:null,step:0,to:{k:'new',v:AGENTS[0]}});S.pop={k:'ask',to:'mem.Swap',a:'ak-mem.Swap'}},reads(){S.tp='reads'},quotas(){S.x.q=1},coach(){S.tp='tasks';A.set()}};
+ F[k]?.();const sk={compose:'tasks',ctx:'engine',ask:'machine'}[k]??k,pop=S.pop;S.pop=null;ctl();draw();if(k=='rq'){show('need');return}if(k=='pull')return;if(k=='first')$('scroll').scrollTop=0;else if(k!='coach')show(sk,k=='tasks'?'[data-f="date-3"]':'');
  if(innerWidth<=860)$('orca').scrollIntoView();if(pop)setTimeout(()=>{S.pop=pop;draw()},120)});
 function show(k,at){const el=qs(`#orca [data-s="${k}"]`);if(!el)return;const s=$('scroll'),a=at&&qs('#orca '+at)||el;if(s.contains(a))s.scrollTop+=a.getBoundingClientRect().top-s.getBoundingClientRect().top-(at?150:48);if(at)return;el.classList.add('hl');setTimeout(()=>el.classList.remove('hl'),1900)}
 

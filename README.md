@@ -17,7 +17,7 @@ It comes as two parts that work together:
 | **Needs you** | Requests for approval, with their links and answers, questions, failed checks, topics awaiting an answer (one leaves once you have answered all its questions or replied to it, until the agent updates it), tasks that block or are late. A status bar item counts them when the panel is closed. |
 | **Session** | Every session, with what waits for you in each (questions, approvals, failed checks, topics), those that need you first. Then the session in front: its issue or epic, model, context and its compactions (when, who asked, the size before and after, what the summary was told to keep), topics (with an answer to each question, sent together, and a reply to the whole topic), subagents, cost and prompt cache. Its pull requests come first, each with a view of its own: why a check failed, description, files and commits. Then its local changes: the folders with work in no pull request, and the temporary files. |
 | **Tasks** | Your Todoist tasks of the day, what comes next and the backlog. Add one in a line, make it repeat, send one to an agent, set what the coach blocks on. |
-| **Machine** | CPU, memory, GPU and network, and which programs use them. |
+| **Machine** | CPU, memory, GPU, network and disk, and which programs use them. Ask an agent about any of them, such as why the swap is full. |
 | **Reads** | Weekly reading reports from your claude.ai artifacts. |
 | **Quotas** | The 5-hour and weekly windows, always at the bottom. |
 
@@ -97,6 +97,7 @@ claude plugin configure orca-cockpit@orca-cockpit
 - That copy is in `.drafts/copy-of` at the root of the session's workspace, under the original's whole path, readable by you alone, and git ignores it. The original never changes: what you type stays in the copy. When the original changes after you edited the copy, yours is kept beside the new one as `<name>.edited.md`. When no copy can be made, the file shows in the browser.
 - Orca's browser shows the file itself when it can (`.html`, `.md`, `.json`, `.pdf`, images), else a read-only text copy, made again at each press and kept under `~/.cache/orca-cockpit/view`.
 - Past 1,000 untracked files, or when git takes more than 2 seconds to list them, a new folder counts as one file and does not unfold.
+- The question you ask about the machine leaves with what the panel reads then: the figures, their curve over the last minutes and the process ids of a program, never its command line, which can hold a secret. The swap, a disk's space and a program have no curve of their own: the agent gets the whole memory's, the disks' reads and writes, or the machine's.
 - Quotas are read from a session's answers: usage made elsewhere shows at the next one.
 - A conversation whose compaction notes are very long shows its latest compactions only.
 - Token totals are unknown in a conversation started before the companion was installed.

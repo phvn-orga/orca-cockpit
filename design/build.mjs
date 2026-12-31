@@ -1,7 +1,7 @@
 // Makes cockpit.html, the mockup in one file, from src/. Run: node design/build.mjs
 import { readFileSync, writeFileSync } from 'node:fs'
 
-const PARTS = ['head.html', 'style.css', 'body.html', 'icons.js', 'themes.js', 'data.js', 'coach.js', 'views.js', 'pulls.js', 'notes.js', 'app.js']
+const PARTS = ['head.html', 'style.css', 'body.html', 'icons.js', 'themes.js', 'data.js', 'coach.js', 'views.js', 'pulls.js', 'ask.js', 'notes.js', 'app.js']
 // body.html opens the script and its block: they close here.
 const END = '}\n</script>\n</body>\n</html>\n'
 

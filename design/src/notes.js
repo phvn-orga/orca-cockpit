@@ -14,6 +14,7 @@ const PARTS=[
  ['Adding a task','The sentence is read while it is typed.','compose'],
  ['Machine','Tiles and curves.','machine'],
  ['What uses the machine','With the session on screen, wherever it ranks.','procs'],
+ ['Asking an agent','From a tile, a measure or a program. The question is ready; the target keeps the agent.','ask'],
  ['Weekly reads','The report of each week, then its articles.','reads'],
  ['Quotas','Both curves, larger.','quotas'],
  ['Coach settings','Each rule is tried on the tasks at hand.','coach'],
